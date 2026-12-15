@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 
 add_subdirectory("2d_maps")
 add_subdirectory("3d_maps")
+add_subdirectory("audio")
 add_subdirectory("behaviours")
 add_subdirectory("blockset")
 add_subdirectory("main")

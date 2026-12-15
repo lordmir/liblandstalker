@@ -610,6 +610,60 @@ const std::vector<std::size_t>& MusicData::GetSfxSlotMap() const
 	return m_sfx_slot_map;
 }
 
+namespace
+{
+	// The first slot (index into slot_map) that plays pool entry `pool_index`, if any
+	std::optional<std::size_t> FirstSlotFor(const std::vector<std::size_t>& slot_map, std::size_t pool_index)
+	{
+		for (std::size_t i = 0; i < slot_map.size(); ++i)
+		{
+			if (slot_map[i] == pool_index)
+			{
+				return i;
+			}
+		}
+		return std::nullopt;
+	}
+}
+
+std::string MusicData::GetMusicTrackFileName(std::size_t pool_index) const
+{
+	// As AsmSaveMusic names its files: by the first music id that plays the track
+	const auto slot = FirstSlotFor(m_music_slot_map, pool_index);
+	return slot ? ("music" + HexId(*slot)) : ("music_unused" + HexId(pool_index));
+}
+
+std::string MusicData::GetSfxFileName(std::size_t pool_index) const
+{
+	// As AsmSaveSfx names its files: sfx01 for the first SFX slot (id 41h)
+	const auto slot = FirstSlotFor(m_sfx_slot_map, pool_index);
+	return slot ? ("sfx" + HexId(*slot + 1)) : ("sfx_unused" + HexId(pool_index));
+}
+
+std::optional<std::size_t> MusicData::FindMusicTrackByFileName(const std::string& file_name) const
+{
+	for (std::size_t i = 0; i < m_music_pool.size(); ++i)
+	{
+		if (GetMusicTrackFileName(i) == file_name)
+		{
+			return i;
+		}
+	}
+	return std::nullopt;
+}
+
+std::optional<std::size_t> MusicData::FindSfxByFileName(const std::string& file_name) const
+{
+	for (std::size_t i = 0; i < m_sfx_pool.size(); ++i)
+	{
+		if (GetSfxFileName(i) == file_name)
+		{
+			return i;
+		}
+	}
+	return std::nullopt;
+}
+
 void MusicData::SetSfxSlotMap(const std::vector<std::size_t>& map)
 {
 	m_sfx_slot_map = map;

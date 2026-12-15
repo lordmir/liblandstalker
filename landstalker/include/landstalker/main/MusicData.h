@@ -2,6 +2,8 @@
 #define _MUSIC_DATA_H_
 
 #include <array>
+#include <optional>
+#include <string>
 #include <landstalker/main/DataManager.h>
 
 namespace Landstalker {
@@ -131,8 +133,9 @@ public:
     };
 
     // A named entry in the track/SFX pool - the actual musical content, independent of which
-    // slot(s) play it. The name only exists in this editor (there's nowhere to round-trip it
-    // through the ASM source), so it resets to a generated default on every load.
+    // slot(s) play it. The name is only for display (there's nowhere to round-trip it through the
+    // ASM source), so it resets to a generated default on every load - see GetMusicTrackFileName()
+    // and GetSfxFileName() for names that stay the same.
     struct MusicTrackEntry
     {
         std::string name;
@@ -192,6 +195,18 @@ public:
     // SFX_SLOT_COUNT entries (ids 41h-7Ah), each an index into GetSfxPool().
     const std::vector<std::size_t>& GetSfxSlotMap() const;
     void SetSfxSlotMap(const std::vector<std::size_t>& map);
+
+    // Fixed file names (without an extension) for a pool entry, for exported/imported files such
+    // as YAML. Unlike pool entry names (generated afresh on each load), these follow the
+    // disassembly's own source file names: music{XX} (code/audio/music/music{XX}.asm), where XX is
+    // the first slot id that plays the track, and sfx{NN} (code/audio/sfx/sfx{NN}_*.asm), where
+    // NN is the first SFX slot that plays it, counting from 01 for id 41h. An entry no slot plays
+    // (which a save would drop) is music_unused{PP} / sfx_unused{PP}, PP being its pool index.
+    std::string GetMusicTrackFileName(std::size_t pool_index) const;
+    std::string GetSfxFileName(std::size_t pool_index) const;
+    // The pool entry with the given GetMusicTrackFileName()/GetSfxFileName(), if any.
+    std::optional<std::size_t> FindMusicTrackByFileName(const std::string& file_name) const;
+    std::optional<std::size_t> FindSfxByFileName(const std::string& file_name) const;
 
     const YmInstrumentTable& GetYmInstruments() const;
     void SetYmInstruments(const YmInstrumentTable& instruments);
