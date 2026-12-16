@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <exception>
+#include <stdexcept>
 #include <vector>
 
 #include <landstalker/misc/Utils.h>
@@ -95,6 +96,23 @@ private:
 	std::string m_build_date;
 	bool m_initialised;
 	std::vector<uint8_t> m_rom;
+
+	// Throws std::out_of_range if [offset, offset + length) isn't all in the ROM, e.g. when
+	// following a pointer from a corrupt or edited ROM
+	void check_read(uint64_t offset, uint64_t length) const
+	{
+		if (m_initialised == false)
+		{
+			throw std::runtime_error("Attempt to read from uninitialised ROM.");
+		}
+		if (offset > m_rom.size() || length > m_rom.size() - offset)
+		{
+			std::ostringstream ss;
+			ss << "Attempt to read " << length << " bytes at 0x" << std::hex << offset << ", beyond the end of the ROM (0x"
+			   << m_rom.size() << " bytes).";
+			throw std::out_of_range(ss.str());
+		}
+	}
 	RomOffsets::Region m_region;
 };
 
@@ -106,6 +124,7 @@ inline T Rom::read(uint32_t offset) const
 	{
 		throw std::runtime_error("Attempt to read from uninitialised ROM.");
 	}
+	check_read(offset, sizeof(T));
 	for (uint32_t i = 0; i < sizeof(T); ++i)
 	{
 		retval <<= (8 % (8 * sizeof(T)));
@@ -122,6 +141,7 @@ inline bool Rom::read<bool>(uint32_t offset) const
 	{
 		throw std::runtime_error("Attempt to read from uninitialised ROM.");
 	}
+	check_read(offset, 1);
 	return (m_rom[offset] > 0);
 }
 
@@ -147,6 +167,8 @@ inline T Rom::inc_read(uint32_t& offset) const
 template<class T>
 inline std::vector<T> Rom::read_array(uint32_t offset, uint32_t count) const
 {
+	// Checked up front, so a corrupt count fails before reserving memory for it
+	check_read(offset, static_cast<uint64_t>(count) * sizeof(T));
 	std::vector<T> ret;
 	ret.reserve(count);
 	for (uint32_t i = 0; i < count; ++i)
@@ -159,6 +181,7 @@ inline std::vector<T> Rom::read_array(uint32_t offset, uint32_t count) const
 template<>
 inline std::vector<bool> Rom::read_array(uint32_t offset, uint32_t count) const
 {
+	check_read(offset, count);
 	std::vector<bool> ret;
 	ret.reserve(count);
 	for (uint32_t i = 0; i < count; ++i)

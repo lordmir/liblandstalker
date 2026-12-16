@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <iostream>
 #include <iomanip>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <iterator>
 #include <sstream>
+#include <string>
 #include <cassert>
 #include <stdexcept>
 #include <landstalker/misc/BitBarrel.h>
@@ -351,49 +353,99 @@ std::string BlocksetCmp::ToCsv(const Blockset &blocks)
     return ss.str();
 }
 
+namespace
+{
+    // Reads the H/V/P flags, and any spaces among them, at tile_str[pos...], returning where they end
+    std::size_t ReadTileFlags(const std::string& tile_str, std::size_t pos, TileAttributes& attrs)
+    {
+        for (; pos < tile_str.size(); ++pos)
+        {
+            switch (tile_str[pos])
+            {
+            case ' ':
+            case '\t':
+                break;
+            case 'H':
+            case 'h':
+                attrs.setAttribute(TileAttributes::Attribute::ATTR_HFLIP);
+                break;
+            case 'V':
+            case 'v':
+                attrs.setAttribute(TileAttributes::Attribute::ATTR_VFLIP);
+                break;
+            case 'P':
+            case 'p':
+                attrs.setAttribute(TileAttributes::Attribute::ATTR_PRIORITY);
+                break;
+            default:
+                return pos;
+            }
+        }
+        return pos;
+    }
+
+    std::string Trim(const std::string& str)
+    {
+        const auto begin = str.find_first_not_of(" \t\r");
+        if (begin == std::string::npos)
+        {
+            return {};
+        }
+        return str.substr(begin, str.find_last_not_of(" \t\r") - begin + 1);
+    }
+}
+
 Blockset BlocksetCmp::FromCsv(const std::string &csv_data)
 {
+    // Each cell is a tile index in hex, with H, V and/or P (flip and priority) flags. ToCsv writes
+    // the flags after the index (e.g. "006fH"); older files had them before it ("H006f"), so both
+    // are accepted.
     std::istringstream ss(csv_data);
     std::string line;
     Blockset blocks;
+    std::size_t line_number = 0;
     while (std::getline(ss, line))
     {
-        std::istringstream line_ss(line);
-        std::string tile_str;
-        std::vector<Tile> tiles;
-        while (std::getline(line_ss, tile_str, ','))
+        ++line_number;
+        if (Trim(line).empty())
         {
-            size_t pos = 0;
+            continue;
+        }
+        std::istringstream line_ss(line);
+        std::string cell;
+        std::vector<Tile> tiles;
+        while (std::getline(line_ss, cell, ','))
+        {
+            const std::string tile_str = Trim(cell);
             TileAttributes attrs;
-            bool parse_attrs = true;
-            while (pos < tile_str.size() && parse_attrs)
+            const std::size_t digits_begin = ReadTileFlags(tile_str, 0, attrs);
+            std::size_t digits_end = digits_begin;
+            unsigned long index = 0;
+            while (digits_end < tile_str.size() && std::isxdigit(static_cast<unsigned char>(tile_str[digits_end])))
             {
-                char attr_char = tile_str[pos];
-                switch (attr_char)
-                {
-                    case 'H':
-                        attrs.setAttribute(TileAttributes::Attribute::ATTR_HFLIP);
-                        break;
-                    case 'V':
-                        attrs.setAttribute(TileAttributes::Attribute::ATTR_VFLIP);
-                        break;
-                    case 'P':
-                        attrs.setAttribute(TileAttributes::Attribute::ATTR_PRIORITY);
-                        break;
-                    case ' ':
-                        break;
-                    default:
-                        parse_attrs = false;
-                        continue;
-                }
-                ++pos;
+                // Stop growing past the limit, so any number of digits is safe
+                const char c = tile_str[digits_end];
+                const unsigned long digit = c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10;
+                index = std::min(index * 16 + digit, 0x800UL);
+                ++digits_end;
             }
-            uint16_t index = static_cast<uint16_t>(std::stoul(tile_str.substr(pos), nullptr, 16));
-            tiles.push_back(Tile(attrs, index));
+            const std::size_t flags_end = ReadTileFlags(tile_str, digits_end, attrs);
+            if (digits_end == digits_begin || flags_end != tile_str.size())
+            {
+                throw std::runtime_error("Line " + std::to_string(line_number) + " of the blockset CSV data has a tile that isn't "
+                    "a hex tile index with optional H, V and P flags: \"" + tile_str + "\"");
+            }
+            if (index > 0x7FF)
+            {
+                throw std::runtime_error("Line " + std::to_string(line_number) + " of the blockset CSV data has a tile index over 7FF: \"" +
+                    tile_str + "\"");
+            }
+            tiles.push_back(Tile(attrs, static_cast<uint16_t>(index)));
         }
         if (tiles.size() != MapBlock::GetBlockSize())
         {
-            throw std::runtime_error("Incorrect number of tiles in block from CSV data");
+            throw std::runtime_error("Line " + std::to_string(line_number) + " of the blockset CSV data has " +
+                std::to_string(tiles.size()) + " tiles: a block needs " + std::to_string(MapBlock::GetBlockSize()));
         }
         blocks.push_back(MapBlock(tiles.begin(), tiles.end()));
     }

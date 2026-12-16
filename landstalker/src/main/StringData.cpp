@@ -1571,14 +1571,20 @@ bool StringData::CompressStrings()
 bool StringData::DecodeStrings(const std::vector<uint8_t>& bytes, std::vector<LSString::StringType>& strings, const LSString::CharacterSet& charset)
 {
 	auto decoder = LSString(charset, m_charsets.diacritics);
+	// Each string is a length byte then that many bytes; the table ends at a length of FF or at
+	// the end of the data, which isn't read past
 	uint8_t const* p = bytes.data();
-	uint8_t next = *p;
-	while ((p + next) < (bytes.data() + bytes.size()) && next != 0xFF)
+	uint8_t const* const end = bytes.data() + bytes.size();
+	while (p < end)
 	{
+		const uint8_t next = *p;
+		if (next == 0xFF || p + next >= end)
+		{
+			break;
+		}
 		decoder.Decode(p, next + 1);
 		strings.push_back(decoder.Str());
 		p += next + 1;
-		next = *p;
 	}
 	return true;
 }
