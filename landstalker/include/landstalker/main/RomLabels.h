@@ -305,6 +305,14 @@ namespace RomLabels
 		// constants (SpriteB_*) its operands name.
 		extern const std::string SPAWN_CODE_FILE;
 		extern const std::string SPRITE_CONSTANTS_FILE;
+		// The code files holding the physics rules (unlabelled includes, as the spawn code is),
+		// and the disassembly's build list, next to its entry points.
+		extern const std::string PHYS_PLAYER_FILE;
+		extern const std::string PHYS_GRAVITY_FILE;
+		extern const std::string PHYS_HITBOX_FILE;
+		extern const std::string PHYS_COLLISION_FILE;
+		extern const std::string PHYS_MOVEMENT_FILE;
+		extern const std::string BUILD_LIST_FILE;
 	}
 
 	namespace Strings

@@ -145,6 +145,19 @@ RomOffsets::RomOffsets()
 		{ Sprites::SPAWN_GHOST_ANIM,             {{Region::JP, 0x0198B4}, {Region::US, 0x0198D8}, {Region::UK, 0x0198D8}, {Region::FR, 0x0198CC}, {Region::DE, 0x0198D2}, {Region::US_BETA, 0x0198B4}}},
 		// GetEnemyStats: the item drop chance table (ItemDropProbabilityLookup), eight words.
 		{ Sprites::SPAWN_ITEM_DROP_CHANCES,      {{Region::JP, 0x0199B2}, {Region::US, 0x0199D6}, {Region::UK, 0x0199D6}, {Region::FR, 0x0199CA}, {Region::DE, 0x0199D0}, {Region::US_BETA, 0x0199B2}}},
+		// The physics rules (SpriteData::GetPhysicsRules). InitPlayerForRoom's size and height operands;
+		// ProcessGravity's FallAcceleration read (the instruction); CalcSpriteHitbox's flat-top sprite
+		// operand; CollisionDetectNonHostile's _cnHostile and the player's _neCollide, _seCollide,
+		// _swCollide and _nwCollide (the code, whose shape tells the FIX_COLL_1 and FIX_COLL_2 builds).
+		{ Sprites::PHYS_PLAYER_SIZE,             {{Region::JP, 0x002A88}, {Region::US, 0x002A8E}, {Region::UK, 0x002A8E}, {Region::FR, 0x002A8E}, {Region::DE, 0x002A8E}, {Region::US_BETA, 0x002A88}}},
+		{ Sprites::PHYS_PLAYER_HEIGHT,           {{Region::JP, 0x002A8C}, {Region::US, 0x002A92}, {Region::UK, 0x002A92}, {Region::FR, 0x002A92}, {Region::DE, 0x002A92}, {Region::US_BETA, 0x002A8C}}},
+		{ Sprites::PHYS_FALL_ACCEL_LOAD,         {{Region::JP, 0x003280}, {Region::US, 0x003294}, {Region::UK, 0x003294}, {Region::FR, 0x003294}, {Region::DE, 0x003294}, {Region::US_BETA, 0x00328E}}},
+		{ Sprites::PHYS_FLAT_TOP_CMP,            {{Region::JP, 0x019AF0}, {Region::US, 0x019B14}, {Region::UK, 0x019B14}, {Region::FR, 0x019B08}, {Region::DE, 0x019B0E}, {Region::US_BETA, 0x019AF0}}},
+		{ Sprites::PHYS_NON_HOSTILE_HOSTILE,     {{Region::JP, 0x0030B6}, {Region::US, 0x0030BC}, {Region::UK, 0x0030BC}, {Region::FR, 0x0030BC}, {Region::DE, 0x0030BC}, {Region::US_BETA, 0x0030B6}}},
+		{ Sprites::PHYS_COLLIDE_NE,              {{Region::JP, 0x001B48}, {Region::US, 0x001B4E}, {Region::UK, 0x001B4E}, {Region::FR, 0x001B4E}, {Region::DE, 0x001B4E}, {Region::US_BETA, 0x001B48}}},
+		{ Sprites::PHYS_COLLIDE_SE,              {{Region::JP, 0x001CE0}, {Region::US, 0x001CE6}, {Region::UK, 0x001CE6}, {Region::FR, 0x001CE6}, {Region::DE, 0x001CE6}, {Region::US_BETA, 0x001CE0}}},
+		{ Sprites::PHYS_COLLIDE_SW,              {{Region::JP, 0x001E62}, {Region::US, 0x001E68}, {Region::UK, 0x001E68}, {Region::FR, 0x001E68}, {Region::DE, 0x001E68}, {Region::US_BETA, 0x001E62}}},
+		{ Sprites::PHYS_COLLIDE_NW,              {{Region::JP, 0x002068}, {Region::US, 0x00206E}, {Region::UK, 0x00206E}, {Region::FR, 0x00206E}, {Region::DE, 0x00206E}, {Region::US_BETA, 0x002068}}},
 		{ Sprites::PALETTE_LUT,                    {{Region::JP, 0x1A4468}, {Region::US, 0x1A4468}, {Region::UK, 0x1A4468}, {Region::FR, 0x1A4468}, {Region::DE, 0x1A4468}, {Region::US_BETA, 0x1A4468}}},
 		{ Sprites::PALETTE_HI_DATA,                {{Region::JP, 0x1A44AE}, {Region::US, 0x1A44AE}, {Region::UK, 0x1A44AE}, {Region::FR, 0x1A44AE}, {Region::DE, 0x1A44AE}, {Region::US_BETA, 0x1A44AE}}},
 		{ Sprites::PALETTE_LO_DATA,                {{Region::JP, 0x1A4498}, {Region::US, 0x1A4498}, {Region::UK, 0x1A4498}, {Region::FR, 0x1A4498}, {Region::DE, 0x1A4498}, {Region::US_BETA, 0x1A4498}}},
@@ -323,6 +336,7 @@ RomOffsets::RomOffsets()
 		{ Sprites::FRIDAY_ANIMATION_SECTION,         {{Region::JP, {0x0039F0, 0x003F7E}}, {Region::US, {0x003A04, 0x003F92}}, {Region::UK, {0x003A04, 0x003F92}}, {Region::FR, {0x003A04, 0x003F92}}, {Region::DE, {0x003A04, 0x003F92}}, {Region::US_BETA, {0x0039FE, 0x003F8C}}}},
 		{ Sprites::CHARGED_SWORD_BOOST_SECTION,      {{Region::JP, {0x0165A4, 0x0165AC}}, {Region::US, {0x0165C8, 0x0165D0}}, {Region::UK, {0x0165C8, 0x0165D0}}, {Region::FR, {0x0165BC, 0x0165C4}}, {Region::DE, {0x0165BC, 0x0165C4}}, {Region::US_BETA, {0x0165A4, 0x0165AC}}}},
 		{ Sprites::ARMOUR_DEFENCE_SECTION,           {{Region::JP, {0x0076B4, 0x0076BE}}, {Region::US, {0x00770E, 0x007718}}, {Region::UK, {0x00770E, 0x007718}}, {Region::FR, {0x00770E, 0x007718}}, {Region::DE, {0x007718, 0x007722}}, {Region::US_BETA, {0x0076C2, 0x0076CC}}}},
+		{ Sprites::PHYS_FALL_ACCEL_SECTION,          {{Region::JP, {0x0032A0, 0x0032B1}}, {Region::US, {0x0032B4, 0x0032C5}}, {Region::UK, {0x0032B4, 0x0032C5}}, {Region::FR, {0x0032B4, 0x0032C5}}, {Region::DE, {0x0032B4, 0x0032C5}}, {Region::US_BETA, {0x0032AE, 0x0032BF}}}},
 		{ Sprites::SPRITE_ANIM_FLAGS_LOOKUP_SECTION, {{Region::JP, {0x0107D8, 0x010842}}, {Region::US, {0x0107D8, 0x010842}}, {Region::UK, {0x0107D8, 0x010842}}, {Region::FR, {0x0107D8, 0x010842}}, {Region::DE, {0x0107D8, 0x010842}}, {Region::US_BETA, {0x0107D8, 0x010842}}}},
 		{ Sprites::PALETTE_DATA,                     {{Region::JP, {0x1A453A, 0x1A4C8E}}, {Region::US, {0x1A453A, 0x1A4C8E}}, {Region::UK, {0x1A453A, 0x1A4C8E}}, {Region::FR, {0x1A453A, 0x1A4C8E}}, {Region::DE, {0x1A453A, 0x1A4C8E}}, {Region::US_BETA, {0x1A453A, 0x1A4C8E}}}},
 		{ Strings::STRING_SECTION,                   {{Region::JP, {0x02B4B8, 0x038600}}, {Region::US, {0x02A884, 0x038600}}, {Region::UK, {0x02A884, 0x038600}}, {Region::FR, {0x02A58E, 0x038600}}, {Region::DE, {0x02A280, 0x038600}}, {Region::US_BETA, {0x02A772, 0x038600}}}},

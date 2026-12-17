@@ -203,6 +203,27 @@ namespace RomLabels
 		const std::string SPAWN_ITEM_DROP_CHANCES("ItemDropProbabilityLookup");
 		const std::string SPAWN_ITEM_DROP_ROUTINE("GetEnemyStats");
 
+		const std::string PHYS_PLAYER_SIZE("PhysPlayerSize");
+		const std::string PHYS_PLAYER_HEIGHT("PhysPlayerHeight");
+		const std::string PHYS_FALL_ACCEL_LOAD("PhysFallAccelLoad");
+		const std::string PHYS_FALL_ACCEL_SECTION("FallAccelerationSection");
+		const std::string PHYS_FLAT_TOP_CMP("PhysFlatTopCmp");
+		const std::string PHYS_NON_HOSTILE_HOSTILE("PhysNonHostileHostile");
+		const std::string PHYS_COLLIDE_NE("PhysCollideNE");
+		const std::string PHYS_COLLIDE_SE("PhysCollideSE");
+		const std::string PHYS_COLLIDE_SW("PhysCollideSW");
+		const std::string PHYS_COLLIDE_NW("PhysCollideNW");
+		const std::string PHYS_PLAYER_ROUTINE("InitPlayerForRoom");
+		const std::string PHYS_GRAVITY_ROUTINE("ProcessGravity");
+		const std::string PHYS_FALL_ACCEL_TABLE("FallAcceleration");
+		const std::string PHYS_HITBOX_ROUTINE("CalcSpriteHitbox");
+		const std::string PHYS_NON_HOSTILE_LABEL("_cnHostile");
+		const std::string PHYS_COLLIDE_LABEL("_%sCollide");
+		const std::string PHYS_HURT_PUSH_LABEL("_%sHurtPush");
+		const std::string PHYS_COMMIT_LABEL("_%sCommit");
+		const std::string PHYS_FIX_COLL_1("FIX_COLL_1");
+		const std::string PHYS_FIX_COLL_2("FIX_COLL_2");
+
 		const std::string PALETTE_DATA_FILE("code/sprites/spritepalettes.asm");
 		const std::string PALETTE_LUT_FILE("assets_packed/spritedata/spritepallookup.bin");
 		const std::string PALETTE_LO_FILE("assets_packed/graphics/spritepalettes/lo%03d.pal");
@@ -237,6 +258,12 @@ namespace RomLabels
 		const std::string DAMAGE_CONSTANTS_FILE("code/include/constants/damage.inc");
 		const std::string SPAWN_CODE_FILE("code/maps/loadroomsprites.asm");
 		const std::string SPRITE_CONSTANTS_FILE("code/include/constants/sprites.inc");
+		const std::string PHYS_PLAYER_FILE("code/maps/mapload.asm");
+		const std::string PHYS_GRAVITY_FILE("code/gamelogic/gravity.asm");
+		const std::string PHYS_HITBOX_FILE("code/maps/loadroomsprites.asm");
+		const std::string PHYS_COLLISION_FILE("code/gamelogic/collision.asm");
+		const std::string PHYS_MOVEMENT_FILE("code/gamelogic/playermovement.asm");
+		const std::string BUILD_LIST_FILE("build.yaml");
 	}
 
 	namespace Strings
