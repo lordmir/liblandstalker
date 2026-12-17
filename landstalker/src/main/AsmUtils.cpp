@@ -108,7 +108,8 @@ std::optional<AsmSource::CodeLine> AsmSource::ParseCodeLine(const std::string& t
 		return code;
 	}
 	// Operands split on the commas outside brackets, e.g. "#$02,(a4)+" or "X(pc,d0.w),d1".
-	// Whitespace outside brackets ends the operand field.
+	// Whitespace after such a comma is skipped (e.g. "dc.b $01, $02"); other whitespace outside
+	// brackets ends the operand field.
 	int depth = 0;
 	std::size_t begin = pos;
 	for (std::size_t i = pos; i <= end; ++i)
@@ -137,6 +138,11 @@ std::optional<AsmSource::CodeLine> AsmSource::ParseCodeLine(const std::string& t
 				break;
 			}
 			begin = i + 1;
+			while (begin < end && (text[begin] == ' ' || text[begin] == '\t'))
+			{
+				++begin;
+			}
+			i = begin - 1;
 		}
 	}
 	return code;

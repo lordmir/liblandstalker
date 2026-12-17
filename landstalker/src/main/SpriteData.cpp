@@ -329,6 +329,7 @@ SpriteData::SpriteData(const std::filesystem::path& asm_file)
 		throw std::runtime_error(std::string("Unable to load sprite data from \'") + asm_file.string() + '\'');
 	}
 	AsmLoadEntitySpawnRules();
+	AsmLoadPhysicsRules();
 	InitCache();
 }
 
@@ -349,6 +350,7 @@ SpriteData::SpriteData(const Rom& rom)
 		throw std::runtime_error("Unable to load sprite data from ROM");
 	}
 	RomLoadEntitySpawnRules(rom);
+	RomLoadPhysicsRules(rom);
 
 	InitCache();
 }
@@ -387,6 +389,11 @@ bool SpriteData::Save(const std::filesystem::path& dir)
 	if (!AsmSaveEntitySpawnRules(directory))
 	{
 		throw std::runtime_error(std::string("Unable to save entity spawn rules to \'") + m_spawn_code_file.string() + '\'');
+	}
+	if (!AsmSavePhysicsRules(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save physics rules to \'") + RomLabels::Sprites::PHYS_PLAYER_FILE +
+			"\' and \'" + RomLabels::Sprites::PHYS_GRAVITY_FILE + '\'');
 	}
 	CommitAllChanges();
 	return true;
@@ -525,6 +532,10 @@ bool SpriteData::HasBeenModified() const
 	{
 		return true;
 	}
+	if (m_physics_rules_orig != m_physics_rules)
+	{
+		return true;
+	}
 	return false;
 }
 
@@ -546,6 +557,10 @@ void SpriteData::RefreshPendingWrites(const Rom& rom)
 	if (!RomPrepareInjectEntitySpawnRules(rom))
 	{
 		throw std::runtime_error(std::string("Unable to prepare entity spawn rules for ROM injection"));
+	}
+	if (!RomPrepareInjectPhysicsRules(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare physics rules for ROM injection"));
 	}
 }
 
@@ -5230,6 +5245,932 @@ bool SpriteData::AsmSaveEntitySpawnRules(const std::filesystem::path& dir)
 	return false;
 }
 
+namespace {
+
+// The code the physics rules are read from, as the stock routines have it.
+// InitPlayerForRoom: andi.b #$C1,(a1) / ori.b #size,(a1)+ / move.b #height,(a1)+, writing the
+// player's RotationAndSize (keeping its facing and bit 0) and then its Height.
+constexpr uint16_t OP_ANDI_B_TO_A1 = 0x0211;
+constexpr uint16_t OP_ORI_B_TO_A1_POSTINC = 0x0019;
+constexpr uint16_t OP_MOVE_B_TO_A1_POSTINC = 0x12FC;
+constexpr uint8_t PLAYER_KEPT_ROTATION_BITS = 0xC1;
+constexpr uint8_t PLAYER_SIZE_BITS = 0x3E;
+// ProcessGravity: move.b FallAcceleration(pc,d0.w),d2, whose brief extension word indexes by
+// d0.w (high byte 0) and holds the table's 8-bit displacement. The table ends with a pad byte.
+constexpr uint16_t OP_MOVE_B_PC_INDEX_TO_D2 = 0x143B;
+constexpr uint16_t EXT_INDEX_D0_W = 0x0000;
+constexpr uint8_t FALL_STEPS_PAD = 0xFF;
+// CalcSpriteHitbox: cmpi.b #sprite,(SpriteGraphic-CentreX)(a1) / bne.s _setZEnd /
+// move.w (Z-CentreX)(a1),d3.
+constexpr uint16_t OP_CMPI_B_TO_D16_A1 = 0x0C29;
+constexpr uint16_t DISP_GRAPHIC_FROM_CENTRE_X = 0xFFF7;
+constexpr uint16_t OP_MOVE_W_D16_A1_TO_D3 = 0x3629;
+// The high byte of the short branches the shapes below use.
+constexpr uint16_t OP_BRA_S = 0x6000;
+constexpr uint16_t OP_BNE_S = 0x6600;
+constexpr uint16_t OP_BCC_S = 0x6400;
+constexpr uint16_t OP_BSR_W = 0x6100;
+constexpr uint16_t BRANCH_OPCODE_MASK = 0xFF00;
+// _cnHostile with FIX_COLL_1: cmpi.w #$0001,ItemDropProbability(a0) / bne.s _cnNext /
+// tst.b GoldOrChestContents(a0) / beq.s _cnBox, then _cnNext. Without it, straight to _cnNext:
+// lea SPRITE_SIZE(a0),a0 / addi.w #SPRITE_SIZE,d7.
+constexpr std::array<uint16_t, 7> CN_HOSTILE_FIX_COLL_1 = { 0x0C68, 0x0001, 0x0078, 0x6606, 0x4A28, 0x0036, 0x67C0 };
+constexpr std::array<uint16_t, 4> CN_NEXT = { 0x41E8, 0x0080, 0x0647, 0x0080 };
+// CollisionDetectNonHostile starts this far before _cnHostile (the same code in every build).
+constexpr uint32_t NON_HOSTILE_ENTRY_TO_HOSTILE = 0x64;
+// _xxCollide: btst #STATUS_COLLIDED,(g_PlayerStatus).l / bne.s _xxHurtPush (FIX_COLL_2) or
+// _xxCommit / bsr.w CollisionDetect, then _xxCollRes: bcc.s _xxCommit. Just before it,
+// _xxHurtPush: bsr.w CollisionDetectNonHostile / bra.s _xxCollRes.
+constexpr std::array<uint16_t, 4> COLLIDE_STATUS_TEST = { 0x0839, 0x0006, 0x00FF, 0x1146 };
+constexpr uint32_t COLLIDE_BNE = 8;
+constexpr uint32_t COLLIDE_BSR = 10;
+constexpr uint32_t COLLIDE_RES = 14;
+constexpr uint32_t HURT_PUSH_SIZE = 6;
+const char* const COLLISION_DIRECTIONS[] = { "ne", "se", "sw", "nw" };
+
+const char* const PHYSICS_PLAYER_KEY = "player";
+const char* const PHYSICS_SIZE_KEY = "size";
+const char* const PHYSICS_HEIGHT_KEY = "height";
+const char* const PHYSICS_GRAVITY_KEY = "gravity";
+const char* const PHYSICS_FALL_STEPS_KEY = "fall_steps";
+const char* const PHYSICS_HITBOX_KEY = "hitbox";
+const char* const PHYSICS_FLAT_TOP_SPRITE_KEY = "flat_top_sprite";
+const char* const PHYSICS_COLLISION_KEY = "collision";
+const char* const PHYSICS_BLOCKS_PERMANENT_KEY = "non_hostile_test_blocks_permanent";
+const char* const PHYSICS_OVERLAPPING_MOVES_KEY = "overlapping_player_moves";
+const char* const PHYSICS_TEST_NON_HOSTILE = "test_non_hostile";
+const char* const PHYSICS_UNTESTED = "untested";
+
+std::string RomAddressText(uint32_t address)
+{
+	return StrPrintf("$%06X", address);
+}
+
+// The physics rules in the ROM's code, but for the flat-top sprite's existence. Throws, saying
+// which code is not as expected, if it is not the stock code.
+SpriteData::PhysicsRules ReadRomPhysicsRules(const Rom& rom)
+{
+	namespace L = RomLabels::Sprites;
+	const auto word = [&](uint32_t address) { return rom.read<uint16_t>(address); };
+	const auto address = [&](const std::string& label)
+	{
+		if (!rom.address_exists(label))
+		{
+			throw std::runtime_error("this library has no address for " + label);
+		}
+		return rom.get_address(label);
+	};
+	const auto expect = [](bool ok, const std::string& what, uint32_t at)
+	{
+		if (!ok)
+		{
+			throw std::runtime_error(what + " at " + RomAddressText(at) + " isn't the code this library knows");
+		}
+	};
+	const auto words_at = [&](uint32_t at, const auto& words)
+	{
+		for (std::size_t i = 0; i < words.size(); ++i)
+		{
+			if (word(static_cast<uint32_t>(at + 2 * i)) != words[i])
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	SpriteData::PhysicsRules rules;
+
+	const uint32_t size = address(L::PHYS_PLAYER_SIZE);
+	const uint32_t height = address(L::PHYS_PLAYER_HEIGHT);
+	expect(word(size - 6) == OP_ANDI_B_TO_A1 && word(size - 4) == PLAYER_KEPT_ROTATION_BITS &&
+		word(size - 2) == OP_ORI_B_TO_A1_POSTINC && word(size) <= 0xFF && height == size + 4 &&
+		word(height - 2) == OP_MOVE_B_TO_A1_POSTINC && word(height) <= 0xFF,
+		"InitPlayerForRoom's player size and height (" + L::PHYS_PLAYER_FILE + ")", size);
+	rules.player_size = static_cast<uint8_t>(word(size));
+	rules.player_height = static_cast<uint8_t>(word(height));
+
+	const uint32_t load = address(L::PHYS_FALL_ACCEL_LOAD);
+	const auto section = rom.get_section(L::PHYS_FALL_ACCEL_SECTION);
+	const uint16_t extension = word(load + 2);
+	const uint32_t table = static_cast<uint32_t>(load + 2 + static_cast<int8_t>(extension & 0xFF));
+	expect(word(load) == OP_MOVE_B_PC_INDEX_TO_D2 && (extension & 0xFF00) == EXT_INDEX_D0_W && table == section.begin &&
+		section.size() == SpriteData::FALL_STEP_COUNT &&
+		rom.read<uint8_t>(static_cast<uint32_t>(table + SpriteData::FALL_STEP_COUNT)) == FALL_STEPS_PAD,
+		"ProcessGravity's FallAcceleration (" + L::PHYS_GRAVITY_FILE + ")", load);
+	for (std::size_t i = 0; i < rules.fall_steps.size(); ++i)
+	{
+		rules.fall_steps[i] = rom.read<uint8_t>(static_cast<uint32_t>(table + i));
+	}
+
+	const uint32_t flat = address(L::PHYS_FLAT_TOP_CMP);
+	expect(word(flat - 2) == OP_CMPI_B_TO_D16_A1 && word(flat) <= 0xFF && word(flat + 2) == DISP_GRAPHIC_FROM_CENTRE_X &&
+		(word(flat + 4) & BRANCH_OPCODE_MASK) == OP_BNE_S && word(flat + 6) == OP_MOVE_W_D16_A1_TO_D3,
+		"CalcSpriteHitbox's flat-top sprite compare (" + L::PHYS_HITBOX_FILE + ")", flat);
+	rules.flat_top_sprite = static_cast<uint8_t>(word(flat));
+
+	const uint32_t hostile = address(L::PHYS_NON_HOSTILE_HOSTILE);
+	if (words_at(hostile, CN_NEXT))
+	{
+		rules.non_hostile_test_blocks_permanent = false;
+	}
+	else
+	{
+		expect(words_at(hostile, CN_HOSTILE_FIX_COLL_1) && words_at(hostile + 2 * CN_HOSTILE_FIX_COLL_1.size(), CN_NEXT),
+			"CollisionDetectNonHostile's " + L::PHYS_NON_HOSTILE_LABEL + " (" + L::PHYS_COLLISION_FILE + ")", hostile);
+		rules.non_hostile_test_blocks_permanent = true;
+	}
+
+	const uint32_t non_hostile_entry = hostile - NON_HOSTILE_ENTRY_TO_HOSTILE;
+	const std::array<std::string, 4> collides = { L::PHYS_COLLIDE_NE, L::PHYS_COLLIDE_SE, L::PHYS_COLLIDE_SW, L::PHYS_COLLIDE_NW };
+	std::optional<SpriteData::PhysicsRules::OverlappingMoves> moves;
+	for (std::size_t i = 0; i < collides.size(); ++i)
+	{
+		const uint32_t at = address(collides[i]);
+		const std::string what = StrPrintf(L::PHYS_COLLIDE_LABEL.c_str(), COLLISION_DIRECTIONS[i]) + " (" + L::PHYS_MOVEMENT_FILE + ")";
+		const uint32_t hurt_push = at - HURT_PUSH_SIZE;
+		const uint16_t bne = word(at + COLLIDE_BNE);
+		const uint16_t bcc = word(at + COLLIDE_RES);
+		const uint32_t bne_target = static_cast<uint32_t>(at + COLLIDE_BNE + 2 + static_cast<int8_t>(bne & 0xFF));
+		const uint32_t commit = static_cast<uint32_t>(at + COLLIDE_RES + 2 + static_cast<int8_t>(bcc & 0xFF));
+		const uint32_t hurt_push_call = static_cast<uint32_t>(hurt_push + 2 + static_cast<int16_t>(word(hurt_push + 2)));
+		const uint16_t hurt_push_bra = word(hurt_push + 4);
+		expect(words_at(at, COLLIDE_STATUS_TEST) && (bne & BRANCH_OPCODE_MASK) == OP_BNE_S && word(at + COLLIDE_BSR) == OP_BSR_W &&
+			(bcc & BRANCH_OPCODE_MASK) == OP_BCC_S && word(hurt_push) == OP_BSR_W && hurt_push_call == non_hostile_entry &&
+			(hurt_push_bra & BRANCH_OPCODE_MASK) == OP_BRA_S &&
+			hurt_push + 4 + 2 + static_cast<int8_t>(hurt_push_bra & 0xFF) == at + COLLIDE_RES, what, at);
+		SpriteData::PhysicsRules::OverlappingMoves found;
+		if (bne_target == hurt_push)
+		{
+			found = SpriteData::PhysicsRules::OverlappingMoves::TEST_NON_HOSTILE;
+		}
+		else
+		{
+			expect(bne_target == commit, what, at);
+			found = SpriteData::PhysicsRules::OverlappingMoves::UNTESTED;
+		}
+		if (moves && *moves != found)
+		{
+			throw std::runtime_error("the player's four " + StrPrintf(L::PHYS_COLLIDE_LABEL.c_str(), "xx") +
+				" (" + L::PHYS_MOVEMENT_FILE + ") don't all test an overlapping player's moves the same way");
+		}
+		moves = found;
+	}
+	rules.overlapping_player_moves = *moves;
+	return rules;
+}
+
+// The code lines under a label, up to the next label (local or not). Throws if there is no
+// such label.
+std::vector<AsmSource::CodeLine> AsmLabelBody(const std::vector<std::string>& lines, const std::string& label,
+	const std::string& file)
+{
+	const auto label_of = [](const std::string& text) -> std::optional<std::string>
+	{
+		const std::size_t colon = text.find(':');
+		if (!text.empty() && !std::isspace(static_cast<unsigned char>(text.front())) && text.front() != ';' &&
+			colon != std::string::npos && colon > 0 && text.find_first_of(" \t;") > colon)
+		{
+			return text.substr(0, colon);
+		}
+		return std::nullopt;
+	};
+	std::vector<AsmSource::CodeLine> code;
+	bool found = false;
+	for (std::size_t i = 0; i < lines.size(); ++i)
+	{
+		const auto name = label_of(lines[i]);
+		if (name)
+		{
+			if (found)
+			{
+				break;
+			}
+			found = *name == label;
+			continue;
+		}
+		if (found)
+		{
+			if (auto line = AsmSource::ParseCodeLine(lines[i], i))
+			{
+				code.push_back(*line);
+			}
+		}
+	}
+	if (!found)
+	{
+		throw std::runtime_error(file + " has no " + label + " label");
+	}
+	return code;
+}
+
+bool IsCodeLine(const AsmSource::CodeLine& line, const std::string& mnemonic, const std::vector<std::string>& operands)
+{
+	return line.mnemonic == mnemonic && line.operands == operands;
+}
+
+// The lines of InitPlayerForRoom and FallAcceleration holding the writable physics rules.
+struct PhysicsCodeLines
+{
+	AsmSource::CodeLine size;
+	AsmSource::CodeLine height;
+	// FallAcceleration's dc.b lines: the fall steps, then the pad byte.
+	std::vector<AsmSource::CodeLine> fall_steps;
+};
+
+// Throws, saying what is not as expected, unless the code has the stock shape. value parses an
+// operand (without its '#'): -1 if it can't.
+PhysicsCodeLines FindPhysicsCode(const std::vector<std::string>& player_lines, const std::vector<std::string>& gravity_lines,
+	const std::function<int64_t(const std::string&)>& value)
+{
+	namespace L = RomLabels::Sprites;
+	PhysicsCodeLines found;
+	const auto immediate = [&](const AsmSource::CodeLine& line) -> int64_t
+	{
+		return AsmSource::IsImmediate(line) ? value(line.operands.front().substr(1)) : -1;
+	};
+	// andi.b #$C1,(a1) / ori.b #size,(a1)+ / move.b #height,(a1)+, once
+	const auto player = AsmSource::FindRoutine(player_lines, L::PHYS_PLAYER_ROUTINE);
+	int matches = 0;
+	for (std::size_t i = 0; i + 2 < player.size(); ++i)
+	{
+		const auto& andi = player[i];
+		if (andi.mnemonic == "andi.b" && andi.operands.size() == 2 && andi.operands[1] == "(a1)" &&
+			immediate(andi) == PLAYER_KEPT_ROTATION_BITS &&
+			player[i + 1].mnemonic == "ori.b" && player[i + 1].operands.size() == 2 && player[i + 1].operands[1] == "(a1)+" &&
+			AsmSource::IsImmediate(player[i + 1]) &&
+			player[i + 2].mnemonic == "move.b" && player[i + 2].operands.size() == 2 && player[i + 2].operands[1] == "(a1)+" &&
+			AsmSource::IsImmediate(player[i + 2]))
+		{
+			found.size = player[i + 1];
+			found.height = player[i + 2];
+			++matches;
+		}
+	}
+	if (matches != 1)
+	{
+		throw std::runtime_error(L::PHYS_PLAYER_ROUTINE + " (" + L::PHYS_PLAYER_FILE + ") doesn't set the player's size and height "
+			"with andi.b #$C1,(a1) / ori.b #size,(a1)+ / move.b #height,(a1)+, once");
+	}
+	// ProcessGravity reads FallAcceleration, whose dc.b lines give the steps and then the pad.
+	const auto gravity = AsmSource::FindRoutine(gravity_lines, L::PHYS_GRAVITY_ROUTINE);
+	const std::string load = L::PHYS_FALL_ACCEL_TABLE + "(pc,d0.w)";
+	if (std::none_of(gravity.cbegin(), gravity.cend(), [&](const AsmSource::CodeLine& line) { return IsCodeLine(line, "move.b", { load, "d2" }); }))
+	{
+		throw std::runtime_error(L::PHYS_GRAVITY_ROUTINE + " (" + L::PHYS_GRAVITY_FILE + ") doesn't read move.b " + load + ",d2");
+	}
+	const auto table = AsmSource::FindRoutine(gravity_lines, L::PHYS_FALL_ACCEL_TABLE);
+	std::size_t bytes = 0;
+	for (const auto& line : table)
+	{
+		if (bytes > SpriteData::FALL_STEP_COUNT || line.mnemonic != "dc.b" || line.operands.empty())
+		{
+			break;
+		}
+		found.fall_steps.push_back(line);
+		bytes += line.operands.size();
+	}
+	if (bytes != SpriteData::FALL_STEP_COUNT + 1 || value(found.fall_steps.back().operands.back()) != FALL_STEPS_PAD)
+	{
+		throw std::runtime_error(L::PHYS_FALL_ACCEL_TABLE + " (" + L::PHYS_GRAVITY_FILE + StrPrintf(") isn't %d dc.b steps and a $%02X pad byte",
+			static_cast<int>(SpriteData::FALL_STEP_COUNT), FALL_STEPS_PAD));
+	}
+	return found;
+}
+
+// The flat-top sprite operand of CalcSpriteHitbox: cmpi.b #sprite,(SpriteGraphic-CentreX)(a1) /
+// bne.s / move.w (Z-CentreX)(a1),d3, once. Throws unless it has that shape.
+AsmSource::CodeLine FindFlatTopCode(const std::vector<std::string>& lines)
+{
+	namespace L = RomLabels::Sprites;
+	const auto code = AsmSource::FindRoutine(lines, L::PHYS_HITBOX_ROUTINE);
+	std::optional<AsmSource::CodeLine> found;
+	int matches = 0;
+	for (std::size_t i = 0; i + 2 < code.size(); ++i)
+	{
+		if (code[i].mnemonic == "cmpi.b" && code[i].operands.size() == 2 && AsmSource::IsImmediate(code[i]) &&
+			code[i].operands[1] == "(SpriteGraphic-CentreX)(a1)" && code[i + 1].mnemonic == "bne.s" &&
+			IsCodeLine(code[i + 2], "move.w", { "(Z-CentreX)(a1)", "d3" }))
+		{
+			found = code[i];
+			++matches;
+		}
+	}
+	if (matches != 1)
+	{
+		throw std::runtime_error(L::PHYS_HITBOX_ROUTINE + " (" + L::PHYS_HITBOX_FILE + ") doesn't compare the flat-top sprite with "
+			"cmpi.b #sprite,(SpriteGraphic-CentreX)(a1) / bne.s / move.w (Z-CentreX)(a1),d3, once");
+	}
+	return *found;
+}
+
+// Throws unless _cnHostile and the four _xxCollide are the stock code, whose shape the build
+// options FIX_COLL_1 and FIX_COLL_2 choose.
+void CheckAsmCollisionVariants(const std::vector<std::string>& collision_lines, const std::vector<std::string>& movement_lines,
+	const std::function<int64_t(const std::string&)>& value)
+{
+	namespace L = RomLabels::Sprites;
+	const auto hostile = AsmLabelBody(collision_lines, L::PHYS_NON_HOSTILE_LABEL, L::PHYS_COLLISION_FILE);
+	if (hostile.size() != 6 || !IsCodeLine(hostile[0], "if", { L::PHYS_FIX_COLL_1 }) ||
+		hostile[1].mnemonic != "cmpi.w" || hostile[1].operands.size() != 2 || !AsmSource::IsImmediate(hostile[1]) ||
+		value(hostile[1].operands[0].substr(1)) != 1 || hostile[1].operands[1] != "ItemDropProbability(a0)" ||
+		!IsCodeLine(hostile[2], "bne.s", { "_cnNext" }) || !IsCodeLine(hostile[3], "tst.b", { "GoldOrChestContents(a0)" }) ||
+		!IsCodeLine(hostile[4], "beq.s", { "_cnBox" }) || !IsCodeLine(hostile[5], "endif", {}))
+	{
+		throw std::runtime_error(L::PHYS_NON_HOSTILE_LABEL + " (" + L::PHYS_COLLISION_FILE + ") isn't the code this library knows "
+			"(the permanent hostile test, under if " + L::PHYS_FIX_COLL_1 + ")");
+	}
+	for (const char* dir : COLLISION_DIRECTIONS)
+	{
+		const std::string collide = StrPrintf(L::PHYS_COLLIDE_LABEL.c_str(), dir);
+		const std::string hurt_push = StrPrintf(L::PHYS_HURT_PUSH_LABEL.c_str(), dir);
+		const std::string commit = StrPrintf(L::PHYS_COMMIT_LABEL.c_str(), dir);
+		const auto code = AsmLabelBody(movement_lines, collide, L::PHYS_MOVEMENT_FILE);
+		const auto push = AsmLabelBody(movement_lines, hurt_push, L::PHYS_MOVEMENT_FILE);
+		if (code.size() != 7 || code[0].mnemonic != "btst" || code[0].operands.size() != 2 ||
+			code[0].operands[1] != "(g_PlayerStatus).l" || !IsCodeLine(code[1], "if", { L::PHYS_FIX_COLL_2 }) ||
+			!IsCodeLine(code[2], "bne.s", { hurt_push }) || !IsCodeLine(code[3], "else", {}) ||
+			!IsCodeLine(code[4], "bne.s", { commit }) || !IsCodeLine(code[5], "endif", {}) ||
+			!IsCodeLine(code[6], "bsr.w", { "CollisionDetect" }) ||
+			push.size() != 2 || !IsCodeLine(push[0], "bsr.w", { "CollisionDetectNonHostile" }) || push[1].mnemonic != "bra.s")
+		{
+			throw std::runtime_error(collide + " (" + L::PHYS_MOVEMENT_FILE + ") isn't the code this library knows "
+				"(the overlapping player's move test, under if " + L::PHYS_FIX_COLL_2 + ")");
+		}
+	}
+}
+
+// node, which must be a map with exactly these keys
+void CheckPhysicsYamlKeys(const YAML::Node& node, const std::string& where, const std::vector<std::string>& keys)
+{
+	if (!node || !node.IsMap())
+	{
+		throw std::runtime_error(where + " must be a map.");
+	}
+	for (const auto& entry : node)
+	{
+		const auto key = entry.first.as<std::string>();
+		if (std::find(keys.cbegin(), keys.cend(), key) == keys.cend())
+		{
+			throw std::runtime_error(where + " has an unknown key '" + key + "'.");
+		}
+	}
+	for (const auto& key : keys)
+	{
+		if (!node[key])
+		{
+			throw std::runtime_error(where + " lacks '" + key + "'.");
+		}
+	}
+}
+
+uint8_t ReadPhysicsYamlByte(const YAML::Node& node, const std::string& what)
+{
+	int value = 0;
+	if (!node || !node.IsScalar() || !YAML::convert<int>::decode(node, value) || !InRange(value, 0, 0xFF))
+	{
+		throw std::runtime_error(what + " must be a number between 0 and 255.");
+	}
+	return static_cast<uint8_t>(value);
+}
+
+bool ReadPhysicsYamlBool(const YAML::Node& node, const std::string& what)
+{
+	bool value = false;
+	if (!node || !node.IsScalar() || !YAML::convert<bool>::decode(node, value))
+	{
+		throw std::runtime_error(what + " must be true or false.");
+	}
+	return value;
+}
+
+// Why the writable rules can't be held by the code's operands, or nullopt if they can.
+std::optional<std::string> PhysicsValuesProblem(const SpriteData::PhysicsRules& r)
+{
+	if (r.player_size == 0 || (r.player_size & ~PLAYER_SIZE_BITS) != 0)
+	{
+		return StrPrintf("The player size must be an even number from 2 to %d: the other bits of its byte hold the facing.",
+			PLAYER_SIZE_BITS);
+	}
+	if (r.player_height == 0)
+	{
+		return std::string("The player height must be at least 1.");
+	}
+	if (std::any_of(r.fall_steps.cbegin(), r.fall_steps.cend(), [](uint8_t step) { return step == 0; }))
+	{
+		return std::string("Every fall step must be at least 1: a step of 0 would stall a fall forever.");
+	}
+	return std::nullopt;
+}
+
+// Throws unless the rules read from the code are ones the code can hold, so that they can be
+// written back as they are.
+void CheckLoadedPhysicsValues(const SpriteData::PhysicsRules& r)
+{
+	if (const auto problem = PhysicsValuesProblem(r))
+	{
+		throw std::runtime_error("the code holds values these rules can't: " + *problem);
+	}
+}
+
+} // namespace
+
+const std::optional<SpriteData::PhysicsRules>& SpriteData::GetPhysicsRules() const
+{
+	return m_physics_rules;
+}
+
+const std::string& SpriteData::GetPhysicsRulesError() const
+{
+	return m_physics_rules_error;
+}
+
+std::optional<std::string> SpriteData::CheckPhysicsRules(const std::optional<PhysicsRules>& rules) const
+{
+	if (!rules)
+	{
+		if (m_physics_rules_orig)
+		{
+			return "The physics rules cannot be removed: the code always applies them.";
+		}
+		return std::nullopt;
+	}
+	if (!m_physics_rules_orig)
+	{
+		return "The physics code was not recognised (" + m_physics_rules_error + "), so its rules cannot be set.";
+	}
+	const auto& r = *rules;
+	const auto& orig = *m_physics_rules_orig;
+	if (auto problem = PhysicsValuesProblem(r))
+	{
+		return problem;
+	}
+	if (r.flat_top_sprite != orig.flat_top_sprite)
+	{
+		return "The flat-top sprite must stay " + GetSpriteName(orig.flat_top_sprite) +
+			": other routines compare the same sprite, so it cannot be changed here.";
+	}
+	if (r.non_hostile_test_blocks_permanent != orig.non_hostile_test_blocks_permanent ||
+		r.overlapping_player_moves != orig.overlapping_player_moves)
+	{
+		return "The collision rules (" + RomLabels::Sprites::PHYS_FIX_COLL_1 + " and " + RomLabels::Sprites::PHYS_FIX_COLL_2 +
+			") are the build's code, so they cannot be changed here.";
+	}
+	return std::nullopt;
+}
+
+bool SpriteData::SetPhysicsRules(const std::optional<PhysicsRules>& rules)
+{
+	if (CheckPhysicsRules(rules))
+	{
+		return false;
+	}
+	m_physics_rules = rules;
+	return true;
+}
+
+std::string SpriteData::GetPhysicsRulesYaml() const
+{
+	YAML::Emitter out;
+	out << YAML::BeginMap;
+	if (m_physics_rules)
+	{
+		const auto& r = *m_physics_rules;
+		out << YAML::Key << PHYSICS_PLAYER_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << PHYSICS_SIZE_KEY << YAML::Value << static_cast<int>(r.player_size);
+		out << YAML::Key << PHYSICS_HEIGHT_KEY << YAML::Value << static_cast<int>(r.player_height);
+		out << YAML::EndMap;
+		out << YAML::Key << PHYSICS_GRAVITY_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << PHYSICS_FALL_STEPS_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
+		for (const auto step : r.fall_steps)
+		{
+			out << static_cast<int>(step);
+		}
+		out << YAML::EndSeq;
+		out << YAML::Comment("per frame of a fall, the last repeating");
+		out << YAML::EndMap;
+		out << YAML::Key << PHYSICS_HITBOX_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << PHYSICS_FLAT_TOP_SPRITE_KEY << YAML::Value << GetSpriteName(r.flat_top_sprite);
+		out << YAML::Comment("read-only");
+		out << YAML::EndMap;
+		out << YAML::Key << PHYSICS_COLLISION_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << PHYSICS_BLOCKS_PERMANENT_KEY << YAML::Value << r.non_hostile_test_blocks_permanent;
+		out << YAML::Comment("read-only: " + RomLabels::Sprites::PHYS_FIX_COLL_1);
+		out << YAML::Key << PHYSICS_OVERLAPPING_MOVES_KEY << YAML::Value
+			<< (r.overlapping_player_moves == PhysicsRules::OverlappingMoves::TEST_NON_HOSTILE ? PHYSICS_TEST_NON_HOSTILE : PHYSICS_UNTESTED);
+		out << YAML::Comment("read-only: " + RomLabels::Sprites::PHYS_FIX_COLL_2 + " (" + PHYSICS_TEST_NON_HOSTILE + " or " + PHYSICS_UNTESTED + ")");
+		out << YAML::EndMap;
+	}
+	out << YAML::EndMap;
+	return std::string(out.c_str()) + "\n";
+}
+
+bool SpriteData::ApplyPhysicsRulesYaml(const std::string& yaml, std::string* error)
+{
+	const auto fail = [&](const std::string& reason)
+	{
+		if (error)
+		{
+			*error = reason;
+		}
+		Debug("Physics rules not applied: " + reason);
+		return false;
+	};
+	const auto in = [](const char* section, const char* key) { return std::string(section) + '.' + key; };
+	std::optional<PhysicsRules> rules;
+	try
+	{
+		const YAML::Node root = YAML::Load(yaml);
+		if (!root.IsNull() && !root.IsMap())
+		{
+			return fail("The physics rules must be a map.");
+		}
+		if (root.size() > 0)
+		{
+			CheckPhysicsYamlKeys(root, "The physics rules", { PHYSICS_PLAYER_KEY, PHYSICS_GRAVITY_KEY, PHYSICS_HITBOX_KEY, PHYSICS_COLLISION_KEY });
+			PhysicsRules r;
+			const auto& player = root[PHYSICS_PLAYER_KEY];
+			CheckPhysicsYamlKeys(player, PHYSICS_PLAYER_KEY, { PHYSICS_SIZE_KEY, PHYSICS_HEIGHT_KEY });
+			r.player_size = ReadPhysicsYamlByte(player[PHYSICS_SIZE_KEY], in(PHYSICS_PLAYER_KEY, PHYSICS_SIZE_KEY));
+			r.player_height = ReadPhysicsYamlByte(player[PHYSICS_HEIGHT_KEY], in(PHYSICS_PLAYER_KEY, PHYSICS_HEIGHT_KEY));
+			const auto& gravity = root[PHYSICS_GRAVITY_KEY];
+			CheckPhysicsYamlKeys(gravity, PHYSICS_GRAVITY_KEY, { PHYSICS_FALL_STEPS_KEY });
+			const auto& steps = gravity[PHYSICS_FALL_STEPS_KEY];
+			if (!steps.IsSequence() || steps.size() != r.fall_steps.size())
+			{
+				return fail(StrPrintf("%s must list %d steps.", in(PHYSICS_GRAVITY_KEY, PHYSICS_FALL_STEPS_KEY).c_str(),
+					static_cast<int>(r.fall_steps.size())));
+			}
+			for (std::size_t i = 0; i < r.fall_steps.size(); ++i)
+			{
+				r.fall_steps[i] = ReadPhysicsYamlByte(steps[i], in(PHYSICS_GRAVITY_KEY, PHYSICS_FALL_STEPS_KEY));
+			}
+			const auto& hitbox = root[PHYSICS_HITBOX_KEY];
+			CheckPhysicsYamlKeys(hitbox, PHYSICS_HITBOX_KEY, { PHYSICS_FLAT_TOP_SPRITE_KEY });
+			const auto& sprite = hitbox[PHYSICS_FLAT_TOP_SPRITE_KEY];
+			if (!sprite.IsScalar() || m_ids.count(sprite.as<std::string>()) == 0)
+			{
+				return fail(in(PHYSICS_HITBOX_KEY, PHYSICS_FLAT_TOP_SPRITE_KEY) + " must name a sprite.");
+			}
+			r.flat_top_sprite = m_ids.at(sprite.as<std::string>());
+			const auto& collision = root[PHYSICS_COLLISION_KEY];
+			CheckPhysicsYamlKeys(collision, PHYSICS_COLLISION_KEY, { PHYSICS_BLOCKS_PERMANENT_KEY, PHYSICS_OVERLAPPING_MOVES_KEY });
+			r.non_hostile_test_blocks_permanent = ReadPhysicsYamlBool(collision[PHYSICS_BLOCKS_PERMANENT_KEY],
+				in(PHYSICS_COLLISION_KEY, PHYSICS_BLOCKS_PERMANENT_KEY));
+			const auto& moves = collision[PHYSICS_OVERLAPPING_MOVES_KEY];
+			const std::string moves_name = moves.IsScalar() ? moves.as<std::string>() : std::string();
+			if (moves_name == PHYSICS_TEST_NON_HOSTILE)
+			{
+				r.overlapping_player_moves = PhysicsRules::OverlappingMoves::TEST_NON_HOSTILE;
+			}
+			else if (moves_name == PHYSICS_UNTESTED)
+			{
+				r.overlapping_player_moves = PhysicsRules::OverlappingMoves::UNTESTED;
+			}
+			else
+			{
+				return fail(in(PHYSICS_COLLISION_KEY, PHYSICS_OVERLAPPING_MOVES_KEY) + " must be " + PHYSICS_TEST_NON_HOSTILE +
+					" or " + PHYSICS_UNTESTED + '.');
+			}
+			rules = r;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		return fail(e.what());
+	}
+	if (const auto reason = CheckPhysicsRules(rules))
+	{
+		return fail(*reason);
+	}
+	m_physics_rules = rules;
+	return true;
+}
+
+bool SpriteData::RomLoadPhysicsRules(const Rom& rom)
+{
+	// Code that differs from the stock routines (a modified ROM) simply has no rules: nothing
+	// here fails the load.
+	m_physics_rules.reset();
+	m_physics_rules_error.clear();
+	try
+	{
+		const auto rules = ReadRomPhysicsRules(rom);
+		CheckLoadedPhysicsValues(rules);
+		if (!IsSprite(rules.flat_top_sprite))
+		{
+			throw std::runtime_error(StrPrintf("the flat-top sprite (%d) isn't a sprite", rules.flat_top_sprite));
+		}
+		m_physics_rules = rules;
+	}
+	catch (const std::exception& e)
+	{
+		m_physics_rules.reset();
+		m_physics_rules_error = e.what();
+	}
+	m_physics_rules_orig = m_physics_rules;
+	return true;
+}
+
+bool SpriteData::RomPrepareInjectPhysicsRules(const Rom& rom)
+{
+	namespace L = RomLabels::Sprites;
+	if (!m_physics_rules_orig || !m_physics_rules)
+	{
+		return !m_physics_rules;
+	}
+	if (CheckPhysicsRules(m_physics_rules))
+	{
+		return false;
+	}
+	// Only into the code the rules were read from.
+	try
+	{
+		ReadRomPhysicsRules(rom);
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
+	const auto& r = *m_physics_rules;
+	m_pending_writes.push_back({ L::PHYS_PLAYER_SIZE, WordBytes(r.player_size) });
+	m_pending_writes.push_back({ L::PHYS_PLAYER_HEIGHT, WordBytes(r.player_height) });
+	m_pending_writes.push_back({ L::PHYS_FALL_ACCEL_SECTION, std::make_shared<ByteVector>(r.fall_steps.cbegin(), r.fall_steps.cend()) });
+	return true;
+}
+
+std::pair<bool, bool> SpriteData::AsmReadCollisionBuildOptions() const
+{
+	namespace L = RomLabels::Sprites;
+	const std::string source = GetAsmFilename().filename().string();
+	const auto flag = [&](const std::map<std::string, std::string>& defines, const std::string& name) -> std::optional<bool>
+	{
+		const auto it = defines.find(name);
+		if (it == defines.cend())
+		{
+			return std::nullopt;
+		}
+		const int64_t value = AsmFile::ParseValue(it->second, {});
+		if (value < 0)
+		{
+			return std::nullopt;
+		}
+		return value != 0;
+	};
+	const auto both = [&](const std::map<std::string, std::string>& defines) -> std::optional<std::pair<bool, bool>>
+	{
+		const auto coll1 = flag(defines, L::PHYS_FIX_COLL_1);
+		const auto coll2 = flag(defines, L::PHYS_FIX_COLL_2);
+		if (coll1 && coll2)
+		{
+			return std::make_pair(*coll1, *coll2);
+		}
+		return std::nullopt;
+	};
+	std::string tried;
+	// The build list: Builds: <name>: { Source: <entry point>, Defines: { NAME: value, ... } }
+	const auto list = GetBasePath() / L::BUILD_LIST_FILE;
+	if (std::filesystem::exists(list))
+	{
+		try
+		{
+			const YAML::Node builds = YAML::LoadFile(list.string())["Builds"];
+			bool listed = false;
+			if (builds && builds.IsMap())
+			{
+				for (const auto& build : builds)
+				{
+					const auto& entry = build.second;
+					if (!entry.IsMap() || !entry["Source"] || entry["Source"].as<std::string>() != source)
+					{
+						continue;
+					}
+					listed = true;
+					std::map<std::string, std::string> defines;
+					if (entry["Defines"] && entry["Defines"].IsMap())
+					{
+						for (const auto& define : entry["Defines"])
+						{
+							defines[define.first.as<std::string>()] = define.second.as<std::string>();
+						}
+					}
+					if (const auto found = both(defines))
+					{
+						return *found;
+					}
+					tried = L::BUILD_LIST_FILE + "'s " + build.first.as<std::string>() + " build doesn't define both " +
+						L::PHYS_FIX_COLL_1 + " and " + L::PHYS_FIX_COLL_2;
+					break;
+				}
+			}
+			if (!listed)
+			{
+				tried = L::BUILD_LIST_FILE + " has no build whose Source is " + source;
+			}
+		}
+		catch (const std::exception& e)
+		{
+			tried = L::BUILD_LIST_FILE + " can't be read (" + e.what() + ")";
+		}
+	}
+	else
+	{
+		tried = "there is no " + L::BUILD_LIST_FILE;
+	}
+	// The entry point's header: ";; BUILDOPTS = <options> /e NAME=value;NAME=value;..."
+	std::map<std::string, std::string> defines;
+	for (const auto& line : AsmSource::ReadLines(GetAsmFilename()))
+	{
+		const auto text = Trim(line);
+		if (text.empty())
+		{
+			continue;
+		}
+		if (text.front() != ';')
+		{
+			break;
+		}
+		const std::size_t key = text.find("BUILDOPTS");
+		const std::size_t options = key == std::string::npos ? key : text.find("/e", key);
+		if (options == std::string::npos)
+		{
+			continue;
+		}
+		const std::size_t begin = text.find_first_not_of(" \t", options + 2);
+		const std::string list_text = begin == std::string::npos ? std::string() : text.substr(begin, text.find_first_of(" \t", begin) - begin);
+		std::size_t pos = 0;
+		while (pos < list_text.size())
+		{
+			const std::size_t end = std::min(list_text.find(';', pos), list_text.size());
+			const std::string define = list_text.substr(pos, end - pos);
+			const std::size_t equals = define.find('=');
+			if (equals != std::string::npos)
+			{
+				defines[define.substr(0, equals)] = define.substr(equals + 1);
+			}
+			pos = end + 1;
+		}
+		break;
+	}
+	if (const auto found = both(defines))
+	{
+		return *found;
+	}
+	throw std::runtime_error(source + " doesn't say which build it is, so whether its collision code is built with " +
+		L::PHYS_FIX_COLL_1 + " and " + L::PHYS_FIX_COLL_2 + " is unknown: " + tried + ", and its header has no \";; BUILDOPTS = ... /e " + L::PHYS_FIX_COLL_1 + "=n;" + L::PHYS_FIX_COLL_2 +
+		"=n\" line giving both");
+}
+
+bool SpriteData::AsmLoadPhysicsRules()
+{
+	namespace L = RomLabels::Sprites;
+	// A project whose code differs from the stock routines, or that doesn't say which build it
+	// is, simply has no rules: nothing here fails the load.
+	m_physics_rules.reset();
+	m_physics_rules_error.clear();
+	try
+	{
+		const auto value = [this](const std::string& operand) { return ParseSpawnRuleOperand(operand); };
+		const auto read = [this](const std::string& file) { return AsmSource::ReadLines(GetBasePath() / file); };
+		PhysicsRules r;
+		const auto player_lines = read(L::PHYS_PLAYER_FILE);
+		const auto gravity_lines = read(L::PHYS_GRAVITY_FILE);
+		const auto code = FindPhysicsCode(player_lines, gravity_lines, value);
+		const auto byte = [&](const std::string& operand, const std::string& what, int min)
+		{
+			const int64_t v = value(operand);
+			if (!InRange(v, min, 0xFF))
+			{
+				throw std::runtime_error(what + " (" + operand + ") isn't a number from " + std::to_string(min) + " to 255");
+			}
+			return static_cast<uint8_t>(v);
+		};
+		r.player_size = byte(code.size.operands.front().substr(1), L::PHYS_PLAYER_ROUTINE + "'s player size", 0);
+		r.player_height = byte(code.height.operands.front().substr(1), L::PHYS_PLAYER_ROUTINE + "'s player height", 0);
+		std::size_t i = 0;
+		for (const auto& line : code.fall_steps)
+		{
+			for (const auto& operand : line.operands)
+			{
+				if (i < r.fall_steps.size())
+				{
+					r.fall_steps[i] = byte(operand, L::PHYS_FALL_ACCEL_TABLE + "'s steps", 0);
+				}
+				++i;
+			}
+		}
+		CheckLoadedPhysicsValues(r);
+		const auto flat = FindFlatTopCode(read(L::PHYS_HITBOX_FILE));
+		r.flat_top_sprite = byte(flat.operands.front().substr(1), L::PHYS_HITBOX_ROUTINE + "'s flat-top sprite", 0);
+		if (!IsSprite(r.flat_top_sprite))
+		{
+			throw std::runtime_error(StrPrintf("the flat-top sprite (%d) isn't a sprite", r.flat_top_sprite));
+		}
+		CheckAsmCollisionVariants(read(L::PHYS_COLLISION_FILE), read(L::PHYS_MOVEMENT_FILE), value);
+		const auto [coll1, coll2] = AsmReadCollisionBuildOptions();
+		r.non_hostile_test_blocks_permanent = coll1;
+		r.overlapping_player_moves = coll2 ? PhysicsRules::OverlappingMoves::TEST_NON_HOSTILE : PhysicsRules::OverlappingMoves::UNTESTED;
+		m_physics_rules = r;
+	}
+	catch (const std::exception& e)
+	{
+		m_physics_rules.reset();
+		m_physics_rules_error = e.what();
+	}
+	m_physics_rules_orig = m_physics_rules;
+	return true;
+}
+
+bool SpriteData::AsmSavePhysicsRules(const std::filesystem::path& dir)
+{
+	namespace L = RomLabels::Sprites;
+	if (!m_physics_rules_orig || !m_physics_rules)
+	{
+		return !m_physics_rules;
+	}
+	if (CheckPhysicsRules(m_physics_rules))
+	{
+		return false;
+	}
+	// Rewrites only the operands whose value changes, so unchanged code is left exactly as it
+	// was. A rewritten line loses its comment, which may describe the old value.
+	try
+	{
+		const auto value = [this](const std::string& operand) { return ParseSpawnRuleOperand(operand); };
+		const auto& r = *m_physics_rules;
+		const auto target_player = dir / L::PHYS_PLAYER_FILE;
+		const auto target_gravity = dir / L::PHYS_GRAVITY_FILE;
+		const bool player_in_place = std::filesystem::exists(target_player);
+		const bool gravity_in_place = std::filesystem::exists(target_gravity);
+		const auto source_player = player_in_place ? target_player : GetBasePath() / L::PHYS_PLAYER_FILE;
+		const auto source_gravity = gravity_in_place ? target_gravity : GetBasePath() / L::PHYS_GRAVITY_FILE;
+		if (!std::filesystem::exists(source_player) || !std::filesystem::exists(source_gravity))
+		{
+			// A project without the code (one loaded from a ROM) has nowhere to write rules,
+			// which is only a problem if they changed.
+			return m_physics_rules == m_physics_rules_orig;
+		}
+		auto player_lines = AsmSource::ReadLines(source_player);
+		auto gravity_lines = AsmSource::ReadLines(source_gravity);
+		const auto code = FindPhysicsCode(player_lines, gravity_lines, value);
+		bool player_changed = false;
+		bool gravity_changed = false;
+		for (const auto& [line, byte] : { std::pair{ &code.size, r.player_size }, std::pair{ &code.height, r.player_height } })
+		{
+			if (value(line->operands.front().substr(1)) != byte)
+			{
+				AsmSource::ReplaceOperand(player_lines, *line, StrPrintf("#$%02X", byte));
+				AsmSource::SetComment(player_lines, line->line, "");
+				player_changed = true;
+			}
+		}
+		std::size_t i = 0;
+		for (const auto& line : code.fall_steps)
+		{
+			std::string text;
+			bool changed = false;
+			for (const auto& operand : line.operands)
+			{
+				const uint8_t byte = i < r.fall_steps.size() ? r.fall_steps[i] : FALL_STEPS_PAD;
+				changed = changed || value(operand) != byte;
+				text += StrPrintf(text.empty() ? "$%02X" : ", $%02X", byte);
+				++i;
+			}
+			if (changed)
+			{
+				AsmSource::ReplaceOperand(gravity_lines, line, text, true);
+				AsmSource::SetComment(gravity_lines, line.line, "");
+				gravity_changed = true;
+			}
+		}
+		const auto write = [](const std::filesystem::path& target, const std::vector<std::string>& lines)
+		{
+			if (!CreateDirectoryTree(target))
+			{
+				return false;
+			}
+			std::ofstream ofs(target, std::ios::binary);
+			for (const auto& line : lines)
+			{
+				ofs << line << '\n';
+			}
+			return ofs.good();
+		};
+		if ((player_changed || !player_in_place) && !write(target_player, player_lines))
+		{
+			return false;
+		}
+		if ((gravity_changed || !gravity_in_place) && !write(target_gravity, gravity_lines))
+		{
+			return false;
+		}
+		return true;
+	}
+	catch (const std::exception&)
+	{
+	}
+	return false;
+}
+
 std::map<int, std::string> SpriteData::GetScriptNames() const
 {
 	std::map<int, std::string> names;
@@ -5295,6 +6236,7 @@ void SpriteData::CommitAllChanges()
 	m_sprite_behaviours_orig = m_sprite_behaviours;
 	m_sprite_animation_flags_orig = m_sprite_animation_flags;
 	m_spawn_rules_orig = m_spawn_rules;
+	m_physics_rules_orig = m_physics_rules;
 	m_pending_writes.clear();
 }
 

@@ -407,6 +407,9 @@ public:
 	static constexpr std::size_t SPEED_INDICES = 8;
 	// The number of EnemyStats::DropProbability values (a 3-bit index).
 	static constexpr std::size_t DROP_PROBABILITY_COUNT = 8;
+	// The length of the fall step table (FallAcceleration), which a 5-bit fall count clamped to
+	// 16 indexes (ProcessGravity).
+	static constexpr std::size_t FALL_STEP_COUNT = 17;
 	std::size_t GetEntityCount() const;
 	// The entity ids in use, in ascending order.
 	std::vector<uint8_t> GetEntityIds() const;
@@ -748,6 +751,75 @@ public:
 	// holds values CheckEntitySpawnRules rejects.
 	bool ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string* error = nullptr);
 
+	// The values the game's collision and gravity code keeps as instruction operands, a table
+	// inside the code, and build-time code variants (the disassembly's FIX_COLL_1 and FIX_COLL_2
+	// build options). Sprites are graphics ids, as GetSpriteName names them.
+	struct PhysicsRules
+	{
+		// How the player's moves are tested while it already overlaps a sprite (STATUS_COLLIDED):
+		// with CollisionDetectNonHostile, which ignores hostile sprites (FIX_COLL_2), or not at
+		// all, every move being committed untested.
+		enum class OverlappingMoves : uint8_t
+		{
+			TEST_NON_HOSTILE,
+			UNTESTED
+		};
+
+		// InitPlayerForRoom (mapload.asm) gives the player this size (andi.b #$C1 then
+		// ori.b #size into RotationAndSize, so bits 1-5 only: even, 2-62) and height.
+		uint8_t player_size = 0;
+		uint8_t player_height = 0;
+		// ProcessGravity's FallAcceleration (gravity.asm): how far a falling sprite drops on each
+		// frame of its fall, indexed by the frames fallen so far, the last repeating. Each 1-255.
+		std::array<uint8_t, FALL_STEP_COUNT> fall_steps = {};
+		// CalcSpriteHitbox (loadroomsprites.asm): a sprite drawn with this graphic has a flat top
+		// at its base (HitBoxZEnd = Z), for standing on. Read-only: other routines compare the
+		// same sprite.
+		uint8_t flat_top_sprite = 0;
+		// CollisionDetectNonHostile (collision.asm): whether a permanent hostile (one whose item
+		// drop chance is 1 and whose gold is 0: trees, spiked balls) still blocks, where other
+		// hostiles are ignored (FIX_COLL_1). Read-only: it is the code's shape.
+		bool non_hostile_test_blocks_permanent = false;
+		// The player's _neCollide, _seCollide, _swCollide and _nwCollide (playermovement.asm)
+		// (FIX_COLL_2). Read-only: it is the code's shape.
+		OverlappingMoves overlapping_player_moves = OverlappingMoves::TEST_NON_HOSTILE;
+
+		bool operator==(const PhysicsRules& rhs) const = default;
+	};
+
+	// nullopt if the collision and gravity code did not have the expected instructions when the
+	// project was loaded (a modified ROM or disassembly), or if a disassembly does not say which
+	// build it is (neither its build.yaml nor its ";; BUILDOPTS" header gives FIX_COLL_1 and
+	// FIX_COLL_2); GetPhysicsRulesError says which. Then nothing but nullopt is accepted, since
+	// there is nowhere to write rules. Otherwise nullopt is refused: the code always applies them.
+	const std::optional<PhysicsRules>& GetPhysicsRules() const;
+	// Why GetPhysicsRules() is nullopt (empty if it isn't).
+	const std::string& GetPhysicsRulesError() const;
+	// Why the rules could not be encoded into the code, or nullopt if they can. Besides what each
+	// operand can hold (a size of bits 1-5 that isn't 0, a height and fall steps of 1-255), the
+	// flat-top sprite and both build variants cannot be changed.
+	std::optional<std::string> CheckPhysicsRules(const std::optional<PhysicsRules>& rules) const;
+	// Refuses (returns false, changing nothing) anything CheckPhysicsRules rejects.
+	bool SetPhysicsRules(const std::optional<PhysicsRules>& rules);
+	// The rules as YAML, e.g. for the US release:
+	//   player:
+	//     size: 8
+	//     height: 31
+	//   gravity:
+	//     fall_steps: [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8]
+	//   hitbox:
+	//     flat_top_sprite: SpriteGfx028
+	//   collision:
+	//     non_hostile_test_blocks_permanent: true
+	//     overlapping_player_moves: test_non_hostile
+	// overlapping_player_moves is test_non_hostile or untested. An empty map if there are no rules.
+	std::string GetPhysicsRulesYaml() const;
+	// Replaces the rules with those in the YAML, which must give every key (or be empty, if there
+	// are no rules). Refuses (returns false, changing nothing, with the reason in error if given)
+	// YAML that does not parse, misses or adds a key, names an unknown sprite, or holds values
+	// CheckPhysicsRules rejects.
+	bool ApplyPhysicsRulesYaml(const std::string& yaml, std::string* error = nullptr);
+
 	std::map<int, std::string> GetScriptNames() const;
 	std::pair<std::string, std::vector<Behaviours::Command>> GetScript(int id) const;
 	void SetScript(int id, const std::string& name, const std::vector<Behaviours::Command>& cmds);
@@ -850,6 +922,18 @@ private:
 	std::pair<int, int> GetItemPose(uint8_t id) const;
 	// An operand of InitialiseSprites: a sprites.inc constant or a number. -1 if neither.
 	int64_t ParseSpawnRuleOperand(const std::string& operand) const;
+
+	// Reads / writes the physics rules from / to the collision and gravity code. Each load sets
+	// m_physics_rules_error when it finds no rules.
+	bool RomLoadPhysicsRules(const Rom& rom);
+	bool AsmLoadPhysicsRules();
+	bool AsmSavePhysicsRules(const std::filesystem::path& dir);
+	bool RomPrepareInjectPhysicsRules(const Rom& rom);
+	// The disassembly's FIX_COLL_1 and FIX_COLL_2 for the build its entry point makes: from the
+	// build list (build.yaml) entry whose Source is the entry point, else from the entry point's
+	// ";; BUILDOPTS = ... /e NAME=value;..." header. Throws, saying what was looked at, if
+	// neither gives both.
+	std::pair<bool, bool> AsmReadCollisionBuildOptions() const;
 
 	bool AsmSaveSpriteFrames(const std::filesystem::path& dir);
 	bool AsmSaveSpritePointers(const std::filesystem::path& dir);
@@ -957,6 +1041,9 @@ private:
 	// The sprites InitialiseSprites gives spawn poses: the mimic, the mushroom (both ambush
 	// poses) and the ghost, in the order the code tests them. Fixed once loaded.
 	std::array<uint8_t, 3> m_spawn_pose_sprites = {};
+	std::optional<PhysicsRules> m_physics_rules;
+	std::optional<PhysicsRules> m_physics_rules_orig;
+	std::string m_physics_rules_error;
 	std::map<uint8_t, AnimationFlags> m_sprite_animation_flags;
 	std::map<uint8_t, AnimationFlags> m_sprite_animation_flags_orig;
 
