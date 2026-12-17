@@ -13,6 +13,12 @@ namespace Landstalker {
 
 size_t LZ77::Decode(const uint8_t* inbuf, size_t bufsize, uint8_t* outbuf, size_t& esize)
 {
+    return Decode(inbuf, bufsize, outbuf, UNCHECKED, esize, UNCHECKED);
+}
+
+size_t LZ77::Decode(const uint8_t* inbuf, size_t bufsize, uint8_t* outbuf, size_t outsize, size_t& esize, size_t history)
+{
+    const bool checked = outsize != UNCHECKED;
     size_t dsize = 0;
     const uint8_t* inbufptr = inbuf;
     BitBarrel cmd;
@@ -26,15 +32,32 @@ size_t LZ77::Decode(const uint8_t* inbuf, size_t bufsize, uint8_t* outbuf, size_
         }
         if(cmd)
         {
+            if (checked && dsize >= outsize)
+            {
+                throw std::runtime_error("LZ77 data decodes past the end of its buffer");
+            }
+            // The command byte just read may have been the last byte of the input.
+            if (checked && static_cast<size_t>(inbufptr - inbuf) >= bufsize)
+            {
+                throw std::runtime_error("LZ77 data ends part way through a literal");
+            }
             *outbuf++ = *inbufptr++;
             dsize++;
             a++;
         }
         else
         {
+            if (checked && static_cast<size_t>(inbufptr - inbuf) + 2 > bufsize)
+            {
+                throw std::runtime_error("LZ77 data ends part way through a back-reference");
+            }
             uint16_t offset = (*inbufptr & 0xF0) << 4 | *(inbufptr + 1);
             uint8_t length = 18 - (*inbufptr & 0x0F);
             inbufptr += 2;
+            if (checked && offset && (offset > dsize + history || dsize + length > outsize))
+            {
+                throw std::runtime_error("LZ77 back-reference reaches outside its buffer");
+            }
 #ifdef DEBUG_LZ77
             if (a)
             {

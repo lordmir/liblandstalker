@@ -1,4 +1,6 @@
 #include <landstalker/sprites/SpriteFrame.h>
+
+#include <stdexcept>
 #include <vector>
 #include <iterator>
 #include <algorithm>
@@ -212,11 +214,22 @@ std::vector<uint8_t> SpriteFrame::GetBits(bool compressed)
 
 std::size_t SpriteFrame::SetBits(const std::vector<uint8_t>& src)
 {
+	// Damaged data must not read or write past either buffer, so every step is checked.
+	const auto need = [&](std::vector<uint8_t>::const_iterator at, std::size_t bytes)
+	{
+		// Signed, so an iterator already past the end is caught rather than wrapping.
+		const auto left = std::distance(at, src.end());
+		if (left < 0 || static_cast<std::size_t>(left) < bytes)
+		{
+			throw std::runtime_error("Sprite frame data ends unexpectedly");
+		}
+	};
 	auto it = src.begin();
 	m_subsprites.clear();
 	std::size_t tile_idx = 0;
 	do
 	{
+		need(it, 2);
 		int y = ((*it & 0x7C) << 1);
 		if (y > 0x80)
 		{
@@ -235,12 +248,20 @@ std::size_t SpriteFrame::SetBits(const std::vector<uint8_t>& src)
 
 	std::vector<uint8_t> sprite_gfx(tile_idx * 32, 0);
 	auto dest_it = sprite_gfx.begin();
+	const auto room_for = [&](std::size_t bytes)
+	{
+		if (static_cast<std::size_t>(std::distance(dest_it, sprite_gfx.end())) < bytes)
+		{
+			throw std::runtime_error("Sprite frame data overflows its tiles");
+		}
+	};
 
 	uint16_t command;
 	uint8_t ctrl = 0;
 	uint16_t count;
 	do
 	{
+		need(it, 2);
 		command = (*it << 8) | *std::next(it);
 		ctrl = command >> 12;
 		count = command & 0xFFF;
@@ -248,18 +269,25 @@ std::size_t SpriteFrame::SetBits(const std::vector<uint8_t>& src)
 
 		if ((ctrl & 0x08) > 0)
 		{
+			room_for(count * 2);
 			dest_it += count * 2;
 		}
 		else if ((ctrl & 0x02) > 0)
 		{
 			std::size_t elen = 0;
-			std::size_t dlen = LZ77::Decode(&(*it), src.end() - it, &(*dest_it), elen);
+			const auto written = static_cast<std::size_t>(std::distance(sprite_gfx.begin(), dest_it));
+			std::size_t dlen = LZ77::Decode(src.data() + std::distance(src.begin(), it),
+				static_cast<std::size_t>(std::distance(it, src.end())), sprite_gfx.data() + written,
+				sprite_gfx.size() - written, elen, written);
 			dest_it += dlen;
+			need(it, elen);
 			it += elen;
 			m_compressed = true;
 		}
 		else
 		{
+			need(it, count * 2);
+			room_for(count * 2);
 			std::copy(it, it + count * 2, dest_it);
 			dest_it += count * 2;
 			it += count * 2;

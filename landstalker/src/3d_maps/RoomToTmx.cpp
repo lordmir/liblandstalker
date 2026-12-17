@@ -68,6 +68,25 @@ void CopyProperty(YAML::Node& output, const char* output_name,
 	}
 }
 
+// Copies a bool property to the YAML key that means its opposite (e.g. Visible to invisible). A
+// value that isn't a bool is copied as it is, for the YAML import to refuse.
+void CopyNegatedProperty(YAML::Node& output, const char* output_name,
+	const pugi::xml_node& properties, const char* property_name)
+{
+	if (const auto value = GetProperty(properties, property_name))
+	{
+		bool parsed = false;
+		if (YAML::convert<bool>::decode(YAML::Node(*value), parsed))
+		{
+			output[output_name] = !parsed;
+		}
+		else
+		{
+			output[output_name] = *value;
+		}
+	}
+}
+
 std::string RoomReference(const pugi::xml_node& properties, const char* label_property,
 	const char* index_property, const std::shared_ptr<GameData>& game_data)
 {
@@ -122,7 +141,7 @@ YAML::Node MakeSequence()
 bool RoomToTmx::ImportFromTmx(const std::string& filename, const RoomToYaml::RoomKey& key,
 	const std::shared_ptr<GameData>& game_data)
 {
-	if (!game_data)
+	if (!RoomToYaml::HasRequiredData(game_data))
 	{
 		return false;
 	}
@@ -214,10 +233,10 @@ bool RoomToTmx::ImportFromTmx(const std::string& filename, const RoomToYaml::Roo
 			CopyProperty(flags, "no_rotate", props, "NoRotate");
 			CopyProperty(flags, "no_pickup", props, "NoPickup");
 			CopyProperty(flags, "has_dialogue", props, "HasDialogue");
-			CopyProperty(flags, "invisible", props, "Visible");
-			CopyProperty(flags, "not_solid", props, "Solid");
-			CopyProperty(flags, "no_gravity", props, "Gravity");
-			CopyProperty(flags, "no_friction", props, "Friction");
+			CopyNegatedProperty(flags, "invisible", props, "Visible");
+			CopyNegatedProperty(flags, "not_solid", props, "Solid");
+			CopyNegatedProperty(flags, "no_gravity", props, "Gravity");
+			CopyNegatedProperty(flags, "no_friction", props, "Friction");
 			CopyProperty(flags, "reserved", props, "Reserved");
 			CopyProperty(flags, "tile_copy", props, "TileCopy");
 			entry["flags"] = flags;
@@ -423,6 +442,10 @@ bool RoomToTmx::ImportFromTmx(const std::string& filename, const RoomToYaml::Roo
 
 bool RoomToTmx::ExportToTmx(const std::string& fname, int roomnum, std::shared_ptr<GameData> gameData, const std::string& blockset_filename)
 {
+	if (!RoomToYaml::HasRequiredData(gameData))
+	{
+		return false;
+	}
 	std::shared_ptr<RoomData> roomData = gameData->GetRoomData();
 	pugi::xml_document tmx = MapToTmx::GenerateXmlDocument(fname, *(roomData->GetMapForRoom(static_cast<uint16_t>(roomnum))->GetData()), blockset_filename);
 
@@ -747,7 +770,7 @@ bool RoomToTmx::ExportToTmx(const std::string& fname, int roomnum, std::shared_p
 		auto object_properties = object.append_child("properties");
 		add_property(object_properties, "Flag", flag.flag);
 		add_property(object_properties, "Entity", flag.entity);
-		add_property(object_properties, "HideOnFlagSet", flag.set);
+		add_property(object_properties, "HideOnFlagSet", !flag.set);
 	}
 	for (const auto& flag : spriteData->GetOneTimeEventFlagsForRoom(room_index))
 	{

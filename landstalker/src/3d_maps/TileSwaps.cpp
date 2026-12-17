@@ -77,7 +77,8 @@ bool TileSwaps::RoomHasSwaps(uint16_t room) const
 
 void TileSwaps::SetRoomSwaps(uint16_t room, const std::vector<TileSwap>& swaps)
 {
-	if (m_swaps.count(room) != 0 && swaps.empty())
+	// A room without swaps has no entry, so writing back its empty list changes nothing.
+	if (swaps.empty())
 	{
 		m_swaps.erase(room);
 	}

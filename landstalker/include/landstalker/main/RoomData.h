@@ -1,8 +1,10 @@
 #ifndef _ROOM_DATA_H_
 #define _ROOM_DATA_H_
 
+#include <array>
 #include <map>
 #include <optional>
+#include <string>
 #include <vector>
 #include <memory>
 
@@ -313,6 +315,86 @@ public:
     std::vector<Door> GetDoors(uint16_t room) const;
     void SetDoors(uint16_t room, const std::vector<Door>& swaps);
 
+    // Room effects the game keeps as instruction operands rather than in a table.
+    // CheckAndDoLavaPaletteFx steps two colours of one room's palette through the
+    // LavaPaletteRotation table (GetMiscPalette(MiscPaletteType::LAVA)), and LoadAnimTiles
+    // overrides the frame count of every tile animation in one room. Each routine tests
+    // a single room number, so each effect applies to one room at most, and only values
+    // the routine's instructions can encode are accepted.
+    struct PaletteAnimationEffect
+    {
+        uint16_t room = 0;
+        // The CRAM colours written each step, as palette line * 16 + colour. Step n
+        // writes entry n of the palette table: its first colour to slots[0] and its
+        // second to slots[1].
+        std::array<uint8_t, 2> slots = {};
+        // Frames between steps. The routine tests the low bits of the frame counter and
+        // takes the step from the three bits above them, so only 8, 16 and 32 encode.
+        uint16_t frame_delay = 0;
+
+        bool operator==(const PaletteAnimationEffect& rhs) const
+        {
+            return room == rhs.room && slots == rhs.slots && frame_delay == rhs.frame_delay;
+        }
+        bool operator!=(const PaletteAnimationEffect& rhs) const { return !(*this == rhs); }
+    };
+    struct TileAnimationFrameCountEffect
+    {
+        uint16_t room = 0;
+        // Replaces each animation's own frame count in this room, whatever it was.
+        uint8_t frame_count = 0;
+
+        bool operator==(const TileAnimationFrameCountEffect& rhs) const
+        {
+            return room == rhs.room && frame_count == rhs.frame_count;
+        }
+        bool operator!=(const TileAnimationFrameCountEffect& rhs) const { return !(*this == rhs); }
+    };
+    struct RoomEffects
+    {
+        // nullopt when the effect is switched off: the routine is left testing a room
+        // number that never occurs.
+        std::optional<PaletteAnimationEffect> palette_animation;
+        std::optional<TileAnimationFrameCountEffect> tile_animation_frame_count;
+
+        bool operator==(const RoomEffects& rhs) const
+        {
+            return palette_animation == rhs.palette_animation &&
+                tile_animation_frame_count == rhs.tile_animation_frame_count;
+        }
+        bool operator!=(const RoomEffects& rhs) const { return !(*this == rhs); }
+    };
+    // The steps in the palette animation, one per LavaPaletteRotation entry.
+    static constexpr std::size_t PALETTE_ANIMATION_STEPS = 8;
+    // CRAM holds four lines of sixteen colours.
+    static constexpr std::size_t CRAM_COLOURS = 64;
+
+    const RoomEffects& GetRoomEffects() const;
+    // False if the routines did not have the expected instructions when the project was
+    // loaded (a modified ROM or disassembly). The effects are then empty, and nothing
+    // but empty effects is accepted, since there is nowhere to write them.
+    bool HasRoomEffectsCode() const;
+    // Why the effects could not be encoded into the routines, or nullopt if they can.
+    std::optional<std::string> CheckRoomEffects(const RoomEffects& effects) const;
+    // Refuses (returns false, changing nothing) anything CheckRoomEffects rejects.
+    bool SetRoomEffects(const RoomEffects& effects);
+    bool HasRoomEffects(uint16_t room) const;
+    // The effects as YAML, keyed by room name, e.g.
+    //   Room524:
+    //     palette_animation:
+    //       palette: LavaPaletteRotation
+    //       slots: [8, 9]
+    //       frame_delay: 16
+    //   Room493:
+    //     tile_animation_frame_count: 2
+    // An effect that is switched off is left out.
+    std::string GetRoomEffectsYaml() const;
+    // Replaces the effects with those in the YAML; an effect it leaves out is switched
+    // off. Refuses (returns false, changing nothing, with the reason in error if given)
+    // YAML that does not parse, names an unknown room, palette or key, or holds values
+    // the routines cannot encode.
+    bool ApplyRoomEffectsYaml(const std::string& yaml, std::string* error = nullptr);
+
 
 protected:
     virtual void CommitAllChanges();
@@ -335,6 +417,7 @@ private:
     bool AsmLoadDoorData();
     bool AsmLoadGfxSwapData();
     bool AsmLoadMiscData();
+    bool AsmLoadRoomEffects();
 
     bool RomLoadRoomData(const Rom& rom);
     bool RomLoadRoomPalettes(const Rom& rom);
@@ -347,6 +430,7 @@ private:
     bool RomLoadDoorData(const Rom& rom);
     bool RomLoadGfxSwapData(const Rom& rom);
     bool RomLoadMiscData(const Rom& rom);
+    bool RomLoadRoomEffects(const Rom& rom);
 
     bool AsmSaveMaps(const std::filesystem::path& dir);
     bool AsmSaveRoomData(const std::filesystem::path& dir);
@@ -363,6 +447,7 @@ private:
     bool AsmSaveDoorData(const std::filesystem::path& dir);
     bool AsmSaveGfxSwapData(const std::filesystem::path& dir);
     bool AsmSaveMiscData(const std::filesystem::path& dir);
+    bool AsmSaveRoomEffects(const std::filesystem::path& dir);
 
     bool RomPrepareInjectMiscWarp(const Rom& rom);
     bool RomPrepareInjectRoomData(const Rom& rom);
@@ -374,7 +459,13 @@ private:
     bool RomPrepareInjectDoorData(const Rom& rom);
     bool RomPrepareInjectGfxSwapData(const Rom& rom);
     bool RomPrepareInjectMiscData(const Rom& rom);
+    bool RomPrepareInjectRoomEffects(const Rom& rom);
+    // An immediate operand of one of the room effect routines: a rooms.inc constant or a
+    // number. -1 if it is neither.
+    int64_t ParseRoomEffectOperand(const std::string& operand) const;
 
+    // Throws if a room names a room palette that does not exist.
+    void CheckRoomPalettes() const;
     void UpdateTilesetRecommendedPalettes();
     void ResetTilesetDefaultPalettes();
 
@@ -429,6 +520,8 @@ private:
     std::filesystem::path m_lifestock_sold_flag_data_filename;
     std::filesystem::path m_bigtree_data_filename;
     std::filesystem::path m_lantern_flag_data_filename;
+    std::filesystem::path m_palette_anim_code_filename;
+    std::filesystem::path m_tile_anim_code_filename;
 
     std::map<std::string, std::shared_ptr<TilesetEntry>> m_tilesets_by_name;
     std::map<std::string, std::shared_ptr<TilesetEntry>> m_tilesets_by_name_orig;
@@ -475,6 +568,12 @@ private:
     std::vector<std::shared_ptr<PaletteEntry>> m_warp_palette;
     std::vector<std::shared_ptr<PaletteEntry>> m_warp_palette_orig;
     std::shared_ptr<PaletteEntry> m_labrynth_lit_palette;
+
+    RoomEffects m_room_effects;
+    RoomEffects m_room_effects_orig;
+    // Whether each routine holding a room effect was recognised when the project loaded.
+    bool m_palette_anim_code = false;
+    bool m_tile_anim_code = false;
 
     Chests m_chests;
     Chests m_chests_orig;

@@ -2,6 +2,10 @@
 #define _SPRITE_DATA_H_
 
 #include <set>
+#include <array>
+#include <map>
+#include <optional>
+#include <string>
 #include <cstdint>
 #include <landstalker/main/DataManager.h>
 #include <landstalker/main/DataTypes.h>
@@ -150,19 +154,21 @@ public:
 
 	struct SpriteMetadata
 	{
-		unsigned int frame_width;
-		unsigned int frame_height;
-		unsigned int frame_count;
+		unsigned int frame_width = 0;
+		unsigned int frame_height = 0;
+		unsigned int frame_count = 0;
 		Point origin;
 		AnimationFlags animation_flags;
 		Hitbox hitbox;
-		unsigned int max_tile_count;
+		unsigned int max_tile_count = 0;
 		std::vector<int> compressed_frames;
 		std::map<std::string, std::vector<int>> animations;
 	};
 
 	struct EntityMetadata
 	{
+		// The sprite graphics the entity's SpriteGfxIdxLookup entry names (GetSpriteName).
+		std::string sprite;
 		std::optional<std::string> low_palette = std::nullopt;
 		std::optional<std::string> high_palette = std::nullopt;
 		std::optional<uint8_t> talk_sfx = std::nullopt;
@@ -226,12 +232,65 @@ public:
 		const std::string& prefix_yaml = std::string()) const;
 
 	EntityMetadata GetEntityMetadata(uint8_t id, std::shared_ptr<StringData> sd) const;
+	// One entity's metadata as a block keyed by its display name (display names need not be
+	// unique), e.g.
+	//   Orc 1:
+	//     entity_id: 4  # Orc 1
+	//     sprite: SpriteGfx019        # the SpriteGfxIdxLookup entry (for an item, see below)
+	//     low_palette: LowSpritePal003  # a GetLoPalette name; omitted if the entity has none
+	//     high_palette: HiSpritePal001  # a GetHiPalette name; omitted if the entity has none
+	//     talk_sfx: 70  # a sound id; omitted when 0 (none)
+	//     item_properties: {use_verb, equipment_index, max_quantity, price}  # items only
+	//     enemy_stats: {health, attack, defence, gold_drop, item_drop, item_drop_probability}  # enemies only
+	// Numbers are written in decimal, with a comment naming what they refer to. sd is required.
+	// An item's sprite is its SpriteGfxIdxLookup entry, which the game uses only through
+	// LookupSpriteGfxIndex (InitSpawnedSprite and the script actions that change a sprite's
+	// type). An item placed in a room is drawn with GetEntitySpawnRules()->item_sprite instead
+	// (InitialiseSprites never looks it up), so changing an item's sprite does not change how
+	// room-placed items look. In the retail releases the two agree for every item.
 	std::string GetEntityMetadataYaml(uint8_t id, std::shared_ptr<StringData> sd) const;
-	// Applies the metadata (palettes, talk sound, item properties, enemy stats) from a
-	// GetEntityMetadataYaml() block to an existing entity. The YAML may hold several top-level
-	// blocks (as the sprite-sheet export writes) - the one carrying "entity_id" is used. Only the
-	// fields present are changed. Returns false if the entity does not exist or no block parsed.
-	bool ApplyEntityMetadataYaml(uint8_t id, const std::string& yaml_data, std::shared_ptr<StringData> sd);
+	// Applies a GetEntityMetadataYaml() block to existing entity `id` (whatever its entity_id
+	// says, so a block can be copied onto another entity). The YAML may hold several top-level
+	// blocks (as the sprite-sheet export writes) - the one carrying "entity_id" is used.
+	// It merges: a key that is absent keeps the entity's value, so a partial block changes only
+	// what it gives, and within item_properties and enemy_stats an absent field keeps its value.
+	// To remove something give it as null or "none": low_palette/high_palette (the entity then has
+	// no such palette), talk_sfx (0 does the same) and enemy_stats (the entity is then not an enemy;
+	// giving enemy_stats makes it one). Applying the block GetEntityMetadataYaml emitted therefore
+	// changes nothing.
+	// Each value may be given as emitted or as a number: sprite as a sprite name or id, palettes
+	// as a name or an index into GetLoPalette/GetHiPalette (-1 meaning none),
+	// item_drop_probability as a number or its DropProbabilityNames name. Numbers may be hex.
+	// Refuses (returns false, changing nothing, with the reason in error if given) a block that
+	// does not parse, has an unknown key or a key given twice in one map, a value out of range or
+	// of the wrong kind, names an unknown sprite or palette, gives item_properties to a non-item,
+	// or gives talk_sfx without sd.
+	bool ApplyEntityMetadataYaml(uint8_t id, const std::string& yaml_data, std::shared_ptr<StringData> sd,
+		std::string* error = nullptr);
+	// Every entity (GetEntityIds order) as one document. Display names are not unique (e.g. the
+	// several "Large Grey Spiked Ball" entities), so the blocks cannot be the keys of one map;
+	// instead "entities" is a sequence whose every element is exactly the GetEntityMetadataYaml
+	// block of one entity:
+	//   entities:
+	//     - Nigel:
+	//         entity_id: 0  # Nigel
+	//         sprite: SpriteGfx000
+	//         ...
+	//     - Old Man:
+	//         entity_id: 1  # Old Man
+	//         ...
+	std::string GetEntitiesMetadataYaml(std::shared_ptr<StringData> sd) const;
+	// Applies a GetEntitiesMetadataYaml() document, all or nothing. Each element must be a block
+	// whose entity_id names an existing entity, at most once; entities it does not list are left
+	// alone. Unlike ApplyEntityMetadataYaml, each block is the entity's complete description: a key
+	// it omits means what GetEntityMetadataYaml's omitting it means (no palette, talk_sfx 0, not an
+	// enemy), and sprite, item_properties (for an item) and every item_properties/enemy_stats field
+	// are required. So the document means the same to any reader, whatever the project held
+	// before. Refuses (returns false, changing nothing, with the reason in error if given) anything
+	// ApplyEntityMetadataYaml refuses, a missing required key, an unknown or repeated entity_id, or
+	// a document that is not a map holding just "entities".
+	bool ApplyEntitiesMetadataYaml(const std::string& yaml_data, std::shared_ptr<StringData> sd,
+		std::string* error = nullptr);
 
 	// The sprite graphics id is a byte, and the animation offset table the game indexes is
 	// dense from 0, so sprites can be appended, moved or removed but never left with a gap.
@@ -324,8 +383,19 @@ public:
 	// Applies the metadata (max tile count, hitbox, animation flags) from a GetSpriteMetadataYaml() block to
 	// an existing sprite, leaving its frames and animations untouched. The YAML may hold several
 	// top-level blocks (as the sprite-sheet export writes) - the one carrying "sprite_id" is used.
-	// Returns false if the sprite does not exist or no sprite block could be parsed.
-	bool ApplySpriteMetadataYaml(uint8_t id, const std::string& yaml_data);
+	// The other keys GetSpriteMetadataYaml writes (sprite_id, frame_*, origin, compressed_frames,
+	// animations) describe the frames and are not applied. An absent key, or an absent field within
+	// hitbox or animation_flags, keeps the sprite's value. hitbox is scaled as emitted
+	// (base = Hitbox::base / 8, height = Hitbox::height / 16), so base must be a multiple of 1/8
+	// and height of 1/16.
+	// Refuses (returns false, changing nothing, with the reason in error if given) a block that
+	// does not parse, has an unknown key or a key given twice in one map, or a value out of
+	// range or of the wrong kind (idle_frame_count 1 or 2, walk_frame_count 2 or 4).
+	// ImportSprite and ReadSpriteSheetInfo read max_tile_count, hitbox and animation_flags the
+	// same way and fail on the same values; having no sprite to keep values from, they give an
+	// absent max_tile_count or hitbox dimension 0 and an absent animation_flags field its
+	// AnimationFlags() default, which is the game's default, $01.
+	bool ApplySpriteMetadataYaml(uint8_t id, const std::string& yaml_data, std::string* error = nullptr);
 
 	// --- Entity management ---
 	// An entity is a {type -> sprite graphics} entry the game resolves by a linear search, so
@@ -333,6 +403,10 @@ public:
 	// (GetSpriteFromEntity maps them all to the item-box sprite) and cannot be added, moved or
 	// deleted here - the 0xC0 boundary is the only thing that makes an entity an item.
 	static constexpr uint8_t FIRST_ITEM_ENTITY = 0xC0;
+	// An entity's speed index is three bits.
+	static constexpr std::size_t SPEED_INDICES = 8;
+	// The number of EnemyStats::DropProbability values (a 3-bit index).
+	static constexpr std::size_t DROP_PROBABILITY_COUNT = 8;
 	std::size_t GetEntityCount() const;
 	// The entity ids in use, in ascending order.
 	std::vector<uint8_t> GetEntityIds() const;
@@ -538,6 +612,142 @@ public:
 	uint16_t GetDamageConstant(const std::string& name) const;
 	void SetDamageConstant(const std::string& name, uint16_t value);
 
+	// The rules InitialiseSprites (loadroomsprites.asm) applies as it spawns a room's
+	// entities, which the game keeps as instruction operands and a small table inside the
+	// code rather than as data. Sprites are graphics ids, as GetSpriteName names them.
+	// Animations and frames are counted as GetSpriteFrame(sprite, animation, frame) counts
+	// them; the game stores them times four (AnimationIndex and AnimationFrame are offsets
+	// into tables of longs), which is why some values below can only be multiples.
+	struct EntitySpawnRules
+	{
+		// A pose given to every entity drawn with one sprite, in place of the animation its
+		// facing and the animation flags offset select.
+		struct SpawnPose
+		{
+			uint8_t animation = 0;
+			uint8_t frame = 0;
+			// Whether the sprite is still mirrored by its facing, as other sprites are
+			// (unless their animation flags forbid it). If not, it is never mirrored.
+			bool flip_with_facing = true;
+
+			bool operator==(const SpawnPose& rhs) const
+			{
+				return animation == rhs.animation && frame == rhs.frame && flip_with_facing == rhs.flip_with_facing;
+			}
+			bool operator!=(const SpawnPose& rhs) const { return !(*this == rhs); }
+		};
+
+		// The speed for each speed index (bits 0-2 of an entity's byte 2). The game reads a
+		// six-byte table (SpeedLUT); indices 6 and 7 read past its end into the opcode word of
+		// the instruction after it, tst.b (a2) = $4A12, so they are 74 and 18 in every
+		// release. Only indices 0-5 can be changed.
+		std::array<uint8_t, SPEED_INDICES> speeds = {};
+		// Entity types from this one up are items: item id = type - first_item_type (the cmpi.b
+		// and subi.b that open the item branch). Read-only: see CheckEntitySpawnRules.
+		uint8_t first_item_type = 0;
+		// Every item entity is drawn with this sprite (SpriteGfxIdxLookup is not consulted),
+		// in the pose its item id (type - FIRST_ITEM_ENTITY) selects:
+		//   animation = (id & item_animation_mask) >> item_animation_shift
+		//   frame     = id & item_frame_mask
+		// It is mirrored by bit 6 of the entity's byte 0 (its facing), whatever its
+		// animation flags say.
+		uint8_t item_sprite = 0;
+		uint8_t item_animation_mask = 0;
+		uint8_t item_animation_shift = 0;
+		uint8_t item_frame_mask = 0;
+		// A chest whose flag says it is open shows frame chest_opened_frame of the animation
+		// its facing selects, and takes chest_opened_size and chest_opened_height in place of
+		// its SpriteDimensionsLookup entry. Wide-sprite centring then follows from that size,
+		// as for any sprite.
+		uint8_t chest_sprite = 0;
+		uint8_t chest_opened_frame = 0;
+		uint8_t chest_opened_size = 0;
+		uint8_t chest_opened_height = 0;
+		// A sprite whose size (from SpriteDimensionsLookup) is at least wide_min_size is moved
+		// wide_offset pixels along +X and +Y (SubX and SubY), to centre it on its cells.
+		uint8_t wide_min_size = 0;
+		uint8_t wide_offset = 0;
+		// animation_offset is added to the animation the facing selects for a sprite whose
+		// packed animation flags (AnimationFlags::Pack) equal animation_offset_flags exactly.
+		uint8_t animation_offset_flags = 0;
+		uint8_t animation_offset = 0;
+		// Keyed by sprite. These take the place of the facing animation and of
+		// animation_offset.
+		std::map<uint8_t, SpawnPose> spawn_poses;
+		// The item drop chance for each EnemyStats::DropProbability index (an enemy's
+		// item_drop_probability), from the word table ItemDropProbabilityLookup that
+		// GetEnemyStats (loadroomsprites.asm) copies into the enemy's ItemDropProbability.
+		// On death the enemy drops its item with chance 1 in N (a random number scaled into
+		// [0, N) must be 0), so 1 always drops and 0 never does; otherwise it drops its gold.
+		// The value 1 together with zero gold also marks a permanent hostile (trees, spiked
+		// balls, the respawning ghosts): combat.asm, collision.asm and spritebehaviours.asm
+		// compare ItemDropProbability against 1 for that, so an index whose chance is 1 means
+		// that to every enemy with no gold.
+		std::array<uint16_t, DROP_PROBABILITY_COUNT> item_drop_chances = {};
+
+		bool operator==(const EntitySpawnRules& rhs) const
+		{
+			return speeds == rhs.speeds && first_item_type == rhs.first_item_type && item_sprite == rhs.item_sprite &&
+				item_animation_mask == rhs.item_animation_mask && item_animation_shift == rhs.item_animation_shift &&
+				item_frame_mask == rhs.item_frame_mask && chest_sprite == rhs.chest_sprite &&
+				chest_opened_frame == rhs.chest_opened_frame && chest_opened_size == rhs.chest_opened_size &&
+				chest_opened_height == rhs.chest_opened_height && wide_min_size == rhs.wide_min_size &&
+				wide_offset == rhs.wide_offset && animation_offset_flags == rhs.animation_offset_flags &&
+				animation_offset == rhs.animation_offset && spawn_poses == rhs.spawn_poses &&
+				item_drop_chances == rhs.item_drop_chances;
+		}
+		bool operator!=(const EntitySpawnRules& rhs) const { return !(*this == rhs); }
+	};
+
+	// nullopt if InitialiseSprites did not have the expected instructions when the project
+	// was loaded (a modified ROM or disassembly); then nothing but nullopt is accepted,
+	// since there is nowhere to write rules. Otherwise nullopt is refused: the code always
+	// applies its rules.
+	const std::optional<EntitySpawnRules>& GetEntitySpawnRules() const;
+	// Why the rules could not be encoded into the code, or nullopt if they can. Besides
+	// what each instruction can hold:
+	// - The sprites (item, chest and those with spawn poses) cannot be changed: other
+	//   routines compare the same sprite ids, so changing them here alone would break the
+	//   game.
+	// - first_item_type cannot be changed: the item tables (ItemProperties, item names, the 6-bit
+	//   item ids of chests, shops and enemy drops) hold exactly the 64 items 0xC0-0xFF give, and
+	//   this library (FIRST_ITEM_ENTITY, IsEntityItem), the room entity data and the
+	//   SpriteGfxIdxLookup/palette entries of items all assume it.
+	// - Speeds 6 and 7 are code, and cannot be changed.
+	// - The spawn poses that do not flip with facing (the mimic and mushroom ambush poses)
+	//   share one animation; the first of them (the mimic) can only use frame 0, and the
+	//   pose that flips (the ghost) only sets its animation, so its frame is 0.
+	std::optional<std::string> CheckEntitySpawnRules(const std::optional<EntitySpawnRules>& rules) const;
+	// Refuses (returns false, changing nothing) anything CheckEntitySpawnRules rejects.
+	bool SetEntitySpawnRules(const std::optional<EntitySpawnRules>& rules);
+	// The rules as YAML, e.g. for the US release:
+	//   speeds: [0, 1, 2, 4, 8, 0, 74, 18]
+	//   first_item_type: 192
+	//   item:
+	//     sprite: SpriteGfx035
+	//     animation_mask: 0x38
+	//     animation_shift: 3
+	//     frame_mask: 0x7
+	//   chest:
+	//     sprite: SpriteGfx036
+	//     opened_frame: 3
+	//     opened_size: 8
+	//     opened_height: 24
+	//   wide_sprite_centring: {min_size: 12, offset: 8}
+	//   animation_flags_offset: {animation_flags: 3, offset: 2}
+	//   spawn_poses:
+	//     SpriteGfx024: {animation: 2, frame: 0, flip_with_facing: true}
+	//     SpriteGfx027: {animation: 6, frame: 0, flip_with_facing: false}
+	//     SpriteGfx028: {animation: 6, frame: 3, flip_with_facing: false}
+	//   item_drop_chances: [64, 128, 256, 512, 1024, 2048, 0, 1]
+	// An empty map if there are no rules.
+	std::string GetEntitySpawnRulesYaml() const;
+	// Replaces the rules with those in the YAML, which must give every key (or be empty, if
+	// there are no rules). Refuses (returns false, changing nothing, with the reason in error
+	// if given) YAML that does not parse, misses or adds a key, names an unknown sprite, or
+	// holds values CheckEntitySpawnRules rejects.
+	bool ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string* error = nullptr);
+
 	std::map<int, std::string> GetScriptNames() const;
 	std::pair<std::string, std::vector<Behaviours::Command>> GetScript(int id) const;
 	void SetScript(int id, const std::string& name, const std::vector<Behaviours::Command>& cmds);
@@ -631,6 +841,16 @@ private:
 	// Seeds m_damage_constants with the engine defaults for every constant not already present.
 	void SetDefaultDamageConstants();
 
+	// Reads / writes the entity spawn rules from / to the operands of InitialiseSprites.
+	bool RomLoadEntitySpawnRules(const Rom& rom);
+	bool AsmLoadEntitySpawnRules();
+	bool AsmSaveEntitySpawnRules(const std::filesystem::path& dir);
+	bool RomPrepareInjectEntitySpawnRules(const Rom& rom);
+	// An item entity's {animation, frame}, by the spawn rules' item pose.
+	std::pair<int, int> GetItemPose(uint8_t id) const;
+	// An operand of InitialiseSprites: a sprites.inc constant or a number. -1 if neither.
+	int64_t ParseSpawnRuleOperand(const std::string& operand) const;
+
 	bool AsmSaveSpriteFrames(const std::filesystem::path& dir);
 	bool AsmSaveSpritePointers(const std::filesystem::path& dir);
 	bool AsmSaveSpritePalettes(const std::filesystem::path& dir);
@@ -669,6 +889,9 @@ private:
 	std::filesystem::path m_friday_animation_data_file;              // fridayanimationdata.asm
 	std::vector<std::filesystem::path> m_friday_animation_files;     // one .bin per animation
 	std::filesystem::path m_damage_constants_file;                  // damage.inc (empty for ROM projects)
+	std::filesystem::path m_spawn_code_file;                        // loadroomsprites.asm
+	std::filesystem::path m_sprite_constants_file;                  // sprites.inc
+	std::map<std::string, std::string> m_sprite_constants;
 
 	std::map<uint8_t, std::string> m_names;
 	std::map<std::string, uint8_t> m_ids;
@@ -729,6 +952,11 @@ private:
 	std::vector<ByteVector> m_friday_animations_orig;
 	std::map<std::string, uint16_t> m_damage_constants;
 	std::map<std::string, uint16_t> m_damage_constants_orig;
+	std::optional<EntitySpawnRules> m_spawn_rules;
+	std::optional<EntitySpawnRules> m_spawn_rules_orig;
+	// The sprites InitialiseSprites gives spawn poses: the mimic, the mushroom (both ambush
+	// poses) and the ghost, in the order the code tests them. Fixed once loaded.
+	std::array<uint8_t, 3> m_spawn_pose_sprites = {};
 	std::map<uint8_t, AnimationFlags> m_sprite_animation_flags;
 	std::map<uint8_t, AnimationFlags> m_sprite_animation_flags_orig;
 

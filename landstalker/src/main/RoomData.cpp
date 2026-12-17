@@ -6,6 +6,9 @@
 #include <cctype>
 #include <sstream>
 #include <tuple>
+#include <fstream>
+
+#include <yaml-cpp/yaml.h>
 
 #include <landstalker/misc/Utils.h>
 #include <landstalker/main/AsmUtils.h>
@@ -204,6 +207,8 @@ RoomData::RoomData(const std::filesystem::path& asm_file)
     {
         throw std::runtime_error(std::string("Unable to load miscellaneous room data from \'") + asm_file.string() + '\'');
     }
+    AsmLoadRoomEffects();
+    CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
     ResetTilesetDefaultPalettes();
 }
@@ -252,6 +257,8 @@ RoomData::RoomData(const Rom& rom)
     {
         throw std::runtime_error(std::string("Unable to load miscellaneous room data from ROM"));
     }
+    RomLoadRoomEffects(rom);
+    CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
     ResetTilesetDefaultPalettes();
 }
@@ -326,6 +333,11 @@ bool RoomData::Save(const std::filesystem::path& dir)
     if (!AsmSaveMiscData(dir))
     {
         throw std::runtime_error(std::string("Unable to save miscellaneous room data to \'") + directory.string() + '\'');
+    }
+    if (!AsmSaveRoomEffects(dir))
+    {
+        throw std::runtime_error(std::string("Unable to save room effects to \'") + m_palette_anim_code_filename.string() +
+            "\' and \'" + m_tile_anim_code_filename.string() + '\'');
     }
     CommitAllChanges();
     return true;
@@ -472,6 +484,10 @@ bool RoomData::HasBeenModified() const
     {
         return true;
     }
+    if (m_room_effects != m_room_effects_orig)
+    {
+        return true;
+    }
     
     return false;
 }
@@ -518,6 +534,10 @@ void RoomData::RefreshPendingWrites(const Rom& rom)
     if (!RomPrepareInjectMiscData(rom))
     {
         throw std::runtime_error(std::string("Unable to prepare miscellaneous room data for ROM injection"));
+    }
+    if (!RomPrepareInjectRoomEffects(rom))
+    {
+        throw std::runtime_error(std::string("Unable to prepare room effects for ROM injection"));
     }
 }
 
@@ -956,6 +976,29 @@ void RoomData::RemapRooms(const RoomIndexMap& mapping)
     RemapRoomValues(mapping, m_big_tree_list);
     RemapRoomKeys(mapping, m_lifestock_sold_flags);
     RemapRoomKeys(mapping, m_lantern_flag_list);
+    // Each effect follows its room, and is switched off if the room is deleted.
+    if (auto& p = m_room_effects.palette_animation)
+    {
+        if (IsRoomDeleted(mapping, p->room))
+        {
+            p.reset();
+        }
+        else
+        {
+            p->room = RemapRoom(mapping, p->room);
+        }
+    }
+    if (auto& t = m_room_effects.tile_animation_frame_count)
+    {
+        if (IsRoomDeleted(mapping, t->room))
+        {
+            t.reset();
+        }
+        else
+        {
+            t->room = RemapRoom(mapping, t->room);
+        }
+    }
 }
 
 const std::map<std::string, uint16_t>& RoomData::GetRoomConstants() const
@@ -2500,6 +2543,7 @@ void RoomData::CommitAllChanges()
     m_lifestock_sold_flags_orig = m_lifestock_sold_flags;
     m_big_tree_list_orig = m_big_tree_list;
     m_lantern_flag_list_orig = m_lantern_flag_list;
+    m_room_effects_orig = m_room_effects;
     m_pending_writes.clear();
 }
 
@@ -2581,6 +2625,8 @@ void RoomData::SetDefaultFilenames()
     if (m_bigtree_data_filename.empty())                  m_bigtree_data_filename                  = RomLabels::Rooms::BIG_TREE_LOCATIONS_FILE;
     if (m_lantern_flag_data_filename.empty())             m_lantern_flag_data_filename             = RomLabels::Rooms::LANTERN_ROOM_FILE;
     if (m_room_constants_filename.empty())                m_room_constants_filename                = RomLabels::Rooms::ROOM_CONSTANTS_FILE;
+    if (m_palette_anim_code_filename.empty())             m_palette_anim_code_filename             = RomLabels::Rooms::PALETTE_ANIM_CODE_FILE;
+    if (m_tile_anim_code_filename.empty())                m_tile_anim_code_filename                = RomLabels::Rooms::TILE_ANIM_CODE_FILE;
 }
 
 bool RoomData::CreateDirectoryStructure(const std::filesystem::path& dir)
@@ -4071,6 +4117,20 @@ bool RoomData::RomPrepareInjectMiscData(const Rom& rom)
     return true;
 }
 
+void RoomData::CheckRoomPalettes() const
+{
+    // GetPaletteForRoom assumes every room's palette exists, so data that breaks that (a
+    // damaged ROM) is refused when loaded, where OpenPartial can report it.
+    for (const auto& r : m_roomlist)
+    {
+        if (r->room_palette >= m_room_pals.size() || !m_room_pals[r->room_palette])
+        {
+            throw std::runtime_error(StrPrintf("Room %d uses room palette %d, but there are only %d",
+                r->index, r->room_palette, static_cast<int>(m_room_pals.size())));
+        }
+    }
+}
+
 void RoomData::UpdateTilesetRecommendedPalettes()
 {
     std::vector<std::string> palettes;
@@ -4085,7 +4145,14 @@ void RoomData::UpdateTilesetRecommendedPalettes()
     }
     for (const auto& freqs : frequencies)
     {
-        auto ts = GetTileset(freqs.first);
+        // Looked up rather than GetTileset, which assumes the tileset exists: a room naming
+        // one that does not (a damaged ROM) has nothing to recommend palettes for.
+        const auto ts_it = m_tilesets.find(freqs.first);
+        if (ts_it == m_tilesets.cend() || !ts_it->second)
+        {
+            continue;
+        }
+        const auto& ts = ts_it->second;
         std::vector<std::pair<uint8_t, int>> freqlist(freqs.second.cbegin(), freqs.second.cend());
         std::sort(freqlist.begin(), freqlist.end(), [](const auto& lhs, const auto& rhs) {
             return lhs.second > rhs.second;
@@ -4093,6 +4160,11 @@ void RoomData::UpdateTilesetRecommendedPalettes()
         std::vector<std::string> recommended_pals;
         for (const auto& f : freqlist)
         {
+            // A room may name a palette that does not exist; it recommends nothing.
+            if (f.first >= m_room_pals.size() || !m_room_pals[f.first])
+            {
+                continue;
+            }
             auto p = GetRoomPalette(f.first);
             recommended_pals.push_back(p->GetName());
         }
@@ -4122,6 +4194,657 @@ void RoomData::ResetTilesetDefaultPalettes()
             ts.second->SetDefaultPalette(ts.second->GetRecommendedPalettes().front());
         }
     }
+}
+
+
+namespace {
+
+// The opcode words of the instructions holding the room effects, as the routines are
+// assembled. A routine is only read from, or written to, if all of its opcodes match.
+constexpr uint16_t OP_CMPI_W_ABS_L = 0x0C79;      // cmpi.w #imm,(abs).l
+constexpr uint16_t OP_ANDI_B_D0 = 0x0200;         // andi.b #imm,d0
+constexpr uint16_t OP_ANDI_W_D0 = 0x0240;         // andi.w #imm,d0
+constexpr uint16_t OP_LSR_B_D0 = 0xE008;          // lsr.b #n,d0
+constexpr uint16_t OP_LSR_COUNT_MASK = 0x0E00;    // ...with n in bits 9-11, where 0 means 8
+constexpr uint16_t OP_MOVE_L_IMM_ABS_L = 0x23FC;  // move.l #imm,(abs).l
+constexpr uint16_t OP_MOVE_B_IMM_A4_INC = 0x18FC; // move.b #imm,(a4)+
+// A VDP command long writing CRAM: the address sits in bits 16-29, and CRAM is 0x80 bytes.
+constexpr uint32_t VDP_CRAM_WRITE = 0xC0000000;
+constexpr uint32_t VDP_CRAM_WRITE_MASK = 0xFF80FFFF;
+// Written into a routine's room test to switch its effect off: no room has this number.
+constexpr uint16_t NO_ROOM = 0xFFFF;
+
+const char* const PALETTE_ANIMATION_KEY = "palette_animation";
+const char* const PALETTE_KEY = "palette";
+const char* const SLOTS_KEY = "slots";
+const char* const FRAME_DELAY_KEY = "frame_delay";
+const char* const TILE_ANIMATION_FRAME_COUNT_KEY = "tile_animation_frame_count";
+
+// CheckAndDoLavaPaletteFx steps when (counter & step_mask) == 0 and takes the table
+// offset as (counter & phase_mask) >> shift, each table entry being two colours (4
+// bytes). With frame_delay = 2^k that is step_mask = 2^k - 1, phase_mask = 7 << k and
+// shift = k - 2: the counter is a byte, so k <= 5, and lsr cannot shift by 0, so k >= 3.
+struct PaletteAnimationTiming
+{
+    uint8_t step_mask;
+    uint16_t phase_mask;
+    uint8_t shift;
+};
+
+std::optional<PaletteAnimationTiming> EncodePaletteAnimationTiming(uint16_t frame_delay)
+{
+    for (uint8_t k = 3; k <= 5; ++k)
+    {
+        if (frame_delay == (1u << k))
+        {
+            return PaletteAnimationTiming{ static_cast<uint8_t>(frame_delay - 1),
+                static_cast<uint16_t>(7u << k), static_cast<uint8_t>(k - 2) };
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<uint16_t> DecodePaletteAnimationTiming(const PaletteAnimationTiming& timing)
+{
+    const uint16_t frame_delay = static_cast<uint16_t>(timing.step_mask + 1);
+    const auto expected = EncodePaletteAnimationTiming(frame_delay);
+    if (!expected || expected->phase_mask != timing.phase_mask || expected->shift != timing.shift)
+    {
+        return std::nullopt;
+    }
+    return frame_delay;
+}
+
+uint16_t EncodeLsr(uint8_t shift)
+{
+    return static_cast<uint16_t>(OP_LSR_B_D0 | ((shift & 7) << 9));
+}
+
+uint8_t DecodeLsr(uint16_t opcode)
+{
+    const uint8_t count = static_cast<uint8_t>((opcode & OP_LSR_COUNT_MASK) >> 9);
+    return count == 0 ? 8 : count;
+}
+
+uint32_t EncodeCramWrite(uint8_t slot)
+{
+    return VDP_CRAM_WRITE | (static_cast<uint32_t>(slot) * 2) << 16;
+}
+
+std::optional<uint8_t> DecodeCramWrite(uint32_t command)
+{
+    const uint32_t address = (command >> 16) & 0x3FFF;
+    if ((command & VDP_CRAM_WRITE_MASK) != VDP_CRAM_WRITE || (address & 1) != 0)
+    {
+        return std::nullopt;
+    }
+    return static_cast<uint8_t>(address / 2);
+}
+
+// A big-endian word or long, as an immediate operand is stored.
+ByteVectorPtr OperandBytes(uint32_t value, int size = 2)
+{
+    auto bytes = std::make_shared<ByteVector>();
+    for (int i = size - 1; i >= 0; --i)
+    {
+        bytes->push_back(static_cast<uint8_t>((value >> (8 * i)) & 0xFF));
+    }
+    return bytes;
+}
+
+using AsmSource::CodeLine;
+using AsmSource::FindRoutine;
+using AsmSource::IsImmediate;
+using AsmSource::ReadLines;
+
+// The routine's instructions with the given mnemonics, matched in order: each is the
+// first instruction with that mnemonic (and an immediate first operand) after the one
+// before it. Empty unless every one is found.
+std::vector<CodeLine> MatchInstructions(const std::vector<CodeLine>& routine, const std::vector<std::string>& mnemonics)
+{
+    std::vector<CodeLine> matched;
+    auto it = routine.cbegin();
+    for (const auto& mnemonic : mnemonics)
+    {
+        it = std::find_if(it, routine.cend(), [&](const CodeLine& line)
+            {
+                return line.mnemonic == mnemonic && IsImmediate(line);
+            });
+        if (it == routine.cend())
+        {
+            return {};
+        }
+        matched.push_back(*it++);
+    }
+    return matched;
+}
+
+const std::vector<std::string> PALETTE_ANIMATION_INSTRUCTIONS = { "cmpi.w", "andi.b", "andi.w", "lsr.b", "move.l", "move.l" };
+const std::vector<std::string> TILE_ANIMATION_INSTRUCTIONS = { "cmpi.w", "move.b" };
+
+using OperandValue = std::optional<std::pair<int64_t, std::string>>;
+
+OperandValue HexOperand(int64_t value, int digits)
+{
+    return std::make_pair(value, StrPrintf("$%0*llX", digits, static_cast<unsigned long long>(value)));
+}
+
+} // namespace
+
+const RoomData::RoomEffects& RoomData::GetRoomEffects() const
+{
+    return m_room_effects;
+}
+
+bool RoomData::HasRoomEffectsCode() const
+{
+    return m_palette_anim_code && m_tile_anim_code;
+}
+
+std::optional<std::string> RoomData::CheckRoomEffects(const RoomEffects& effects) const
+{
+    if (const auto& p = effects.palette_animation)
+    {
+        if (!m_palette_anim_code)
+        {
+            return "The palette animation routine (" + RomLabels::Rooms::PALETTE_ANIM_ROUTINE + ") was not recognised, so it cannot be changed.";
+        }
+        if (p->room >= m_roomlist.size())
+        {
+            return "Palette animation room " + std::to_string(p->room) + " does not exist.";
+        }
+        if (!EncodePaletteAnimationTiming(p->frame_delay))
+        {
+            return "Palette animation frame_delay " + std::to_string(p->frame_delay) + " cannot be encoded: it must be 8, 16 or 32.";
+        }
+        for (const auto slot : p->slots)
+        {
+            if (slot >= CRAM_COLOURS)
+            {
+                return "Palette animation slot " + std::to_string(slot) + " is outside CRAM (0-63).";
+            }
+        }
+    }
+    if (const auto& t = effects.tile_animation_frame_count)
+    {
+        if (!m_tile_anim_code)
+        {
+            return "The tile animation routine (" + RomLabels::Rooms::TILE_ANIM_ROUTINE + ") was not recognised, so it cannot be changed.";
+        }
+        if (t->room >= m_roomlist.size())
+        {
+            return "Tile animation frame count room " + std::to_string(t->room) + " does not exist.";
+        }
+        if (t->frame_count == 0)
+        {
+            return std::string("Tile animation frame count must be at least 1.");
+        }
+    }
+    return std::nullopt;
+}
+
+bool RoomData::SetRoomEffects(const RoomEffects& effects)
+{
+    if (CheckRoomEffects(effects))
+    {
+        return false;
+    }
+    m_room_effects = effects;
+    return true;
+}
+
+bool RoomData::HasRoomEffects(uint16_t room) const
+{
+    return (m_room_effects.palette_animation && m_room_effects.palette_animation->room == room) ||
+        (m_room_effects.tile_animation_frame_count && m_room_effects.tile_animation_frame_count->room == room);
+}
+
+std::string RoomData::GetRoomEffectsYaml() const
+{
+    std::set<uint16_t> rooms;
+    if (m_room_effects.palette_animation)
+    {
+        rooms.insert(m_room_effects.palette_animation->room);
+    }
+    if (m_room_effects.tile_animation_frame_count)
+    {
+        rooms.insert(m_room_effects.tile_animation_frame_count->room);
+    }
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    for (const auto room : rooms)
+    {
+        out << YAML::Key << m_roomlist.at(room)->name << YAML::Value << YAML::BeginMap;
+        const auto& p = m_room_effects.palette_animation;
+        if (p && p->room == room)
+        {
+            out << YAML::Key << PALETTE_ANIMATION_KEY << YAML::Value << YAML::BeginMap;
+            out << YAML::Key << PALETTE_KEY << YAML::Value << RomLabels::Rooms::PALETTE_LAVA;
+            out << YAML::Key << SLOTS_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
+            for (const auto slot : p->slots)
+            {
+                out << static_cast<int>(slot);
+            }
+            out << YAML::EndSeq;
+            out << YAML::Key << FRAME_DELAY_KEY << YAML::Value << static_cast<int>(p->frame_delay);
+            out << YAML::EndMap;
+        }
+        const auto& t = m_room_effects.tile_animation_frame_count;
+        if (t && t->room == room)
+        {
+            out << YAML::Key << TILE_ANIMATION_FRAME_COUNT_KEY << YAML::Value << static_cast<int>(t->frame_count);
+        }
+        out << YAML::EndMap;
+    }
+    out << YAML::EndMap;
+    return std::string(out.c_str()) + "\n";
+}
+
+bool RoomData::ApplyRoomEffectsYaml(const std::string& yaml, std::string* error)
+{
+    const auto fail = [&](const std::string& reason)
+    {
+        if (error)
+        {
+            *error = reason;
+        }
+        Debug("Room effects not applied: " + reason);
+        return false;
+    };
+    const auto read_int = [](const YAML::Node& node, const std::string& what, int min, int max)
+    {
+        if (!node || !node.IsScalar())
+        {
+            throw std::runtime_error(what + " must be a number.");
+        }
+        const int value = node.as<int>();
+        if (value < min || value > max)
+        {
+            throw std::runtime_error(what + " must be between " + std::to_string(min) + " and " + std::to_string(max) + '.');
+        }
+        return value;
+    };
+    RoomEffects effects;
+    try
+    {
+        const YAML::Node root = YAML::Load(yaml);
+        if (!root.IsNull() && !root.IsMap())
+        {
+            return fail("The room effects must be a map keyed by room name.");
+        }
+        for (const auto& entry : root)
+        {
+            const auto name = entry.first.as<std::string>();
+            const auto room = GetRoom(name);
+            if (!room)
+            {
+                return fail("There is no room named '" + name + "'.");
+            }
+            if (!entry.second.IsMap())
+            {
+                return fail("The effects of room '" + name + "' must be a map.");
+            }
+            for (const auto& effect : entry.second)
+            {
+                const auto key = effect.first.as<std::string>();
+                const std::string where = name + '.' + key;
+                if (key == PALETTE_ANIMATION_KEY)
+                {
+                    if (effects.palette_animation)
+                    {
+                        return fail(std::string("Only one room can have a ") + PALETTE_ANIMATION_KEY + '.');
+                    }
+                    const auto& node = effect.second;
+                    if (!node.IsMap())
+                    {
+                        return fail(where + " must be a map.");
+                    }
+                    for (const auto& field : node)
+                    {
+                        const auto field_name = field.first.as<std::string>();
+                        if (field_name != PALETTE_KEY && field_name != SLOTS_KEY && field_name != FRAME_DELAY_KEY)
+                        {
+                            return fail(where + " has an unknown key '" + field_name + "'.");
+                        }
+                    }
+                    if (!node[PALETTE_KEY] || !node[PALETTE_KEY].IsScalar() ||
+                        node[PALETTE_KEY].as<std::string>() != RomLabels::Rooms::PALETTE_LAVA)
+                    {
+                        return fail(where + '.' + PALETTE_KEY + " must be " + RomLabels::Rooms::PALETTE_LAVA +
+                            ", the only table the routine reads.");
+                    }
+                    const auto& slots = node[SLOTS_KEY];
+                    PaletteAnimationEffect p;
+                    if (!slots || !slots.IsSequence() || slots.size() != p.slots.size())
+                    {
+                        return fail(where + '.' + SLOTS_KEY + " must list two CRAM colour indices.");
+                    }
+                    p.room = room->index;
+                    for (std::size_t i = 0; i < p.slots.size(); ++i)
+                    {
+                        p.slots[i] = static_cast<uint8_t>(read_int(slots[i], where + '.' + SLOTS_KEY,
+                            0, static_cast<int>(CRAM_COLOURS) - 1));
+                    }
+                    p.frame_delay = static_cast<uint16_t>(read_int(node[FRAME_DELAY_KEY], where + '.' + FRAME_DELAY_KEY, 0, 0xFFFF));
+                    effects.palette_animation = p;
+                }
+                else if (key == TILE_ANIMATION_FRAME_COUNT_KEY)
+                {
+                    if (effects.tile_animation_frame_count)
+                    {
+                        return fail(std::string("Only one room can have a ") + TILE_ANIMATION_FRAME_COUNT_KEY + '.');
+                    }
+                    TileAnimationFrameCountEffect t;
+                    t.room = room->index;
+                    t.frame_count = static_cast<uint8_t>(read_int(effect.second, where, 1, 0xFF));
+                    effects.tile_animation_frame_count = t;
+                }
+                else
+                {
+                    return fail("Room '" + name + "' has an unknown effect '" + key + "'.");
+                }
+            }
+        }
+    }
+    catch (const std::exception& e)
+    {
+        return fail(e.what());
+    }
+    if (const auto reason = CheckRoomEffects(effects))
+    {
+        return fail(*reason);
+    }
+    m_room_effects = effects;
+    return true;
+}
+
+bool RoomData::RomLoadRoomEffects(const Rom& rom)
+{
+    using namespace RomLabels::Rooms;
+    m_room_effects = RoomEffects();
+    m_palette_anim_code = false;
+    m_tile_anim_code = false;
+    // The labels name each immediate operand, which follows its instruction's opcode
+    // word - except the phase shift, which is a count inside the opcode word it names.
+    const auto has = [&](const std::string& label) { return rom.address_exists(label); };
+    const auto opcode = [&](const std::string& label) { return rom.read<uint16_t>(rom.get_address(label) - 2); };
+    const auto operand16 = [&](const std::string& label) { return rom.read<uint16_t>(rom.get_address(label)); };
+    const auto operand32 = [&](const std::string& label) { return rom.read<uint32_t>(rom.get_address(label)); };
+
+    // Code that differs from the stock routines (a modified ROM) simply has no room
+    // effects: nothing here fails the load.
+    if (has(PALETTE_ANIM_ROOM_CHECK) && has(PALETTE_ANIM_STEP_MASK) && has(PALETTE_ANIM_PHASE_MASK) &&
+        has(PALETTE_ANIM_PHASE_SHIFT) && has(PALETTE_ANIM_CRAM_WRITE1) && has(PALETTE_ANIM_CRAM_WRITE2) &&
+        opcode(PALETTE_ANIM_ROOM_CHECK) == OP_CMPI_W_ABS_L && opcode(PALETTE_ANIM_STEP_MASK) == OP_ANDI_B_D0 &&
+        opcode(PALETTE_ANIM_PHASE_MASK) == OP_ANDI_W_D0 &&
+        (operand16(PALETTE_ANIM_PHASE_SHIFT) & ~OP_LSR_COUNT_MASK) == OP_LSR_B_D0 &&
+        opcode(PALETTE_ANIM_CRAM_WRITE1) == OP_MOVE_L_IMM_ABS_L && opcode(PALETTE_ANIM_CRAM_WRITE2) == OP_MOVE_L_IMM_ABS_L)
+    {
+        const auto frame_delay = DecodePaletteAnimationTiming({ static_cast<uint8_t>(operand16(PALETTE_ANIM_STEP_MASK) & 0xFF),
+            operand16(PALETTE_ANIM_PHASE_MASK), DecodeLsr(operand16(PALETTE_ANIM_PHASE_SHIFT)) });
+        const auto slot1 = DecodeCramWrite(operand32(PALETTE_ANIM_CRAM_WRITE1));
+        const auto slot2 = DecodeCramWrite(operand32(PALETTE_ANIM_CRAM_WRITE2));
+        if (frame_delay && slot1 && slot2)
+        {
+            m_palette_anim_code = true;
+            const uint16_t room = operand16(PALETTE_ANIM_ROOM_CHECK);
+            if (room < m_roomlist.size())
+            {
+                m_room_effects.palette_animation = PaletteAnimationEffect{ room, { *slot1, *slot2 }, *frame_delay };
+            }
+        }
+    }
+    if (has(TILE_ANIM_FRAME_COUNT_ROOM_CHECK) && has(TILE_ANIM_FRAME_COUNT) &&
+        opcode(TILE_ANIM_FRAME_COUNT_ROOM_CHECK) == OP_CMPI_W_ABS_L && opcode(TILE_ANIM_FRAME_COUNT) == OP_MOVE_B_IMM_A4_INC)
+    {
+        m_tile_anim_code = true;
+        const uint16_t room = operand16(TILE_ANIM_FRAME_COUNT_ROOM_CHECK);
+        const uint8_t frame_count = static_cast<uint8_t>(operand16(TILE_ANIM_FRAME_COUNT) & 0xFF);
+        if (room < m_roomlist.size() && frame_count > 0)
+        {
+            m_room_effects.tile_animation_frame_count = TileAnimationFrameCountEffect{ room, frame_count };
+        }
+    }
+    m_room_effects_orig = m_room_effects;
+    return true;
+}
+
+bool RoomData::RomPrepareInjectRoomEffects(const Rom& /*rom*/)
+{
+    using namespace RomLabels::Rooms;
+    // Only the operands are written. The opcodes were checked when the project was loaded,
+    // and the phase shift's opcode word only changes in its count.
+    if (m_palette_anim_code)
+    {
+        const auto& p = m_room_effects.palette_animation;
+        m_pending_writes.push_back({ PALETTE_ANIM_ROOM_CHECK, OperandBytes(p ? p->room : NO_ROOM) });
+        if (p)
+        {
+            const auto timing = EncodePaletteAnimationTiming(p->frame_delay);
+            if (!timing)
+            {
+                return false;
+            }
+            m_pending_writes.push_back({ PALETTE_ANIM_STEP_MASK, OperandBytes(timing->step_mask) });
+            m_pending_writes.push_back({ PALETTE_ANIM_PHASE_MASK, OperandBytes(timing->phase_mask) });
+            m_pending_writes.push_back({ PALETTE_ANIM_PHASE_SHIFT, OperandBytes(EncodeLsr(timing->shift)) });
+            m_pending_writes.push_back({ PALETTE_ANIM_CRAM_WRITE1, OperandBytes(EncodeCramWrite(p->slots[0]), 4) });
+            m_pending_writes.push_back({ PALETTE_ANIM_CRAM_WRITE2, OperandBytes(EncodeCramWrite(p->slots[1]), 4) });
+        }
+    }
+    if (m_tile_anim_code)
+    {
+        const auto& t = m_room_effects.tile_animation_frame_count;
+        m_pending_writes.push_back({ TILE_ANIM_FRAME_COUNT_ROOM_CHECK, OperandBytes(t ? t->room : NO_ROOM) });
+        if (t)
+        {
+            m_pending_writes.push_back({ TILE_ANIM_FRAME_COUNT, OperandBytes(t->frame_count) });
+        }
+    }
+    return true;
+}
+
+int64_t RoomData::ParseRoomEffectOperand(const std::string& operand) const
+{
+    const std::string text = Trim(operand.substr(!operand.empty() && operand.front() == '#' ? 1 : 0));
+    const auto constant = m_room_constants.find(text);
+    if (constant != m_room_constants.cend())
+    {
+        return constant->second;
+    }
+    return AsmFile::ParseValue(text, {});
+}
+
+bool RoomData::AsmLoadRoomEffects()
+{
+    m_room_effects = RoomEffects();
+    m_palette_anim_code = false;
+    m_tile_anim_code = false;
+    if (m_palette_anim_code_filename.empty())
+    {
+        m_palette_anim_code_filename = RomLabels::Rooms::PALETTE_ANIM_CODE_FILE;
+    }
+    if (m_tile_anim_code_filename.empty())
+    {
+        m_tile_anim_code_filename = RomLabels::Rooms::TILE_ANIM_CODE_FILE;
+    }
+    const auto room_exists = [&](int64_t room) { return room >= 0 && room < static_cast<int64_t>(m_roomlist.size()); };
+    // A project whose code differs from the stock routines simply has no room effects:
+    // nothing here fails the load.
+    try
+    {
+        const auto code = MatchInstructions(FindRoutine(ReadLines(GetBasePath() / m_palette_anim_code_filename),
+            RomLabels::Rooms::PALETTE_ANIM_ROUTINE), PALETTE_ANIMATION_INSTRUCTIONS);
+        if (!code.empty())
+        {
+            const int64_t room = ParseRoomEffectOperand(code[0].operands[0]);
+            const int64_t step_mask = ParseRoomEffectOperand(code[1].operands[0]);
+            const int64_t phase_mask = ParseRoomEffectOperand(code[2].operands[0]);
+            const int64_t shift = ParseRoomEffectOperand(code[3].operands[0]);
+            const int64_t cram1 = ParseRoomEffectOperand(code[4].operands[0]);
+            const int64_t cram2 = ParseRoomEffectOperand(code[5].operands[0]);
+            std::optional<uint16_t> frame_delay;
+            if (step_mask >= 0 && step_mask <= 0xFF && phase_mask >= 0 && phase_mask <= 0xFFFF && shift >= 1 && shift <= 8)
+            {
+                frame_delay = DecodePaletteAnimationTiming({ static_cast<uint8_t>(step_mask),
+                    static_cast<uint16_t>(phase_mask), static_cast<uint8_t>(shift) });
+            }
+            std::optional<uint8_t> slot1, slot2;
+            if (cram1 >= 0 && cram1 <= 0xFFFFFFFF && cram2 >= 0 && cram2 <= 0xFFFFFFFF)
+            {
+                slot1 = DecodeCramWrite(static_cast<uint32_t>(cram1));
+                slot2 = DecodeCramWrite(static_cast<uint32_t>(cram2));
+            }
+            if (room >= 0 && room <= 0xFFFF && frame_delay && slot1 && slot2)
+            {
+                m_palette_anim_code = true;
+                if (room_exists(room))
+                {
+                    m_room_effects.palette_animation = PaletteAnimationEffect{ static_cast<uint16_t>(room), { *slot1, *slot2 }, *frame_delay };
+                }
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+    }
+    try
+    {
+        const auto code = MatchInstructions(FindRoutine(ReadLines(GetBasePath() / m_tile_anim_code_filename),
+            RomLabels::Rooms::TILE_ANIM_ROUTINE), TILE_ANIMATION_INSTRUCTIONS);
+        if (!code.empty())
+        {
+            const int64_t room = ParseRoomEffectOperand(code[0].operands[0]);
+            const int64_t frame_count = ParseRoomEffectOperand(code[1].operands[0]);
+            if (room >= 0 && room <= 0xFFFF && frame_count >= 0 && frame_count <= 0xFF)
+            {
+                m_tile_anim_code = true;
+                if (room_exists(room) && frame_count > 0)
+                {
+                    m_room_effects.tile_animation_frame_count = TileAnimationFrameCountEffect{
+                        static_cast<uint16_t>(room), static_cast<uint8_t>(frame_count) };
+                }
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+    }
+    m_room_effects_orig = m_room_effects;
+    return true;
+}
+
+bool RoomData::AsmSaveRoomEffects(const std::filesystem::path& dir)
+{
+    // Rewrites only the operands whose value changes, so an unchanged routine is left
+    // exactly as it was - formatting, comments and constant names included. A rewritten
+    // line's comment may describe the old value, so it is replaced by the one given for
+    // that operand, or removed if none is.
+    const auto patch = [&](const std::filesystem::path& filename, const std::string& routine,
+        const std::vector<std::string>& mnemonics, const std::vector<OperandValue>& operands,
+        const std::vector<std::string>& comments)
+    {
+        const auto target = dir / filename;
+        const bool in_place = std::filesystem::exists(target);
+        auto lines = ReadLines(in_place ? target : GetBasePath() / filename);
+        const auto code = MatchInstructions(FindRoutine(lines, routine), mnemonics);
+        if (code.empty())
+        {
+            return false;
+        }
+        bool changed = false;
+        for (std::size_t i = 0; i < code.size() && i < operands.size(); ++i)
+        {
+            if (!operands[i] || ParseRoomEffectOperand(code[i].operands[0]) == operands[i]->first)
+            {
+                continue;
+            }
+            AsmSource::ReplaceOperand(lines, code[i], '#' + operands[i]->second);
+            AsmSource::SetComment(lines, code[i].line, i < comments.size() ? comments[i] : std::string());
+            changed = true;
+        }
+        if (!changed && in_place)
+        {
+            return true;
+        }
+        if (!CreateDirectoryTree(target))
+        {
+            return false;
+        }
+        std::ofstream ofs(target, std::ios::binary);
+        for (const auto& line : lines)
+        {
+            ofs << line << '\n';
+        }
+        return ofs.good();
+    };
+    // A room is written as its rooms.inc constant when it has one, as the disassembly does.
+    const auto room_operand = [&](uint16_t room) -> OperandValue
+    {
+        const auto names = GetRoomConstantsForRoom(room);
+        if (!names.empty())
+        {
+            return std::make_pair(static_cast<int64_t>(room), names.front());
+        }
+        return HexOperand(room, 4);
+    };
+    // The comment for a room test: the room it now tests.
+    const auto room_comment = [&](const auto& effect) -> std::string
+    {
+        return effect ? m_roomlist.at(effect->room)->name : std::string("No room: effect switched off");
+    };
+    try
+    {
+        if (m_palette_anim_code)
+        {
+            std::vector<OperandValue> operands(PALETTE_ANIMATION_INSTRUCTIONS.size());
+            std::vector<std::string> comments(PALETTE_ANIMATION_INSTRUCTIONS.size());
+            const auto& p = m_room_effects.palette_animation;
+            operands[0] = p ? room_operand(p->room) : HexOperand(NO_ROOM, 4);
+            comments[0] = room_comment(p);
+            if (p)
+            {
+                const auto timing = EncodePaletteAnimationTiming(p->frame_delay);
+                if (!timing)
+                {
+                    return false;
+                }
+                operands[1] = HexOperand(timing->step_mask, 2);
+                operands[2] = HexOperand(timing->phase_mask, 4);
+                operands[3] = HexOperand(timing->shift, 2);
+                operands[4] = HexOperand(EncodeCramWrite(p->slots[0]), 8);
+                operands[5] = HexOperand(EncodeCramWrite(p->slots[1]), 8);
+                // As the disassembly comments them: the CRAM byte address written.
+                comments[4] = StrPrintf("Write CRAM 0x%04X", p->slots[0] * 2);
+                comments[5] = StrPrintf("Write CRAM 0x%04X", p->slots[1] * 2);
+            }
+            if (!patch(m_palette_anim_code_filename, RomLabels::Rooms::PALETTE_ANIM_ROUTINE, PALETTE_ANIMATION_INSTRUCTIONS, operands, comments))
+            {
+                return false;
+            }
+        }
+        if (m_tile_anim_code)
+        {
+            std::vector<OperandValue> operands(TILE_ANIMATION_INSTRUCTIONS.size());
+            std::vector<std::string> comments(TILE_ANIMATION_INSTRUCTIONS.size());
+            const auto& t = m_room_effects.tile_animation_frame_count;
+            operands[0] = t ? room_operand(t->room) : HexOperand(NO_ROOM, 4);
+            comments[0] = room_comment(t);
+            if (t)
+            {
+                operands[1] = HexOperand(t->frame_count, 2);
+            }
+            if (!patch(m_tile_anim_code_filename, RomLabels::Rooms::TILE_ANIM_ROUTINE, TILE_ANIMATION_INSTRUCTIONS, operands, comments))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+    catch (const std::exception&)
+    {
+    }
+    return false;
 }
 
 } // namespace Landstalker

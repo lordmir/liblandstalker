@@ -323,16 +323,13 @@ std::string GetCharsetYamlName(RomOffsets::Region region)
     }
 }
 
-bool LoadCharsetsFromYaml(const std::filesystem::path& path, Charsets& charsets)
+// Shared by the file and text loaders. source names where the YAML came from, for the
+// diagnostic printed when it fails to parse.
+static bool LoadCharsets(const std::string& yaml, Charsets& charsets, const std::string& source)
 {
     try
     {
-        std::ifstream ifs(path);
-        if (!ifs.good())
-        {
-            return false;
-        }
-        YAML::Node root = YAML::Load(ifs);
+        YAML::Node root = YAML::Load(yaml);
         if (!root.IsMap())
         {
             return false;
@@ -406,12 +403,29 @@ bool LoadCharsetsFromYaml(const std::filesystem::path& path, Charsets& charsets)
     }
     catch (const std::exception& e)
     {
-        Debug(std::string("Failed to parse charset YAML file '") + path.string() + "': " + e.what());
+        Debug(std::string("Failed to parse charset YAML") + source + ": " + e.what());
     }
     return false;
 }
 
-bool SaveCharsetsToYaml(const std::filesystem::path& path, const Charsets& charsets)
+bool LoadCharsetsFromYamlText(const std::string& yaml, Charsets& charsets)
+{
+    return LoadCharsets(yaml, charsets, "");
+}
+
+bool LoadCharsetsFromYaml(const std::filesystem::path& path, Charsets& charsets)
+{
+    std::ifstream ifs(path);
+    if (!ifs.good())
+    {
+        return false;
+    }
+    std::ostringstream yaml;
+    yaml << ifs.rdbuf();
+    return LoadCharsets(yaml.str(), charsets, " file '" + path.string() + "'");
+}
+
+std::string CharsetsToYamlText(const Charsets& charsets)
 {
     try
     {
@@ -477,19 +491,30 @@ bool SaveCharsetsToYaml(const std::filesystem::path& path, const Charsets& chars
             out << YAML::EndMap;
         }
         out << YAML::EndMap;
-        std::ofstream ofs(path, std::ios::binary);
-        if (!ofs.good())
-        {
-            return false;
-        }
-        ofs << out.c_str() << std::endl;
-        return ofs.good();
+        return std::string(out.c_str()) + "\n";
     }
     catch (const std::exception& e)
     {
-        Debug(std::string("Failed to write charset YAML file '") + path.string() + "': " + e.what());
+        Debug(std::string("Failed to write charset YAML: ") + e.what());
     }
-    return false;
+    return std::string();
+}
+
+bool SaveCharsetsToYaml(const std::filesystem::path& path, const Charsets& charsets)
+{
+    const std::string yaml = CharsetsToYamlText(charsets);
+    if (yaml.empty())
+    {
+        return false;
+    }
+    std::ofstream ofs(path, std::ios::binary);
+    if (!ofs.good())
+    {
+        return false;
+    }
+    ofs << yaml;
+    ofs.flush();
+    return ofs.good();
 }
 
 } // namespace Charset

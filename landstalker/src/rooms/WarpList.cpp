@@ -296,6 +296,12 @@ std::vector<WarpList::Transition> WarpList::GetSrcTransitionsForRoom(uint16_t ro
 
 void WarpList::UpdateTransitionsForRoom(uint16_t room, const std::vector<WarpList::Transition>& data)
 {
+	// Writing back the room's list unchanged must not move its entries to the end of the
+	// shared table, which would mark the project modified.
+	if (GetAllTransitionsForRoom(room) == data)
+	{
+		return;
+	}
 	m_transitions.erase(std::remove_if(m_transitions.begin(), m_transitions.end(), [&](const auto& transition)
 		{
 			return transition.src_rm == room || transition.dst_rm == room;

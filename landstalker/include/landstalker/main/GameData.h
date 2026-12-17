@@ -5,6 +5,8 @@
 #include <memory>
 #include <list>
 #include <atomic>
+#include <map>
+#include <string>
 
 #include <landstalker/main/DataManager.h>
 #include <landstalker/main/RoomData.h>
@@ -29,6 +31,26 @@ public:
 
     bool Open(const std::filesystem::path& asm_file);
     bool Open(const Rom& rom);
+
+    // As Open, but a data manager that fails to load is left out instead of failing the
+    // whole project: its getter returns nullptr and GetLoadErrors() records why, keyed by
+    // the manager's class name ("RoomData", "GraphicsData", "StringData", "SpriteData",
+    // "ScriptData", "AudioData", "MusicData"). The project is still opened (getters work)
+    // even if every manager fails. Errors opening the project itself still throw.
+    //
+    // A partially loaded project is for reading. Save, InjectIntoRom and WillFitInRom
+    // refuse it, since what was not loaded could not be written back, and the room-level
+    // edits (AddRoom, MoveRoom, DeleteRoom) refuse it unless every manager they touch
+    // loaded. Callers must check each getter for nullptr. Of the library's own helpers,
+    // RoomToYaml, RoomToTmx and CleanupChests check and fail cleanly when a manager they
+    // need is missing; the script formatters (Script, ScriptTable, ScriptTableEntry)
+    // assume ScriptData and StringData are present, so only call them when both are.
+    bool OpenPartial(const std::filesystem::path& asm_file);
+    bool OpenPartial(const Rom& rom);
+    // Why each manager left out by OpenPartial failed to load. Empty after a full Open,
+    // and after an OpenPartial in which everything loaded.
+    const std::map<std::string, std::string>& GetLoadErrors() const { return m_load_errors; }
+    bool IsPartiallyLoaded() const { return !m_load_errors.empty(); }
 
     virtual bool Save(const std::filesystem::path& dir);
     virtual bool Save();
@@ -96,6 +118,8 @@ public:
         std::size_t chests = 0;
         std::size_t shops = 0;
         std::size_t constants = 0;
+        // Room effects (RoomData::GetRoomEffects) tied to the room, which are switched off.
+        std::size_t effects = 0;
         std::size_t Total() const;
     };
     RoomReferences CountRoomReferences(uint16_t room) const;
@@ -118,6 +142,10 @@ public:
     std::shared_ptr<Tilemap2DEntry> GetTilemap(const std::string& name) const;
 
 private:
+    template <class Source>
+    bool OpenManagers(const Source& source, const std::string& from, bool partial);
+    template <class Manager, class Source>
+    std::shared_ptr<Manager> OpenManager(const Source& source, const std::string& name, bool partial);
     void CacheData();
     void SetDefaults();
 
@@ -130,6 +158,7 @@ private:
     std::shared_ptr<MusicData> m_md;
 
     std::vector<std::shared_ptr<DataManager>> m_data;
+    std::map<std::string, std::string> m_load_errors;
 
     std::map<std::string, std::shared_ptr<PaletteEntry>> m_palettes;
     std::map<std::string, std::shared_ptr<TilesetEntry>> m_tilesets;

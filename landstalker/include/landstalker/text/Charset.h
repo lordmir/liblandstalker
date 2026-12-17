@@ -78,9 +78,14 @@ namespace Charset
 	// charsets. Sections absent from the file are left untouched. Returns false
 	// (leaving charsets in an unspecified state) if the file cannot be parsed.
 	bool LoadCharsetsFromYaml(const std::filesystem::path& path, Charsets& charsets);
+	// As LoadCharsetsFromYaml, but parses YAML text already in memory.
+	bool LoadCharsetsFromYamlText(const std::string& yaml, Charsets& charsets);
 
 	// Writes the full set of charsets out as a charset YAML file.
 	bool SaveCharsetsToYaml(const std::filesystem::path& path, const Charsets& charsets);
+	// The charset YAML document SaveCharsetsToYaml writes, byte for byte, including its
+	// trailing newline. Empty if the charsets could not be emitted.
+	std::string CharsetsToYamlText(const Charsets& charsets);
 
 	inline RomOffsets::Region DeduceRegion(uint32_t printable_charset_size)
 	{

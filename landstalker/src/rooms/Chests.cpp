@@ -145,6 +145,10 @@ void Chests::RemapRooms(const RoomIndexMap& mapping)
 
 bool Chests::CleanupRoomChests(const GameData& gd)
 {
+	if (!gd.GetRoomData() || !gd.GetSpriteData())
+	{
+		return false;
+	}
 	std::size_t chest_count = 0;
 	for (uint16_t r = 0; r < static_cast<uint16_t>(gd.GetRoomData()->GetRoomCount()); ++r)
 	{

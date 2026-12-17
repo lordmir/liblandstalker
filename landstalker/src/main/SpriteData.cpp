@@ -328,6 +328,7 @@ SpriteData::SpriteData(const std::filesystem::path& asm_file)
 	{
 		throw std::runtime_error(std::string("Unable to load sprite data from \'") + asm_file.string() + '\'');
 	}
+	AsmLoadEntitySpawnRules();
 	InitCache();
 }
 
@@ -347,6 +348,7 @@ SpriteData::SpriteData(const Rom& rom)
 	{
 		throw std::runtime_error("Unable to load sprite data from ROM");
 	}
+	RomLoadEntitySpawnRules(rom);
 
 	InitCache();
 }
@@ -381,6 +383,10 @@ bool SpriteData::Save(const std::filesystem::path& dir)
 	if (!AsmSaveSpriteData(directory))
 	{
 		throw std::runtime_error(std::string("Unable to save sprite data to \'") + directory.string() + '\'');
+	}
+	if (!AsmSaveEntitySpawnRules(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save entity spawn rules to \'") + m_spawn_code_file.string() + '\'');
 	}
 	CommitAllChanges();
 	return true;
@@ -515,6 +521,10 @@ bool SpriteData::HasBeenModified() const
 	{
 		return true;
 	}
+	if (m_spawn_rules_orig != m_spawn_rules)
+	{
+		return true;
+	}
 	return false;
 }
 
@@ -532,6 +542,10 @@ void SpriteData::RefreshPendingWrites(const Rom& rom)
 	if (!RomPrepareInjectSpriteData(rom))
 	{
 		throw std::runtime_error(std::string("Unable to prepare sprite data for ROM injection"));
+	}
+	if (!RomPrepareInjectEntitySpawnRules(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare entity spawn rules for ROM injection"));
 	}
 }
 
@@ -787,8 +801,6 @@ SpriteData::SpriteMetadata SpriteData::GetSpriteMetadata(uint8_t id) const
 		metadata.frame_width = bounding_box.GetWidth();
 		metadata.origin = Point(-bounding_box.GetLeft(), -bounding_box.GetTop());
 		metadata.frame_count = static_cast<unsigned int>(frame_names.size());
-		metadata.hitbox = GetSpriteHitbox(id);
-		metadata.animation_flags = GetSpriteAnimationFlags(id);
 		for(unsigned int i = 0; i < frame_names.size(); ++i)
 		{
 			if(m_frames.at(frame_names.at(i))->GetData()->GetCompressed())
@@ -805,8 +817,11 @@ SpriteData::SpriteMetadata SpriteData::GetSpriteMetadata(uint8_t id) const
 				metadata.animations[anim_name].push_back(frame_index);
 			}
 		}
-		metadata.max_tile_count = m_sprite_max_tile_count.at(id);
 	}
+	// These belong to the sprite, not its frames, so a sprite without frames has them too.
+	metadata.hitbox = GetSpriteHitbox(id);
+	metadata.animation_flags = GetSpriteAnimationFlags(id);
+	metadata.max_tile_count = GetSpriteMaxTileCount(id);
 
 	return metadata;
 }
@@ -971,6 +986,390 @@ SpriteData::SpriteSheetResult SpriteData::WriteSpriteSheet(uint8_t id, const std
 	return yaml ? SpriteSheetResult::Written : SpriteSheetResult::MetadataWriteFailed;
 }
 
+namespace
+{
+	// The keys of an entity metadata block (GetEntityMetadataYaml).
+	const char* const ENTITY_ID_KEY = "entity_id";
+	const char* const ENTITY_SPRITE_KEY = "sprite";
+	const char* const LOW_PALETTE_KEY = "low_palette";
+	const char* const HIGH_PALETTE_KEY = "high_palette";
+	const char* const TALK_SFX_KEY = "talk_sfx";
+	const char* const ITEM_PROPERTIES_KEY = "item_properties";
+	const char* const USE_VERB_KEY = "use_verb";
+	const char* const EQUIPMENT_INDEX_KEY = "equipment_index";
+	const char* const MAX_QUANTITY_KEY = "max_quantity";
+	const char* const PRICE_KEY = "price";
+	const char* const ENEMY_STATS_KEY = "enemy_stats";
+	const char* const HEALTH_KEY = "health";
+	const char* const ATTACK_KEY = "attack";
+	const char* const DEFENCE_KEY = "defence";
+	const char* const GOLD_DROP_KEY = "gold_drop";
+	const char* const ITEM_DROP_KEY = "item_drop";
+	const char* const ITEM_DROP_PROBABILITY_KEY = "item_drop_probability";
+	// The document GetEntitiesMetadataYaml writes holds the blocks in a sequence under this key.
+	const char* const ENTITIES_KEY = "entities";
+	// The word that, like a YAML null, removes something an entity can lack.
+	const char* const NONE_VALUE = "none";
+
+	// ItemProperties keeps the verb as a main string index; the packed table holds verb - 12 in
+	// four bits. Likewise the other fields' widths in ItemProperties::Pack/EnemyStats::Pack.
+	constexpr int MIN_USE_VERB = 12;
+	constexpr int MAX_USE_VERB = MIN_USE_VERB + 0x0F;
+	constexpr int MAX_ITEM_QUANTITY = 0x0F;
+	constexpr int MAX_ENEMY_ATTACK = 0x7F;
+	constexpr int MAX_ITEM_DROP = 0x3F;
+	constexpr int MAX_DROP_PROBABILITY = 7;
+
+	bool IsNoneValue(const YAML::Node& node)
+	{
+		return node.IsNull() || (node.IsScalar() && node.Scalar() == NONE_VALUE);
+	}
+
+	// A number (decimal or 0x hex) between min and max, or a runtime_error naming `what`.
+	int ReadMetadataInt(const YAML::Node& node, const std::string& what, int min, int max)
+	{
+		int value = 0;
+		if (!node.IsScalar() || !YAML::convert<int>::decode(node, value))
+		{
+			throw std::runtime_error(what + " must be a number.");
+		}
+		if (value < min || value > max)
+		{
+			throw std::runtime_error(what + " must be between " + std::to_string(min) + " and " + std::to_string(max) + '.');
+		}
+		return value;
+	}
+
+	bool ReadMetadataBool(const YAML::Node& node, const std::string& what)
+	{
+		bool value = false;
+		if (!node.IsScalar() || !YAML::convert<bool>::decode(node, value))
+		{
+			throw std::runtime_error(what + " must be true or false.");
+		}
+		return value;
+	}
+
+	// Refuses a map with a key not in `keys`, naming them, or with a key given more than once
+	// (yaml-cpp keeps both entries and node[key] would silently use the first).
+	void CheckMetadataKeys(const YAML::Node& node, const std::string& what, std::initializer_list<const char*> keys)
+	{
+		if (!node.IsMap())
+		{
+			throw std::runtime_error(what + " must be a map.");
+		}
+		std::set<std::string> seen;
+		for (const auto& entry : node)
+		{
+			const std::string key = entry.first.IsScalar() ? entry.first.Scalar() : std::string();
+			if (!seen.insert(key).second)
+			{
+				throw std::runtime_error(what + " gives '" + key + "' more than once.");
+			}
+			if (std::none_of(keys.begin(), keys.end(), [&](const char* k) { return key == k; }))
+			{
+				std::string known;
+				for (const char* k : keys)
+				{
+					known += (known.empty() ? "" : ", ") + std::string(k);
+				}
+				throw std::runtime_error(what + " has an unknown key '" + key + "' (it may have " + known + ").");
+			}
+		}
+	}
+
+	// A sprite id, from a name (GetSpriteName) or an id.
+	uint8_t ReadSpriteReference(const SpriteData& spd, const YAML::Node& node, const std::string& what)
+	{
+		int id = 0;
+		if (node.IsScalar() && YAML::convert<int>::decode(node, id))
+		{
+			if (id < 0 || id > 0xFF || !spd.IsSprite(static_cast<uint8_t>(id)))
+			{
+				throw std::runtime_error(what + " " + std::to_string(id) + " is not a sprite.");
+			}
+			return static_cast<uint8_t>(id);
+		}
+		if (node.IsScalar())
+		{
+			for (int i = 0; i <= 0xFF; ++i)
+			{
+				if (spd.IsSprite(static_cast<uint8_t>(i)) && spd.GetSpriteName(static_cast<uint8_t>(i)) == node.Scalar())
+				{
+					return static_cast<uint8_t>(i);
+				}
+			}
+			throw std::runtime_error(what + " '" + node.Scalar() + "' names no sprite.");
+		}
+		throw std::runtime_error(what + " must be a sprite name or id.");
+	}
+
+	// A palette index (-1 for none), from a name (GetLoPalette/GetHiPalette(i)->GetName()), an
+	// index, or null/"none".
+	int ReadPaletteReference(const SpriteData& spd, const YAML::Node& node, bool high, const std::string& what)
+	{
+		if (IsNoneValue(node))
+		{
+			return -1;
+		}
+		const int count = high ? spd.GetHiPaletteCount() : spd.GetLoPaletteCount();
+		int index = 0;
+		if (node.IsScalar() && YAML::convert<int>::decode(node, index))
+		{
+			return ReadMetadataInt(node, what, -1, count - 1);
+		}
+		if (!node.IsScalar())
+		{
+			throw std::runtime_error(what + " must be a palette name or index, or none.");
+		}
+		int found = -1;
+		for (int i = 0; i < count; ++i)
+		{
+			const auto palette = high ? spd.GetHiPalette(static_cast<uint8_t>(i)) : spd.GetLoPalette(static_cast<uint8_t>(i));
+			if (palette && palette->GetName() == node.Scalar())
+			{
+				if (found >= 0)
+				{
+					throw std::runtime_error(what + " '" + node.Scalar() + "' names more than one palette; give its index.");
+				}
+				found = i;
+			}
+		}
+		if (found < 0)
+		{
+			throw std::runtime_error(what + " '" + node.Scalar() + "' names no " + (high ? "high" : "low") + " sprite palette.");
+		}
+		return found;
+	}
+
+	// What applying one entity block changes. An empty optional leaves that part alone.
+	struct EntityMetadataChange
+	{
+		uint8_t id = 0;
+		std::optional<uint8_t> sprite;
+		std::optional<int> low_palette;  // -1: none
+		std::optional<int> high_palette; // -1: none
+		std::optional<uint8_t> talk_sfx; // 0: none
+		std::optional<SpriteData::ItemProperties> item_properties;
+		// An empty inner optional makes the entity not an enemy.
+		std::optional<std::optional<SpriteData::EnemyStats>> enemy_stats;
+	};
+
+	// Reads and checks one block (GetEntityMetadataYaml's body) for entity `id`, changing
+	// nothing. `complete` reads it as the whole description of the entity (see
+	// ApplyEntitiesMetadataYaml), otherwise as a merge (ApplyEntityMetadataYaml).
+	EntityMetadataChange ReadEntityMetadata(const SpriteData& spd, uint8_t id, const YAML::Node& body,
+		bool complete, bool have_strings, const std::string& where)
+	{
+		CheckMetadataKeys(body, where, { ENTITY_ID_KEY, ENTITY_SPRITE_KEY, LOW_PALETTE_KEY, HIGH_PALETTE_KEY,
+			TALK_SFX_KEY, ITEM_PROPERTIES_KEY, ENEMY_STATS_KEY });
+		const auto field = [&](const char* key) { return where + '.' + key; };
+		const auto required = [&](const char* key)
+		{
+			throw std::runtime_error(where + " lacks '" + key + "'.");
+		};
+		if (!body[ENTITY_ID_KEY])
+		{
+			required(ENTITY_ID_KEY);
+		}
+		ReadMetadataInt(body[ENTITY_ID_KEY], field(ENTITY_ID_KEY), 0, 0xFF);
+
+		EntityMetadataChange change;
+		change.id = id;
+		if (body[ENTITY_SPRITE_KEY])
+		{
+			change.sprite = ReadSpriteReference(spd, body[ENTITY_SPRITE_KEY], field(ENTITY_SPRITE_KEY));
+		}
+		else if (complete)
+		{
+			required(ENTITY_SPRITE_KEY);
+		}
+		const auto palette = [&](const char* key, bool high, std::optional<int>& out)
+		{
+			if (body[key])
+			{
+				out = ReadPaletteReference(spd, body[key], high, field(key));
+			}
+			else if (complete)
+			{
+				out = -1;
+			}
+		};
+		palette(LOW_PALETTE_KEY, false, change.low_palette);
+		palette(HIGH_PALETTE_KEY, true, change.high_palette);
+		if (body[TALK_SFX_KEY])
+		{
+			const auto& node = body[TALK_SFX_KEY];
+			change.talk_sfx = static_cast<uint8_t>(IsNoneValue(node) ? 0 : ReadMetadataInt(node, field(TALK_SFX_KEY), 0, 0xFF));
+		}
+		else if (complete)
+		{
+			change.talk_sfx = 0;
+		}
+		if (change.talk_sfx && !have_strings)
+		{
+			throw std::runtime_error(field(TALK_SFX_KEY) + " needs the string data, which holds the talk sounds.");
+		}
+
+		// Reads the sub-map's fields present, requiring them all for a complete block.
+		const auto sub_map = [&](const YAML::Node& node, const std::string& what, std::initializer_list<const char*> keys)
+		{
+			CheckMetadataKeys(node, what, keys);
+			if (complete)
+			{
+				for (const char* key : keys)
+				{
+					if (!node[key])
+					{
+						throw std::runtime_error(what + " lacks '" + key + "'.");
+					}
+				}
+			}
+		};
+		const bool is_item = spd.IsEntityItem(id);
+		if (body[ITEM_PROPERTIES_KEY])
+		{
+			const auto& node = body[ITEM_PROPERTIES_KEY];
+			const std::string what = field(ITEM_PROPERTIES_KEY);
+			if (!is_item)
+			{
+				throw std::runtime_error(what + ": entity " + std::to_string(id) + " is not an item, so it has no item properties.");
+			}
+			if (IsNoneValue(node))
+			{
+				throw std::runtime_error(what + ": an item always has item properties.");
+			}
+			sub_map(node, what, { USE_VERB_KEY, EQUIPMENT_INDEX_KEY, MAX_QUANTITY_KEY, PRICE_KEY });
+			auto props = complete ? SpriteData::ItemProperties() : spd.GetItemProperties(id);
+			const auto sub = [&](const char* key) { return what + '.' + key; };
+			if (node[USE_VERB_KEY])
+			{
+				props.verb = static_cast<uint8_t>(ReadMetadataInt(node[USE_VERB_KEY], sub(USE_VERB_KEY), MIN_USE_VERB, MAX_USE_VERB));
+			}
+			if (node[EQUIPMENT_INDEX_KEY])
+			{
+				props.equipment_index = static_cast<uint8_t>(ReadMetadataInt(node[EQUIPMENT_INDEX_KEY], sub(EQUIPMENT_INDEX_KEY), 0, 0xFF));
+			}
+			if (node[MAX_QUANTITY_KEY])
+			{
+				props.max_quantity = static_cast<uint8_t>(ReadMetadataInt(node[MAX_QUANTITY_KEY], sub(MAX_QUANTITY_KEY), 0, MAX_ITEM_QUANTITY));
+			}
+			if (node[PRICE_KEY])
+			{
+				props.price = static_cast<uint16_t>(ReadMetadataInt(node[PRICE_KEY], sub(PRICE_KEY), 0, 0xFFFF));
+			}
+			change.item_properties = props;
+		}
+		else if (complete && is_item)
+		{
+			required(ITEM_PROPERTIES_KEY);
+		}
+
+		if (body[ENEMY_STATS_KEY])
+		{
+			const auto& node = body[ENEMY_STATS_KEY];
+			const std::string what = field(ENEMY_STATS_KEY);
+			if (IsNoneValue(node))
+			{
+				change.enemy_stats.emplace(std::nullopt);
+			}
+			else
+			{
+				sub_map(node, what, { HEALTH_KEY, ATTACK_KEY, DEFENCE_KEY, GOLD_DROP_KEY, ITEM_DROP_KEY, ITEM_DROP_PROBABILITY_KEY });
+				auto stats = complete ? SpriteData::EnemyStats() : spd.GetEnemyStats(id);
+				const auto sub = [&](const char* key) { return what + '.' + key; };
+				const auto byte = [&](const char* key, uint8_t& out, int max)
+				{
+					if (node[key])
+					{
+						out = static_cast<uint8_t>(ReadMetadataInt(node[key], sub(key), 0, max));
+					}
+				};
+				byte(HEALTH_KEY, stats.health, 0xFF);
+				byte(ATTACK_KEY, stats.attack, MAX_ENEMY_ATTACK);
+				byte(DEFENCE_KEY, stats.defence, 0xFF);
+				byte(GOLD_DROP_KEY, stats.gold_drop, 0xFF);
+				byte(ITEM_DROP_KEY, stats.item_drop, MAX_ITEM_DROP);
+				if (node[ITEM_DROP_PROBABILITY_KEY])
+				{
+					const auto& p = node[ITEM_DROP_PROBABILITY_KEY];
+					int value = 0;
+					if (p.IsScalar() && !YAML::convert<int>::decode(p, value))
+					{
+						// The name the emitted comment gives.
+						const auto& names = SpriteData::EnemyStats::DropProbabilityNames;
+						const auto it = std::find_if(names.cbegin(), names.cend(), [&](const auto& n) { return n.second == p.Scalar(); });
+						if (it == names.cend())
+						{
+							throw std::runtime_error(sub(ITEM_DROP_PROBABILITY_KEY) + " '" + p.Scalar() + "' is not a drop probability.");
+						}
+						stats.drop_probability = it->first;
+					}
+					else
+					{
+						stats.drop_probability = static_cast<SpriteData::EnemyStats::DropProbability>(
+							ReadMetadataInt(p, sub(ITEM_DROP_PROBABILITY_KEY), 0, MAX_DROP_PROBABILITY));
+					}
+				}
+				change.enemy_stats.emplace(stats);
+			}
+		}
+		else if (complete)
+		{
+			change.enemy_stats.emplace(std::nullopt);
+		}
+		return change;
+	}
+
+	// Makes the change, touching only what differs so that applying an entity's own metadata
+	// leaves the project unmodified.
+	void ApplyEntityMetadataChange(SpriteData& spd, const EntityMetadataChange& change, StringData* sd)
+	{
+		const auto id = change.id;
+		if (change.sprite && *change.sprite != spd.GetSpriteFromEntity(id))
+		{
+			spd.SetEntitySprite(id, *change.sprite);
+		}
+		const auto current = spd.GetEntityPaletteIdxs(id);
+		const int lo = change.low_palette.value_or(current.first);
+		const int hi = change.high_palette.value_or(current.second);
+		if (lo != current.first || hi != current.second)
+		{
+			spd.SetEntityPalette(id, lo, hi);
+		}
+		if (change.talk_sfx && sd && sd->GetEntityTalkSound(id) != *change.talk_sfx)
+		{
+			sd->SetEntityTalkSound(id, *change.talk_sfx);
+		}
+		if (change.item_properties && spd.GetItemProperties(id).Pack() != change.item_properties->Pack())
+		{
+			spd.SetItemProperties(id, *change.item_properties);
+		}
+		if (change.enemy_stats)
+		{
+			if (!*change.enemy_stats)
+			{
+				if (spd.IsEntityEnemy(id))
+				{
+					spd.ClearEnemyStats(id);
+				}
+			}
+			else if (!spd.IsEntityEnemy(id) || spd.GetEnemyStats(id).Pack() != (*change.enemy_stats)->Pack())
+			{
+				spd.SetEnemyStats(id, **change.enemy_stats);
+			}
+		}
+	}
+
+	void EmitComment(YAML::Emitter& out, const std::string& comment)
+	{
+		if (!comment.empty())
+		{
+			out << YAML::Comment(comment);
+		}
+	}
+}
+
 SpriteData::EntityMetadata SpriteData::GetEntityMetadata(uint8_t id, std::shared_ptr<StringData> sd) const
 {
 	EntityMetadata metadata;
@@ -978,6 +1377,11 @@ SpriteData::EntityMetadata SpriteData::GetEntityMetadata(uint8_t id, std::shared
 	{
 		throw std::runtime_error("Entity ID does not exist");
 	}
+	if (!sd)
+	{
+		throw std::runtime_error("Entity metadata needs the string data");
+	}
+	metadata.sprite = GetSpriteName(GetSpriteFromEntity(id));
 	auto palettes = GetEntityPaletteIdxs(id);
 	if(palettes.first >= 0)
 	{
@@ -1003,49 +1407,76 @@ SpriteData::EntityMetadata SpriteData::GetEntityMetadata(uint8_t id, std::shared
 	return metadata;
 }
 
-std::string SpriteData::GetEntityMetadataYaml(uint8_t id, std::shared_ptr<StringData> sd) const
+namespace
 {
-	auto metadata = GetEntityMetadata(id, sd);
-	YAML::Emitter out;
-	out << YAML::BeginMap << YAML::Key << wstr_to_utf8(GetEntityDisplayName(id)) << YAML::Value << YAML::BeginMap;
-	out << YAML::Key << "entity_id" << YAML::Value << static_cast<int>(id) << YAML::Comment(wstr_to_utf8(Labels::Get(Labels::C_ENTITIES, id).value_or(L"")));
+// GetEntityMetadataYaml's block, written into `out` so that GetEntitiesMetadataYaml's elements
+// are exactly these blocks.
+void EmitEntityMetadata(YAML::Emitter& out, const SpriteData& spd, uint8_t id, const std::shared_ptr<StringData>& sd)
+{
+	auto metadata = spd.GetEntityMetadata(id, sd);
+	out << YAML::BeginMap << YAML::Key << wstr_to_utf8(SpriteData::GetEntityDisplayName(id)) << YAML::Value << YAML::BeginMap;
+	out << YAML::Key << ENTITY_ID_KEY << YAML::Value << static_cast<int>(id);
+	EmitComment(out, wstr_to_utf8(Labels::Get(Labels::C_ENTITIES, id).value_or(L"")));
+	out << YAML::Key << ENTITY_SPRITE_KEY << YAML::Value << metadata.sprite;
 	if(metadata.low_palette.has_value())
 	{
-		out << YAML::Key << "low_palette" << YAML::Value << metadata.low_palette.value();
+		out << YAML::Key << LOW_PALETTE_KEY << YAML::Value << metadata.low_palette.value();
 	}
 	if(metadata.high_palette.has_value())
 	{
-		out << YAML::Key << "high_palette" << YAML::Value << metadata.high_palette.value();
+		out << YAML::Key << HIGH_PALETTE_KEY << YAML::Value << metadata.high_palette.value();
 	}
 	if(metadata.talk_sfx.has_value())
 	{
-		out << YAML::Key << "talk_sfx" << YAML::Value << static_cast<int>(metadata.talk_sfx.value())
-		    << YAML::Comment(wstr_to_utf8(Landstalker::Labels::Get(Landstalker::Labels::C_SOUNDS, metadata.talk_sfx.value()).value_or(L"")));
+		out << YAML::Key << TALK_SFX_KEY << YAML::Value << static_cast<int>(metadata.talk_sfx.value());
+		EmitComment(out, wstr_to_utf8(Landstalker::Labels::Get(Landstalker::Labels::C_SOUNDS, metadata.talk_sfx.value()).value_or(L"")));
 	}
 	if(metadata.item_properties.has_value())
 	{
-		out << YAML::Key << "item_properties" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << ITEM_PROPERTIES_KEY << YAML::Value << YAML::BeginMap;
 		const auto& item_props = metadata.item_properties.value();
-		out << YAML::Key << "use_verb" << YAML::Value << static_cast<int>(item_props.verb) << YAML::Comment(wstr_to_utf8(sd->GetMainString(item_props.verb)));
-		out << YAML::Key << "equipment_index" << YAML::Value << static_cast<int>(item_props.equipment_index);
-		out << YAML::Key << "max_quantity" << YAML::Value << static_cast<int>(item_props.max_quantity);
-		out << YAML::Key << "price" << YAML::Value << static_cast<int>(item_props.price);
+		out << YAML::Key << USE_VERB_KEY << YAML::Value << static_cast<int>(item_props.verb);
+		EmitComment(out, wstr_to_utf8(sd->GetMainString(item_props.verb)));
+		out << YAML::Key << EQUIPMENT_INDEX_KEY << YAML::Value << static_cast<int>(item_props.equipment_index);
+		out << YAML::Key << MAX_QUANTITY_KEY << YAML::Value << static_cast<int>(item_props.max_quantity);
+		out << YAML::Key << PRICE_KEY << YAML::Value << static_cast<int>(item_props.price);
 		out << YAML::EndMap;
 	}
 	if(metadata.enemy_stats.has_value())
 	{
-		out << YAML::Key << "enemy_stats" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << ENEMY_STATS_KEY << YAML::Value << YAML::BeginMap;
 		const auto& enemy_stats = metadata.enemy_stats.value();
-		out << YAML::Key << "health" << YAML::Value << static_cast<int>(enemy_stats.health);
-		out << YAML::Key << "attack" << YAML::Value << static_cast<int>(enemy_stats.attack);
-		out << YAML::Key << "defence" << YAML::Value << static_cast<int>(enemy_stats.defence);
-		out << YAML::Key << "gold_drop" << YAML::Value << static_cast<int>(enemy_stats.gold_drop);
-		out << YAML::Key << "item_drop" << YAML::Value << static_cast<int>(enemy_stats.item_drop) << YAML::Comment(wstr_to_utf8(sd->GetItemDisplayName(enemy_stats.item_drop)));
-		out << YAML::Key << "item_drop_probability" << YAML::Value << static_cast<int>(enemy_stats.drop_probability) << YAML::Comment(EnemyStats::DropProbabilityNames.at(enemy_stats.drop_probability));
-		out <<YAML::EndMap;
+		out << YAML::Key << HEALTH_KEY << YAML::Value << static_cast<int>(enemy_stats.health);
+		out << YAML::Key << ATTACK_KEY << YAML::Value << static_cast<int>(enemy_stats.attack);
+		out << YAML::Key << DEFENCE_KEY << YAML::Value << static_cast<int>(enemy_stats.defence);
+		out << YAML::Key << GOLD_DROP_KEY << YAML::Value << static_cast<int>(enemy_stats.gold_drop);
+		out << YAML::Key << ITEM_DROP_KEY << YAML::Value << static_cast<int>(enemy_stats.item_drop);
+		EmitComment(out, wstr_to_utf8(sd->GetItemDisplayName(enemy_stats.item_drop)));
+		out << YAML::Key << ITEM_DROP_PROBABILITY_KEY << YAML::Value << static_cast<int>(enemy_stats.drop_probability);
+		EmitComment(out, SpriteData::EnemyStats::DropProbabilityNames.at(enemy_stats.drop_probability));
+		out << YAML::EndMap;
 	}
 	out << YAML::EndMap << YAML::EndMap;
+}
+}
+
+std::string SpriteData::GetEntityMetadataYaml(uint8_t id, std::shared_ptr<StringData> sd) const
+{
+	YAML::Emitter out;
+	EmitEntityMetadata(out, *this, id, sd);
 	return std::string(out.c_str());
+}
+
+std::string SpriteData::GetEntitiesMetadataYaml(std::shared_ptr<StringData> sd) const
+{
+	YAML::Emitter out;
+	out << YAML::BeginMap << YAML::Key << ENTITIES_KEY << YAML::Value << YAML::BeginSeq;
+	for (const auto id : GetEntityIds())
+	{
+		EmitEntityMetadata(out, *this, id, sd);
+	}
+	out << YAML::EndSeq << YAML::EndMap;
+	return std::string(out.c_str()) + "\n";
 }
 
 uint8_t SpriteData::GetSpriteFromEntity(uint8_t id) const
@@ -1743,24 +2174,118 @@ bool SpriteData::DeleteSprite(uint8_t id)
 
 namespace
 {
+	// The keys of a sprite metadata block (GetSpriteMetadataYaml).
+	const char* const SPRITE_ID_KEY = "sprite_id";
+	const char* const FRAME_WIDTH_KEY = "frame_width";
+	const char* const FRAME_HEIGHT_KEY = "frame_height";
+	const char* const FRAME_COUNT_KEY = "frame_count";
+	const char* const ORIGIN_KEY = "origin";
+	const char* const HITBOX_KEY = "hitbox";
+	const char* const HITBOX_BASE_KEY = "base";
+	const char* const HITBOX_HEIGHT_KEY = "height";
+	const char* const MAX_TILE_COUNT_KEY = "max_tile_count";
+	const char* const COMPRESSED_FRAMES_KEY = "compressed_frames";
+	const char* const ANIMATION_FLAGS_BLOCK_KEY = "animation_flags";
+	const char* const ANIMATIONS_KEY = "animations";
+	const char* const IDLE_FRAME_COUNT_KEY = "idle_frame_count";
+	const char* const DEDICATED_IDLE_FRAMES_KEY = "dedicated_idle_frames";
+	const char* const DEDICATED_JUMP_FRAMES_KEY = "dedicated_jump_frames";
+	const char* const WALK_FRAME_COUNT_KEY = "walk_frame_count";
+	const char* const DEDICATED_DAMAGE_FRAMES_KEY = "dedicated_damage_frames";
+	const char* const NO_ROTATE_KEY = "no_rotate";
+	const char* const FULL_ANIMATIONS_KEY = "full_animations";
+	// GetSpriteMetadataYaml writes the hitbox base in eighths and its height in sixteenths.
+	constexpr double HITBOX_BASE_SCALE = 8.0;
+	constexpr double HITBOX_HEIGHT_SCALE = 16.0;
+
 	// Decodes an "animation_flags" YAML block (as GetSpriteMetadataYaml emits) into AnimationFlags.
-	SpriteData::AnimationFlags ParseAnimationFlags(const YAML::Node& flags)
+	// A field the block omits keeps its value in `flags`. Throws on an unknown field or a value
+	// GetSpriteMetadataYaml cannot have written.
+	SpriteData::AnimationFlags ParseAnimationFlags(const YAML::Node& node, SpriteData::AnimationFlags flags = {})
 	{
 		using AF = SpriteData::AnimationFlags;
-		AF af;
-		af.idle_animation_frames = flags["idle_frame_count"].as<int>(2) == 1
-			? AF::IdleAnimationFrameCount::ONE_FRAME : AF::IdleAnimationFrameCount::TWO_FRAMES;
-		af.idle_animation_source = flags["dedicated_idle_frames"].as<bool>(false)
-			? AF::IdleAnimationSource::DEDICATED : AF::IdleAnimationSource::USE_WALK_FRAMES;
-		af.jump_animation_source = flags["dedicated_jump_frames"].as<bool>(false)
-			? AF::JumpAnimationSource::DEDICATED : AF::JumpAnimationSource::USE_IDLE_FRAMES;
-		af.walk_animation_frame_count = flags["walk_frame_count"].as<int>(4) == 2
-			? AF::WalkAnimationFrameCount::TWO_FRAMES : AF::WalkAnimationFrameCount::FOUR_FRAMES;
-		af.take_damage_animation_source = flags["dedicated_damage_frames"].as<bool>(false)
-			? AF::TakeDamageAnimationSource::DEDICATED : AF::TakeDamageAnimationSource::USE_IDLE_FRAMES;
-		af.do_not_rotate = flags["no_rotate"].as<bool>(false);
-		af.has_full_animations = flags["full_animations"].as<bool>(false);
-		return af;
+		const std::string what = ANIMATION_FLAGS_BLOCK_KEY;
+		CheckMetadataKeys(node, what, { IDLE_FRAME_COUNT_KEY, DEDICATED_IDLE_FRAMES_KEY, DEDICATED_JUMP_FRAMES_KEY,
+			WALK_FRAME_COUNT_KEY, DEDICATED_DAMAGE_FRAMES_KEY, NO_ROTATE_KEY, FULL_ANIMATIONS_KEY });
+		const auto field = [&](const char* key) { return what + '.' + key; };
+		const auto flag = [&](const char* key, auto& out, auto if_true, auto if_false)
+		{
+			if (node[key])
+			{
+				out = ReadMetadataBool(node[key], field(key)) ? if_true : if_false;
+			}
+		};
+		if (node[IDLE_FRAME_COUNT_KEY])
+		{
+			const int count = ReadMetadataInt(node[IDLE_FRAME_COUNT_KEY], field(IDLE_FRAME_COUNT_KEY), 1, 2);
+			flags.idle_animation_frames = count == 1 ? AF::IdleAnimationFrameCount::ONE_FRAME : AF::IdleAnimationFrameCount::TWO_FRAMES;
+		}
+		if (node[WALK_FRAME_COUNT_KEY])
+		{
+			const int count = ReadMetadataInt(node[WALK_FRAME_COUNT_KEY], field(WALK_FRAME_COUNT_KEY), 2, 4);
+			if (count == 3)
+			{
+				throw std::runtime_error(field(WALK_FRAME_COUNT_KEY) + " must be 2 or 4.");
+			}
+			flags.walk_animation_frame_count = count == 2 ? AF::WalkAnimationFrameCount::TWO_FRAMES : AF::WalkAnimationFrameCount::FOUR_FRAMES;
+		}
+		flag(DEDICATED_IDLE_FRAMES_KEY, flags.idle_animation_source, AF::IdleAnimationSource::DEDICATED, AF::IdleAnimationSource::USE_WALK_FRAMES);
+		flag(DEDICATED_JUMP_FRAMES_KEY, flags.jump_animation_source, AF::JumpAnimationSource::DEDICATED, AF::JumpAnimationSource::USE_IDLE_FRAMES);
+		flag(DEDICATED_DAMAGE_FRAMES_KEY, flags.take_damage_animation_source, AF::TakeDamageAnimationSource::DEDICATED, AF::TakeDamageAnimationSource::USE_IDLE_FRAMES);
+		flag(NO_ROTATE_KEY, flags.do_not_rotate, true, false);
+		flag(FULL_ANIMATIONS_KEY, flags.has_full_animations, true, false);
+		return flags;
+	}
+
+	// A hitbox dimension as GetSpriteMetadataYaml scales it, back in the units Hitbox holds.
+	uint8_t ReadHitboxDimension(const YAML::Node& node, const std::string& what, double scale)
+	{
+		double value = 0.0;
+		if (!node.IsScalar() || !YAML::convert<double>::decode(node, value))
+		{
+			throw std::runtime_error(what + " must be a number.");
+		}
+		const double scaled = value * scale;
+		const long rounded = std::lround(scaled);
+		if (std::abs(scaled - static_cast<double>(rounded)) > 1e-6 || rounded < 0 || rounded > 0xFF)
+		{
+			throw std::runtime_error(what + " must be a multiple of 1/" + std::to_string(static_cast<int>(scale)) +
+				" between 0 and " + StrPrintf("%g", 0xFF / scale) + '.');
+		}
+		return static_cast<uint8_t>(rounded);
+	}
+
+	// A sprite metadata block's max_tile_count, or `fallback` if the block omits it. Throws as
+	// ReadMetadataInt does. `where` names the block in the message.
+	uint16_t ReadSpriteMaxTileCount(const YAML::Node& body, const std::string& where, uint16_t fallback)
+	{
+		if (!body[MAX_TILE_COUNT_KEY])
+		{
+			return fallback;
+		}
+		return static_cast<uint16_t>(ReadMetadataInt(body[MAX_TILE_COUNT_KEY], where + '.' + MAX_TILE_COUNT_KEY, 0, 0xFFFF));
+	}
+
+	// A sprite metadata block's hitbox; a dimension the block omits keeps its value in `hitbox`.
+	// Throws on an unknown or repeated key, or a value GetSpriteMetadataYaml cannot have written.
+	SpriteData::Hitbox ReadSpriteHitbox(const YAML::Node& body, const std::string& where, SpriteData::Hitbox hitbox)
+	{
+		if (!body[HITBOX_KEY])
+		{
+			return hitbox;
+		}
+		const auto& hb = body[HITBOX_KEY];
+		const std::string what = where + '.' + HITBOX_KEY;
+		CheckMetadataKeys(hb, what, { HITBOX_BASE_KEY, HITBOX_HEIGHT_KEY });
+		if (hb[HITBOX_BASE_KEY])
+		{
+			hitbox.base = ReadHitboxDimension(hb[HITBOX_BASE_KEY], what + '.' + HITBOX_BASE_KEY, HITBOX_BASE_SCALE);
+		}
+		if (hb[HITBOX_HEIGHT_KEY])
+		{
+			hitbox.height = ReadHitboxDimension(hb[HITBOX_HEIGHT_KEY], what + '.' + HITBOX_HEIGHT_KEY, HITBOX_HEIGHT_SCALE);
+		}
+		return hitbox;
 	}
 
 	// Finds the first top-level block whose map contains `id_key`, so a combined sprite-sheet YAML
@@ -2203,6 +2728,13 @@ std::optional<uint8_t> SpriteData::ImportSprite(const std::string& new_name, con
 			}
 			frame_bytes.push_back(ReadBytes(path));
 		}
+		// Likewise the metadata (animation flags, max tile count, hitbox), which throws on a value
+		// the export cannot have written. A field the YAML omits takes the default below.
+		const auto flags = body[ANIMATION_FLAGS_BLOCK_KEY];
+		const std::optional<AnimationFlags> parsed_flags = flags
+			? std::optional<AnimationFlags>(ParseAnimationFlags(flags)) : std::nullopt;
+		const uint16_t parsed_max_tiles = ReadSpriteMaxTileCount(body, stem, 0);
+		const Hitbox parsed_hitbox = ReadSpriteHitbox(body, stem, Hitbox());
 
 		const auto new_sprite = static_cast<uint8_t>(m_animations.size());
 		if (m_animations.size() >= MAX_SPRITES)
@@ -2273,20 +2805,12 @@ std::optional<uint8_t> SpriteData::ImportSprite(const std::string& new_name, con
 			largest_frame_tiles = std::max(largest_frame_tiles, m_frames[frame_name]->GetData()->GetTileCount());
 		}
 		m_sprite_max_tile_count[new_sprite] = static_cast<uint16_t>(
-			std::max<std::size_t>(body["max_tile_count"].as<std::size_t>(0), largest_frame_tiles));
-		const auto hitbox = body["hitbox"];
-		m_sprite_dimensions[new_sprite] = {
-			static_cast<uint8_t>(std::lround(hitbox["base"].as<double>(0.0) * 8.0)),
-			static_cast<uint8_t>(std::lround(hitbox["height"].as<double>(0.0) * 16.0)) };
+			std::max<std::size_t>(parsed_max_tiles, largest_frame_tiles));
+		m_sprite_dimensions[new_sprite] = { parsed_hitbox.base, parsed_hitbox.height };
 
-		const auto flags = body["animation_flags"];
-		if (flags && flags.IsMap())
+		if (parsed_flags && !parsed_flags->IsDefault())
 		{
-			const auto af = ParseAnimationFlags(flags);
-			if (!af.IsDefault())
-			{
-				m_sprite_animation_flags[new_sprite] = af;
-			}
+			m_sprite_animation_flags[new_sprite] = *parsed_flags;
 		}
 
 		// Restore which frames were stored compressed.
@@ -2427,17 +2951,19 @@ bool SpriteData::ReadSpriteSheetInfo(const std::filesystem::path& yaml_path, Spr
 					out.animations.push_back(std::move(indices));
 				}
 			}
-			out.max_tile_count = body["max_tile_count"].as<uint16_t>(0);
-			if (body["hitbox"] && body["hitbox"].IsMap())
+			// Read as ApplySpriteMetadataYaml reads them, so a value it refuses fails here too.
+			const std::string where = "sprite";
+			out.max_tile_count = ReadSpriteMaxTileCount(body, where, 0);
+			if (body[HITBOX_KEY])
 			{
-				const auto hitbox = body["hitbox"];
+				const auto hitbox = ReadSpriteHitbox(body, where, Hitbox());
 				out.has_hitbox = true;
-				out.hitbox_base = static_cast<uint8_t>(std::lround(hitbox["base"].as<double>(0.0) * 8.0));
-				out.hitbox_height = static_cast<uint8_t>(std::lround(hitbox["height"].as<double>(0.0) * 16.0));
+				out.hitbox_base = hitbox.base;
+				out.hitbox_height = hitbox.height;
 			}
-			if (body["animation_flags"] && body["animation_flags"].IsMap())
+			if (body[ANIMATION_FLAGS_BLOCK_KEY])
 			{
-				const auto af = ParseAnimationFlags(body["animation_flags"]);
+				const auto af = ParseAnimationFlags(body[ANIMATION_FLAGS_BLOCK_KEY]);
 				if (!af.IsDefault())
 				{
 					out.has_flags = true;
@@ -2569,96 +3095,166 @@ bool SpriteData::ImportSpriteSheetIntoExistingPixels(uint8_t id, const std::vect
 	return true;
 }
 
-bool SpriteData::ApplySpriteMetadataYaml(uint8_t id, const std::string& yaml_data)
+bool SpriteData::ApplySpriteMetadataYaml(uint8_t id, const std::string& yaml_data, std::string* error)
 {
+	const auto fail = [&](const std::string& reason)
+	{
+		if (error)
+		{
+			*error = reason;
+		}
+		return false;
+	};
 	if (!IsSprite(id))
 	{
-		return false;
+		return fail("There is no sprite " + std::to_string(id) + '.');
 	}
 	try
 	{
-		const auto body = FindMetadataBlock(YAML::Load(yaml_data), "sprite_id");
+		const auto body = FindMetadataBlock(YAML::Load(yaml_data), SPRITE_ID_KEY);
 		if (!body || !body.IsMap())
 		{
-			return false;
+			return fail(std::string("No block holds a ") + SPRITE_ID_KEY + '.');
 		}
-		if (body["max_tile_count"])
+		const std::string where = GetSpriteName(id);
+		CheckMetadataKeys(body, where, { SPRITE_ID_KEY, FRAME_WIDTH_KEY, FRAME_HEIGHT_KEY, FRAME_COUNT_KEY,
+			ORIGIN_KEY, HITBOX_KEY, MAX_TILE_COUNT_KEY, COMPRESSED_FRAMES_KEY, ANIMATION_FLAGS_BLOCK_KEY, ANIMATIONS_KEY });
+		const auto field = [&](const char* key) { return where + '.' + key; };
+		ReadMetadataInt(body[SPRITE_ID_KEY], field(SPRITE_ID_KEY), 0, 0xFF);
+		// Read everything before changing anything.
+		const auto max_tiles = ReadSpriteMaxTileCount(body, where, GetSpriteMaxTileCount(id));
+		const auto hitbox = ReadSpriteHitbox(body, where, GetSpriteHitbox(id));
+		auto flags = GetSpriteAnimationFlags(id);
+		if (body[ANIMATION_FLAGS_BLOCK_KEY])
 		{
-			SetSpriteMaxTileCount(id, body["max_tile_count"].as<uint16_t>(1));
+			flags = ParseAnimationFlags(body[ANIMATION_FLAGS_BLOCK_KEY], flags);
 		}
-		if (body["hitbox"] && body["hitbox"].IsMap())
+		// Only what differs is set, so applying a sprite's own metadata leaves it unmodified.
+		if (max_tiles != GetSpriteMaxTileCount(id))
 		{
-			const auto hb = body["hitbox"];
-			SetSpriteHitbox(id, Hitbox(
-				static_cast<uint8_t>(std::lround(hb["base"].as<double>(0.0) * 8.0)),
-				static_cast<uint8_t>(std::lround(hb["height"].as<double>(0.0) * 16.0))));
+			SetSpriteMaxTileCount(id, max_tiles);
 		}
-		if (body["animation_flags"] && body["animation_flags"].IsMap())
+		const auto current_hitbox = GetSpriteHitbox(id);
+		if (hitbox.base != current_hitbox.base || hitbox.height != current_hitbox.height)
 		{
-			SetSpriteAnimationFlags(id, ParseAnimationFlags(body["animation_flags"]));
+			SetSpriteHitbox(id, hitbox);
+		}
+		if (flags != GetSpriteAnimationFlags(id))
+		{
+			SetSpriteAnimationFlags(id, flags);
 		}
 		return true;
 	}
-	catch (const std::exception&)
+	catch (const std::exception& e)
 	{
+		return fail(e.what());
 	}
-	return false;
 }
 
-bool SpriteData::ApplyEntityMetadataYaml(uint8_t id, const std::string& yaml_data, std::shared_ptr<StringData> sd)
+bool SpriteData::ApplyEntityMetadataYaml(uint8_t id, const std::string& yaml_data, std::shared_ptr<StringData> sd,
+	std::string* error)
 {
+	const auto fail = [&](const std::string& reason)
+	{
+		if (error)
+		{
+			*error = reason;
+		}
+		return false;
+	};
 	if (!IsEntity(id))
 	{
-		return false;
+		return fail("There is no entity " + std::to_string(id) + '.');
 	}
 	try
 	{
-		const auto body = FindMetadataBlock(YAML::Load(yaml_data), "entity_id");
+		const auto root = YAML::Load(yaml_data);
+		const auto body = FindMetadataBlock(root, ENTITY_ID_KEY);
 		if (!body || !body.IsMap())
 		{
-			return false;
+			return fail(std::string("No block holds an ") + ENTITY_ID_KEY + '.');
 		}
-		// Palettes are set as a pair; keep whichever side the YAML omits.
-		if (body["low_palette"] || body["high_palette"])
+		std::string where = wstr_to_utf8(GetEntityDisplayName(id));
+		for (const auto& entry : root)
 		{
-			const auto current = GetEntityPaletteIdxs(id);
-			SetEntityPalette(id,
-				body["low_palette"].as<int>(current.first),
-				body["high_palette"].as<int>(current.second));
+			if (entry.second.IsMap() && entry.second[ENTITY_ID_KEY] && entry.first.IsScalar())
+			{
+				where = entry.first.Scalar();
+				break;
+			}
 		}
-		if (body["talk_sfx"] && sd)
-		{
-			sd->SetEntityTalkSound(id, static_cast<uint8_t>(body["talk_sfx"].as<int>()));
-		}
-		if (body["item_properties"] && body["item_properties"].IsMap() && IsEntityItem(id))
-		{
-			const auto ip = body["item_properties"];
-			ItemProperties props;
-			props.verb = static_cast<uint8_t>(ip["use_verb"].as<int>(12));
-			props.equipment_index = static_cast<uint8_t>(ip["equipment_index"].as<int>(0));
-			props.max_quantity = static_cast<uint8_t>(ip["max_quantity"].as<int>(0));
-			props.price = static_cast<uint16_t>(ip["price"].as<int>(0));
-			SetItemProperties(id, props);
-		}
-		if (body["enemy_stats"] && body["enemy_stats"].IsMap())
-		{
-			const auto es = body["enemy_stats"];
-			EnemyStats stats;
-			stats.health = static_cast<uint8_t>(es["health"].as<int>(0));
-			stats.attack = static_cast<uint8_t>(es["attack"].as<int>(0));
-			stats.defence = static_cast<uint8_t>(es["defence"].as<int>(0));
-			stats.gold_drop = static_cast<uint8_t>(es["gold_drop"].as<int>(0));
-			stats.item_drop = static_cast<uint8_t>(es["item_drop"].as<int>(0));
-			stats.drop_probability = static_cast<EnemyStats::DropProbability>(
-				std::clamp(es["item_drop_probability"].as<int>(6), 0, 7));
-			SetEnemyStats(id, stats);
-		}
+		const auto change = ReadEntityMetadata(*this, id, body, false, sd != nullptr, where);
+		ApplyEntityMetadataChange(*this, change, sd.get());
 		return true;
 	}
-	catch (const std::exception&)
+	catch (const std::exception& e)
 	{
+		return fail(e.what());
 	}
-	return false;
+}
+
+bool SpriteData::ApplyEntitiesMetadataYaml(const std::string& yaml_data, std::shared_ptr<StringData> sd, std::string* error)
+{
+	const auto fail = [&](const std::string& reason)
+	{
+		if (error)
+		{
+			*error = reason;
+		}
+		return false;
+	};
+	if (!sd)
+	{
+		return fail("The entity metadata needs the string data, which holds the talk sounds.");
+	}
+	std::vector<EntityMetadataChange> changes;
+	try
+	{
+		const auto root = YAML::Load(yaml_data);
+		CheckMetadataKeys(root, "The entity metadata", { ENTITIES_KEY });
+		const auto entities = root[ENTITIES_KEY];
+		if (!entities || !entities.IsSequence())
+		{
+			return fail(std::string("The entity metadata's '") + ENTITIES_KEY + "' must be a sequence of entity blocks.");
+		}
+		std::map<uint8_t, std::size_t> seen;
+		for (std::size_t i = 0; i < entities.size(); ++i)
+		{
+			const auto element = entities[i];
+			std::string where = std::string(ENTITIES_KEY) + '[' + std::to_string(i) + ']';
+			if (!element.IsMap() || element.size() != 1 || !element.begin()->first.IsScalar())
+			{
+				return fail(where + " must be one entity block: a map with one key, the entity's name.");
+			}
+			where += " (" + element.begin()->first.Scalar() + ')';
+			const auto body = element.begin()->second;
+			if (!body.IsMap() || !body[ENTITY_ID_KEY])
+			{
+				return fail(where + " lacks '" + ENTITY_ID_KEY + "'.");
+			}
+			const auto id = static_cast<uint8_t>(ReadMetadataInt(body[ENTITY_ID_KEY], where + '.' + ENTITY_ID_KEY, 0, 0xFF));
+			if (!IsEntity(id))
+			{
+				return fail(where + ": there is no entity " + std::to_string(id) + " (only existing entities can be given).");
+			}
+			const auto [it, added] = seen.emplace(id, i);
+			if (!added)
+			{
+				return fail(where + ": entity " + std::to_string(id) + " is already given by " + ENTITIES_KEY + '[' +
+					std::to_string(it->second) + "].");
+			}
+			changes.push_back(ReadEntityMetadata(*this, id, body, true, true, where));
+		}
+	}
+	catch (const std::exception& e)
+	{
+		return fail(e.what());
+	}
+	for (const auto& change : changes)
+	{
+		ApplyEntityMetadataChange(*this, change, sd.get());
+	}
+	return true;
 }
 
 bool SpriteData::IsEntity(uint8_t id) const
@@ -2772,12 +3368,25 @@ int SpriteData::GetSpriteFrameId(uint8_t sprite_id, const std::string& name) con
 	return -1;
 }
 
+std::pair<int, int> SpriteData::GetItemPose(uint8_t id) const
+{
+	const int item = id - FIRST_ITEM_ENTITY;
+	if (m_spawn_rules)
+	{
+		// The rule InitialiseSprites applies, read from its code.
+		const auto& r = *m_spawn_rules;
+		return { (item & r.item_animation_mask) >> r.item_animation_shift, item & r.item_frame_mask };
+	}
+	// The stock rule, for code that was not recognised.
+	return { (item >> 3) & 7, item & 7 };
+}
+
 int SpriteData::GetDefaultEntityAnimationId(uint8_t id) const
 {
 	if (IsEntityItem(id))
 	{
 		// Item
-		return (id >> 3) & 7;
+		return GetItemPose(id).first;
 	}
 	else
 	{
@@ -2791,7 +3400,7 @@ int SpriteData::GetDefaultEntityFrameId(uint8_t id) const
 	if (IsEntityItem(id))
 	{
 		// Item
-		return id & 7;
+		return GetItemPose(id).second;
 	}
 	else
 	{
@@ -2803,8 +3412,22 @@ int SpriteData::GetDefaultAbsFrameId(uint8_t ent_id) const
 {
 	if (IsEntityItem(ent_id))
 	{
-		// Item
-		return ent_id & 0x3F;
+		// Item: the frame its pose selects, counted as the sprite's frames are.
+		const uint8_t spr_id = GetSpriteFromEntity(ent_id);
+		const auto pose = GetItemPose(ent_id);
+		const auto anims = m_animations.find(spr_id);
+		const auto frames = m_sprite_frames.find(spr_id);
+		if (anims == m_animations.cend() || frames == m_sprite_frames.cend() || pose.first >= static_cast<int>(anims->second.size()))
+		{
+			return -1;
+		}
+		const auto anim_frames = m_animation_frames.find(anims->second[pose.first]);
+		if (anim_frames == m_animation_frames.cend() || pose.second >= static_cast<int>(anim_frames->second.size()))
+		{
+			return -1;
+		}
+		const auto frame = frames->second.find(anim_frames->second[pose.second]);
+		return frame == frames->second.cend() ? -1 : static_cast<int>(std::distance(frames->second.cbegin(), frame));
 	}
 	else
 	{
@@ -2819,10 +3442,11 @@ int SpriteData::GetDefaultAbsFrameId(uint8_t ent_id) const
 std::shared_ptr<SpriteFrameEntry> SpriteData::GetDefaultEntityFrame(uint8_t id) const
 {
 	uint8_t spr_id = GetSpriteFromEntity(id);
-	if (id >= 0xC0)
+	if (IsEntityItem(id))
 	{
 		// Item
-		return GetSpriteFrame(spr_id, (id >> 3) & 7, id & 0x07);
+		const auto pose = GetItemPose(id);
+		return GetSpriteFrame(spr_id, static_cast<uint8_t>(pose.first), static_cast<uint8_t>(pose.second));
 	}
 	else
 	{
@@ -3584,6 +4208,1028 @@ bool SpriteData::AsmSaveDamageConstants(const std::filesystem::path& dir)
 	return false;
 }
 
+namespace {
+
+// The operands of InitialiseSprites holding the entity spawn rules, in the order they
+// appear in the code. The speed table is read separately.
+enum SpawnOperand : std::size_t
+{
+	OPERAND_FIRST_ITEM_CHECK,
+	OPERAND_FIRST_ITEM_SUBTRACT,
+	OPERAND_ITEM_FRAME_MASK,
+	OPERAND_ITEM_ANIM_MASK,
+	OPERAND_ITEM_ANIM_SHIFT,
+	OPERAND_ITEM_SPRITE,
+	OPERAND_CHEST_SPRITE,
+	OPERAND_CHEST_OPENED_FRAME,
+	OPERAND_CHEST_OPENED_SIZE,
+	OPERAND_CHEST_OPENED_HEIGHT,
+	OPERAND_ANIM_FLAGS_CHECK,
+	OPERAND_ANIM_FLAGS_OFFSET,
+	OPERAND_MIMIC_SPRITE,
+	OPERAND_AMBUSH_ANIM,
+	OPERAND_MUSHROOM_SPRITE,
+	OPERAND_MUSHROOM_FRAME,
+	OPERAND_WIDE_MIN_SIZE,
+	OPERAND_WIDE_OFFSET_X,
+	OPERAND_WIDE_OFFSET_Y,
+	OPERAND_GHOST_SPRITE,
+	OPERAND_GHOST_ANIM,
+	OPERAND_COUNT
+};
+
+enum class SpawnOperandKind
+{
+	BYTE,  // an immediate byte, in the low byte of the word after the opcode
+	WORD,  // an immediate word, after the opcode
+	COUNT  // an addq or lsr count, 1-8, in bits 9-11 of the opcode word itself (0 meaning 8)
+};
+
+struct SpawnOperandCode
+{
+	const std::string& label;      // the ROM label naming the operand (or, for a count, the opcode)
+	const std::string& routine;    // the global label the instruction falls under in the asm
+	const char* mnemonic;
+	const char* destination;       // the instruction's second operand, as the asm writes it
+	SpawnOperandKind kind;
+	uint16_t opcode;               // with the count bits clear, for a count
+	// The displacement word of a d16(a1) destination - which sprite field it is - or -1.
+	int displacement;
+};
+
+constexpr uint16_t OP_COUNT_MASK = 0x0E00;
+// The instruction before the speed table branches over it (bra.s *+8), and the one after
+// it, which indices 6 and 7 read, is tst.b (a2).
+constexpr uint16_t OP_BRA_S_OVER_SPEED_TABLE = 0x6006;
+constexpr uint16_t OP_TST_B_A2 = 0x4A12;
+// The item frame is scaled to a long offset by lsl.b #2,d0 right after its mask.
+constexpr uint16_t OP_LSL_B_2_D0 = 0xE508;
+// The mimic's frame is cleared by clr.w AnimationFrame(a1), after its compare's bne.s.
+constexpr uint16_t OP_CLR_W_D16_A1 = 0x4269;
+constexpr std::size_t MIMIC_CLR_OFFSET = 6;
+// Sprite fields the operands address (offsets into the sprite structure).
+constexpr int SPRITE_SUBX = 0x02;
+constexpr int SPRITE_SUBY = 0x03;
+constexpr int SPRITE_GRAPHIC = 0x0B;
+constexpr int SPRITE_ANIMATION_INDEX = 0x24;
+constexpr int SPRITE_ANIMATION_FRAME = 0x26;
+constexpr int SPRITE_ANIM_FLAGS = 0x6F;
+// AnimationIndex and AnimationFrame hold an animation or frame times four.
+constexpr unsigned SPRITE_ANIM_UNIT = 4;
+// The speed table's length in the code: indices past it read the next instruction.
+constexpr std::size_t SPEED_TABLE_SIZE = 6;
+// RotationAndSize keeps the facing in its top two bits; the size below them.
+constexpr uint8_t SPRITE_SIZE_MASK = 0x3F;
+// GetEnemyStats reads the item drop chance table with
+//   move.w ItemDropProbabilityLookup(pc,d0.w),ItemDropProbability(a1)
+// (opcode, index word d0.w with the 8-bit displacement, field displacement), which sits
+// ITEM_DROP_READER_DISTANCE bytes before the table.
+constexpr uint16_t OP_MOVE_W_PC_INDEX_TO_D16_A1 = 0x337B;
+constexpr uint32_t ITEM_DROP_READER_DISTANCE = 0x14;
+constexpr int SPRITE_ITEM_DROP_PROBABILITY = 0x78;
+const char* const ITEM_DROP_READER_SOURCE = "ItemDropProbabilityLookup(pc,d0.w)";
+const char* const ITEM_DROP_READER_DESTINATION = "ItemDropProbability(a1)";
+
+const std::array<SpawnOperandCode, OPERAND_COUNT>& SpawnOperandCodes()
+{
+	using namespace RomLabels::Sprites;
+	static const std::array<SpawnOperandCode, OPERAND_COUNT> codes = { {
+		{ SPAWN_FIRST_ITEM_CHECK,    SPAWN_SPEED_ROUTINE,      "cmpi.b", "d0",                 SpawnOperandKind::BYTE,  0x0C00, -1 },
+		{ SPAWN_FIRST_ITEM_SUBTRACT, SPAWN_SPEED_ROUTINE,      "subi.b", "d0",                 SpawnOperandKind::BYTE,  0x0400, -1 },
+		{ SPAWN_ITEM_FRAME_MASK,     SPAWN_SPEED_ROUTINE,      "andi.b", "d0",                 SpawnOperandKind::BYTE,  0x0200, -1 },
+		{ SPAWN_ITEM_ANIM_MASK,      SPAWN_SPEED_ROUTINE,      "andi.b", "d2",                 SpawnOperandKind::BYTE,  0x0202, -1 },
+		{ SPAWN_ITEM_ANIM_SHIFT,     SPAWN_SPEED_ROUTINE,      "lsr.b",  "d2",                 SpawnOperandKind::COUNT, 0xE00A, -1 },
+		{ SPAWN_ITEM_SPRITE,         SPAWN_SPEED_ROUTINE,      "move.b", "SpriteGraphic(a1)",  SpawnOperandKind::BYTE,  0x137C, SPRITE_GRAPHIC },
+		{ SPAWN_CHEST_SPRITE,        SPAWN_CHEST_ROUTINE,      "cmpi.b", "d0",                 SpawnOperandKind::BYTE,  0x0C00, -1 },
+		{ SPAWN_CHEST_OPENED_FRAME,  SPAWN_CHEST_ROUTINE,      "move.w", "AnimationFrame(a1)", SpawnOperandKind::WORD,  0x337C, SPRITE_ANIMATION_FRAME },
+		{ SPAWN_CHEST_OPENED_SIZE,   SPAWN_CHEST_ROUTINE,      "move.b", "d2",                 SpawnOperandKind::BYTE,  0x143C, -1 },
+		{ SPAWN_CHEST_OPENED_HEIGHT, SPAWN_CHEST_ROUTINE,      "move.b", "d3",                 SpawnOperandKind::BYTE,  0x163C, -1 },
+		{ SPAWN_ANIM_FLAGS_CHECK,    SPAWN_POSE_ROUTINE,       "cmpi.b", "AnimFlags(a1)",      SpawnOperandKind::BYTE,  0x0C29, SPRITE_ANIM_FLAGS },
+		{ SPAWN_ANIM_FLAGS_OFFSET,   SPAWN_POSE_ROUTINE,       "addq.b", "d2",                 SpawnOperandKind::COUNT, 0x5002, -1 },
+		{ SPAWN_MIMIC_SPRITE,        SPAWN_POSE_ROUTINE,       "cmpi.b", "SpriteGraphic(a1)",  SpawnOperandKind::BYTE,  0x0C29, SPRITE_GRAPHIC },
+		{ SPAWN_AMBUSH_ANIM,         SPAWN_POSE_ROUTINE,       "move.w", "AnimationIndex(a1)", SpawnOperandKind::WORD,  0x337C, SPRITE_ANIMATION_INDEX },
+		{ SPAWN_MUSHROOM_SPRITE,     SPAWN_POSE_ROUTINE,       "cmpi.b", "SpriteGraphic(a1)",  SpawnOperandKind::BYTE,  0x0C29, SPRITE_GRAPHIC },
+		{ SPAWN_MUSHROOM_FRAME,      SPAWN_POSE_ROUTINE,       "move.w", "AnimationFrame(a1)", SpawnOperandKind::WORD,  0x337C, SPRITE_ANIMATION_FRAME },
+		{ SPAWN_WIDE_MIN_SIZE,       SPAWN_DIMENSIONS_ROUTINE, "cmpi.b", "d2",                 SpawnOperandKind::BYTE,  0x0C02, -1 },
+		{ SPAWN_WIDE_OFFSET_X,       SPAWN_DIMENSIONS_ROUTINE, "addq.b", "SubX(a1)",           SpawnOperandKind::COUNT, 0x5029, SPRITE_SUBX },
+		{ SPAWN_WIDE_OFFSET_Y,       SPAWN_DIMENSIONS_ROUTINE, "addq.b", "SubY(a1)",           SpawnOperandKind::COUNT, 0x5029, SPRITE_SUBY },
+		{ SPAWN_GHOST_SPRITE,        SPAWN_DIMENSIONS_ROUTINE, "cmpi.b", "SpriteGraphic(a1)",  SpawnOperandKind::BYTE,  0x0C29, SPRITE_GRAPHIC },
+		{ SPAWN_GHOST_ANIM,          SPAWN_DIMENSIONS_ROUTINE, "move.w", "AnimationIndex(a1)", SpawnOperandKind::WORD,  0x337C, SPRITE_ANIMATION_INDEX },
+	} };
+	return codes;
+}
+
+// The values the operands hold, as the code holds them: counts as 1-8, and animations and
+// frames times four.
+struct SpawnRuleOperands
+{
+	std::array<uint8_t, SpriteData::SPEED_INDICES> speeds = {};
+	std::array<uint16_t, OPERAND_COUNT> values = {};
+	std::array<uint16_t, SpriteData::DROP_PROBABILITY_COUNT> item_drop_chances = {};
+};
+
+bool InRange(int64_t value, int64_t min, int64_t max)
+{
+	return value >= min && value <= max;
+}
+
+std::optional<uint8_t> DecodeAnimUnits(uint16_t value)
+{
+	if (value % SPRITE_ANIM_UNIT != 0 || value / SPRITE_ANIM_UNIT > 0xFF)
+	{
+		return std::nullopt;
+	}
+	return static_cast<uint8_t>(value / SPRITE_ANIM_UNIT);
+}
+
+// The rules the operands encode, or nullopt if they do not have the shape the stock code
+// gives them (two compares naming one sprite, a count that is not a whole animation...).
+std::optional<SpriteData::EntitySpawnRules> DecodeSpawnRules(const SpawnRuleOperands& ops)
+{
+	const auto& v = ops.values;
+	const auto anim_flags_offset = v[OPERAND_ANIM_FLAGS_OFFSET];
+	const auto chest_frame = DecodeAnimUnits(v[OPERAND_CHEST_OPENED_FRAME]);
+	const auto ambush_anim = DecodeAnimUnits(v[OPERAND_AMBUSH_ANIM]);
+	const auto mushroom_frame = DecodeAnimUnits(v[OPERAND_MUSHROOM_FRAME]);
+	const auto ghost_anim = DecodeAnimUnits(v[OPERAND_GHOST_ANIM]);
+	const std::set<uint16_t> pose_sprites = { v[OPERAND_MIMIC_SPRITE], v[OPERAND_MUSHROOM_SPRITE], v[OPERAND_GHOST_SPRITE] };
+	if (!chest_frame || !ambush_anim || !mushroom_frame || !ghost_anim || anim_flags_offset % SPRITE_ANIM_UNIT != 0 ||
+		v[OPERAND_WIDE_OFFSET_X] != v[OPERAND_WIDE_OFFSET_Y] || pose_sprites.size() != 3 ||
+		v[OPERAND_FIRST_ITEM_CHECK] != v[OPERAND_FIRST_ITEM_SUBTRACT] ||
+		v[OPERAND_ITEM_FRAME_MASK] > 0x1F || (v[OPERAND_CHEST_OPENED_SIZE] & ~SPRITE_SIZE_MASK) != 0)
+	{
+		return std::nullopt;
+	}
+	SpriteData::EntitySpawnRules rules;
+	rules.speeds = ops.speeds;
+	rules.item_drop_chances = ops.item_drop_chances;
+	rules.first_item_type = static_cast<uint8_t>(v[OPERAND_FIRST_ITEM_CHECK]);
+	rules.item_sprite = static_cast<uint8_t>(v[OPERAND_ITEM_SPRITE]);
+	rules.item_animation_mask = static_cast<uint8_t>(v[OPERAND_ITEM_ANIM_MASK]);
+	// lsr by n of a value held times four is a shift by n + 2 of the animation.
+	rules.item_animation_shift = static_cast<uint8_t>(v[OPERAND_ITEM_ANIM_SHIFT] + 2);
+	rules.item_frame_mask = static_cast<uint8_t>(v[OPERAND_ITEM_FRAME_MASK]);
+	if ((rules.item_animation_mask & ((1u << rules.item_animation_shift) - 1)) != 0)
+	{
+		return std::nullopt;
+	}
+	rules.chest_sprite = static_cast<uint8_t>(v[OPERAND_CHEST_SPRITE]);
+	rules.chest_opened_frame = *chest_frame;
+	rules.chest_opened_size = static_cast<uint8_t>(v[OPERAND_CHEST_OPENED_SIZE]);
+	rules.chest_opened_height = static_cast<uint8_t>(v[OPERAND_CHEST_OPENED_HEIGHT]);
+	rules.wide_min_size = static_cast<uint8_t>(v[OPERAND_WIDE_MIN_SIZE]);
+	rules.wide_offset = static_cast<uint8_t>(v[OPERAND_WIDE_OFFSET_X]);
+	rules.animation_offset_flags = static_cast<uint8_t>(v[OPERAND_ANIM_FLAGS_CHECK]);
+	rules.animation_offset = static_cast<uint8_t>(anim_flags_offset / SPRITE_ANIM_UNIT);
+	// The mimic's frame is cleared, and its pose shares the mushroom's animation; both
+	// return before the facing flip. The ghost's pose is set after the flip, and only its
+	// animation: the frame stays the 0 the facing pose gave it.
+	rules.spawn_poses[static_cast<uint8_t>(v[OPERAND_MIMIC_SPRITE])] = { *ambush_anim, 0, false };
+	rules.spawn_poses[static_cast<uint8_t>(v[OPERAND_MUSHROOM_SPRITE])] = { *ambush_anim, *mushroom_frame, false };
+	rules.spawn_poses[static_cast<uint8_t>(v[OPERAND_GHOST_SPRITE])] = { *ghost_anim, 0, true };
+	return rules;
+}
+
+// The inverse of DecodeSpawnRules, for rules CheckEntitySpawnRules accepts.
+SpawnRuleOperands EncodeSpawnRules(const SpriteData::EntitySpawnRules& rules, const std::array<uint8_t, 3>& pose_sprites)
+{
+	SpawnRuleOperands ops;
+	auto& v = ops.values;
+	ops.speeds = rules.speeds;
+	ops.item_drop_chances = rules.item_drop_chances;
+	v[OPERAND_FIRST_ITEM_CHECK] = rules.first_item_type;
+	v[OPERAND_FIRST_ITEM_SUBTRACT] = rules.first_item_type;
+	v[OPERAND_ITEM_FRAME_MASK] = rules.item_frame_mask;
+	v[OPERAND_ITEM_ANIM_MASK] = rules.item_animation_mask;
+	v[OPERAND_ITEM_ANIM_SHIFT] = static_cast<uint16_t>(rules.item_animation_shift - 2);
+	v[OPERAND_ITEM_SPRITE] = rules.item_sprite;
+	v[OPERAND_CHEST_SPRITE] = rules.chest_sprite;
+	v[OPERAND_CHEST_OPENED_FRAME] = static_cast<uint16_t>(rules.chest_opened_frame * SPRITE_ANIM_UNIT);
+	v[OPERAND_CHEST_OPENED_SIZE] = rules.chest_opened_size;
+	v[OPERAND_CHEST_OPENED_HEIGHT] = rules.chest_opened_height;
+	v[OPERAND_ANIM_FLAGS_CHECK] = rules.animation_offset_flags;
+	v[OPERAND_ANIM_FLAGS_OFFSET] = static_cast<uint16_t>(rules.animation_offset * SPRITE_ANIM_UNIT);
+	const auto& mimic = rules.spawn_poses.at(pose_sprites[0]);
+	const auto& mushroom = rules.spawn_poses.at(pose_sprites[1]);
+	const auto& ghost = rules.spawn_poses.at(pose_sprites[2]);
+	v[OPERAND_MIMIC_SPRITE] = pose_sprites[0];
+	v[OPERAND_AMBUSH_ANIM] = static_cast<uint16_t>(mimic.animation * SPRITE_ANIM_UNIT);
+	v[OPERAND_MUSHROOM_SPRITE] = pose_sprites[1];
+	v[OPERAND_MUSHROOM_FRAME] = static_cast<uint16_t>(mushroom.frame * SPRITE_ANIM_UNIT);
+	v[OPERAND_WIDE_MIN_SIZE] = rules.wide_min_size;
+	v[OPERAND_WIDE_OFFSET_X] = rules.wide_offset;
+	v[OPERAND_WIDE_OFFSET_Y] = rules.wide_offset;
+	v[OPERAND_GHOST_SPRITE] = pose_sprites[2];
+	v[OPERAND_GHOST_ANIM] = static_cast<uint16_t>(ghost.animation * SPRITE_ANIM_UNIT);
+	return ops;
+}
+
+uint16_t EncodeCount(uint16_t opcode, uint16_t count)
+{
+	return static_cast<uint16_t>((opcode & ~OP_COUNT_MASK) | ((count & 7) << 9));
+}
+
+uint16_t DecodeCount(uint16_t opcode)
+{
+	const uint16_t count = (opcode & OP_COUNT_MASK) >> 9;
+	return count == 0 ? 8 : count;
+}
+
+ByteVectorPtr WordBytes(uint16_t value)
+{
+	return std::make_shared<ByteVector>(ByteVector{ static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value & 0xFF) });
+}
+
+std::string SpawnOperandText(const SpawnOperandCode& code, uint16_t value)
+{
+	switch (code.kind)
+	{
+	case SpawnOperandKind::BYTE:
+		return StrPrintf("#$%02X", value);
+	case SpawnOperandKind::WORD:
+		return StrPrintf("#$%04X", value);
+	default:
+		return StrPrintf("#$%02X", value);
+	}
+}
+
+const char* const SPEEDS_KEY = "speeds";
+const char* const FIRST_ITEM_TYPE_KEY = "first_item_type";
+const char* const ITEM_KEY = "item";
+const char* const CHEST_KEY = "chest";
+const char* const SPRITE_KEY = "sprite";
+const char* const ANIMATION_MASK_KEY = "animation_mask";
+const char* const ANIMATION_SHIFT_KEY = "animation_shift";
+const char* const FRAME_MASK_KEY = "frame_mask";
+const char* const OPENED_FRAME_KEY = "opened_frame";
+const char* const OPENED_SIZE_KEY = "opened_size";
+const char* const OPENED_HEIGHT_KEY = "opened_height";
+const char* const WIDE_CENTRING_KEY = "wide_sprite_centring";
+const char* const MIN_SIZE_KEY = "min_size";
+const char* const OFFSET_KEY = "offset";
+const char* const ANIMATION_FLAGS_OFFSET_KEY = "animation_flags_offset";
+const char* const ANIMATION_FLAGS_KEY = "animation_flags";
+const char* const SPAWN_POSES_KEY = "spawn_poses";
+const char* const ANIMATION_KEY = "animation";
+const char* const FRAME_KEY = "frame";
+const char* const FLIP_WITH_FACING_KEY = "flip_with_facing";
+const char* const ITEM_DROP_CHANCES_KEY = "item_drop_chances";
+
+} // namespace
+
+const std::optional<SpriteData::EntitySpawnRules>& SpriteData::GetEntitySpawnRules() const
+{
+	return m_spawn_rules;
+}
+
+std::optional<std::string> SpriteData::CheckEntitySpawnRules(const std::optional<EntitySpawnRules>& rules) const
+{
+	if (!rules)
+	{
+		if (m_spawn_rules_orig)
+		{
+			// The code always applies its rules; they cannot be switched off.
+			return "The entity spawn rules cannot be removed: the code always applies them.";
+		}
+		return std::nullopt;
+	}
+	if (!m_spawn_rules_orig)
+	{
+		return "The entity spawn code (" + RomLabels::Sprites::SPAWN_CODE_FILE + ") was not recognised, so its rules cannot be set.";
+	}
+	const auto& r = *rules;
+	const auto& orig = *m_spawn_rules_orig;
+	for (std::size_t i = SPEED_TABLE_SIZE; i < SPEED_INDICES; ++i)
+	{
+		if (r.speeds[i] != orig.speeds[i])
+		{
+			return StrPrintf("Speed %d is read from the instruction after the speed table, so it must stay %d.",
+				static_cast<int>(i), orig.speeds[i]);
+		}
+	}
+	if (r.first_item_type != orig.first_item_type)
+	{
+		return StrPrintf("The first item type must stay %d: the item tables hold exactly the items from it to 255, "
+			"and the room entity data, the item sprite and palette entries and this library's item handling all assume it.",
+			orig.first_item_type);
+	}
+	const auto fixed_sprite = [&](uint8_t sprite, uint8_t expected, const std::string& what) -> std::optional<std::string>
+	{
+		if (sprite != expected)
+		{
+			return "The " + what + " sprite must stay " + GetSpriteName(expected) +
+				": other routines compare the same sprite, so it cannot be changed here.";
+		}
+		return std::nullopt;
+	};
+	if (auto e = fixed_sprite(r.item_sprite, orig.item_sprite, "item"))
+	{
+		return e;
+	}
+	if (auto e = fixed_sprite(r.chest_sprite, orig.chest_sprite, "chest"))
+	{
+		return e;
+	}
+	if (r.spawn_poses.size() != m_spawn_pose_sprites.size() || !std::all_of(m_spawn_pose_sprites.cbegin(),
+		m_spawn_pose_sprites.cend(), [&](uint8_t s) { return r.spawn_poses.count(s) > 0; }))
+	{
+		std::string names;
+		for (const auto s : m_spawn_pose_sprites)
+		{
+			names += (names.empty() ? "" : ", ") + GetSpriteName(s);
+		}
+		return "Spawn poses must be given for exactly " + names +
+			": other routines compare the same sprites, so they cannot be changed here.";
+	}
+	// The item frame is shifted left by two in a byte and sign-extended.
+	if (r.item_frame_mask > 0x1F)
+	{
+		return std::string("The item frame mask must be at most 0x1F: the frame is held times four in a signed byte.");
+	}
+	// lsr.b shifts by 1-8, and the animation is held times four.
+	if (!InRange(r.item_animation_shift, 3, 10))
+	{
+		return std::string("The item animation shift must be between 3 and 10.");
+	}
+	if ((r.item_animation_mask & ((1u << r.item_animation_shift) - 1)) != 0)
+	{
+		return std::string("The item animation mask must have no bits below the animation shift.");
+	}
+	if ((r.chest_opened_size & ~SPRITE_SIZE_MASK) != 0)
+	{
+		return StrPrintf("The opened chest size must be at most %d: the bits above it hold the facing.", SPRITE_SIZE_MASK);
+	}
+	if (!InRange(r.wide_offset, 1, 8))
+	{
+		return std::string("The wide sprite centring offset must be between 1 and 8 (an addq count).");
+	}
+	// addq adds 1-8 to an animation held times four.
+	if (!InRange(r.animation_offset, 1, 2))
+	{
+		return std::string("The animation flags offset must be 1 or 2 (an addq of 4 or 8).");
+	}
+	const auto& mimic = r.spawn_poses.at(m_spawn_pose_sprites[0]);
+	const auto& mushroom = r.spawn_poses.at(m_spawn_pose_sprites[1]);
+	const auto& ghost = r.spawn_poses.at(m_spawn_pose_sprites[2]);
+	if (mimic.flip_with_facing || mushroom.flip_with_facing || !ghost.flip_with_facing)
+	{
+		return GetSpriteName(m_spawn_pose_sprites[0]) + " and " + GetSpriteName(m_spawn_pose_sprites[1]) +
+			" are never flipped, and " + GetSpriteName(m_spawn_pose_sprites[2]) + " always flips with facing: the code cannot change that.";
+	}
+	if (mimic.frame != 0)
+	{
+		return GetSpriteName(m_spawn_pose_sprites[0]) + "'s spawn frame must be 0: the code clears it.";
+	}
+	if (mimic.animation != mushroom.animation)
+	{
+		return GetSpriteName(m_spawn_pose_sprites[0]) + " and " + GetSpriteName(m_spawn_pose_sprites[1]) +
+			" must have the same spawn animation: the code sets it in one place for both.";
+	}
+	if (ghost.frame != 0)
+	{
+		return GetSpriteName(m_spawn_pose_sprites[2]) + "'s spawn frame must be 0: the code sets only its animation.";
+	}
+	return std::nullopt;
+}
+
+bool SpriteData::SetEntitySpawnRules(const std::optional<EntitySpawnRules>& rules)
+{
+	if (CheckEntitySpawnRules(rules))
+	{
+		return false;
+	}
+	m_spawn_rules = rules;
+	return true;
+}
+
+std::string SpriteData::GetEntitySpawnRulesYaml() const
+{
+	YAML::Emitter out;
+	out << YAML::BeginMap;
+	if (m_spawn_rules)
+	{
+		const auto& r = *m_spawn_rules;
+		out << YAML::Key << SPEEDS_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
+		for (const auto speed : r.speeds)
+		{
+			out << static_cast<int>(speed);
+		}
+		out << YAML::EndSeq;
+		out << YAML::Comment(StrPrintf("%d and above read the next instruction", static_cast<int>(SPEED_TABLE_SIZE)));
+		out << YAML::Key << FIRST_ITEM_TYPE_KEY << YAML::Value << static_cast<int>(r.first_item_type);
+		out << YAML::Comment("entity types from here up are items");
+		out << YAML::Key << ITEM_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << SPRITE_KEY << YAML::Value << GetSpriteName(r.item_sprite);
+		out << YAML::Key << ANIMATION_MASK_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.item_animation_mask) << YAML::Dec;
+		out << YAML::Key << ANIMATION_SHIFT_KEY << YAML::Value << static_cast<int>(r.item_animation_shift);
+		out << YAML::Key << FRAME_MASK_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.item_frame_mask) << YAML::Dec;
+		out << YAML::EndMap;
+		out << YAML::Key << CHEST_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << SPRITE_KEY << YAML::Value << GetSpriteName(r.chest_sprite);
+		out << YAML::Key << OPENED_FRAME_KEY << YAML::Value << static_cast<int>(r.chest_opened_frame);
+		out << YAML::Key << OPENED_SIZE_KEY << YAML::Value << static_cast<int>(r.chest_opened_size);
+		out << YAML::Key << OPENED_HEIGHT_KEY << YAML::Value << static_cast<int>(r.chest_opened_height);
+		out << YAML::EndMap;
+		out << YAML::Key << WIDE_CENTRING_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << MIN_SIZE_KEY << YAML::Value << static_cast<int>(r.wide_min_size);
+		out << YAML::Key << OFFSET_KEY << YAML::Value << static_cast<int>(r.wide_offset);
+		out << YAML::EndMap;
+		out << YAML::Key << ANIMATION_FLAGS_OFFSET_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << ANIMATION_FLAGS_KEY << YAML::Value << static_cast<int>(r.animation_offset_flags);
+		out << YAML::Key << OFFSET_KEY << YAML::Value << static_cast<int>(r.animation_offset);
+		out << YAML::EndMap;
+		out << YAML::Key << SPAWN_POSES_KEY << YAML::Value << YAML::BeginMap;
+		for (const auto& pose : r.spawn_poses)
+		{
+			out << YAML::Key << GetSpriteName(pose.first) << YAML::Value << YAML::Flow << YAML::BeginMap;
+			out << YAML::Key << ANIMATION_KEY << YAML::Value << static_cast<int>(pose.second.animation);
+			out << YAML::Key << FRAME_KEY << YAML::Value << static_cast<int>(pose.second.frame);
+			out << YAML::Key << FLIP_WITH_FACING_KEY << YAML::Value << pose.second.flip_with_facing;
+			out << YAML::EndMap;
+		}
+		out << YAML::EndMap;
+		out << YAML::Key << ITEM_DROP_CHANCES_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
+		for (const auto chance : r.item_drop_chances)
+		{
+			out << static_cast<int>(chance);
+		}
+		out << YAML::EndSeq;
+		out << YAML::Comment("1 in N per item_drop_probability; 0 never");
+	}
+	out << YAML::EndMap;
+	return std::string(out.c_str()) + "\n";
+}
+
+bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string* error)
+{
+	const auto fail = [&](const std::string& reason)
+	{
+		if (error)
+		{
+			*error = reason;
+		}
+		Debug("Entity spawn rules not applied: " + reason);
+		return false;
+	};
+	// Every key must be present, and no other.
+	const auto check_keys = [](const YAML::Node& node, const std::string& where, const std::vector<std::string>& keys)
+	{
+		if (!node || !node.IsMap())
+		{
+			throw std::runtime_error(where + " must be a map.");
+		}
+		for (const auto& entry : node)
+		{
+			const auto key = entry.first.as<std::string>();
+			if (std::find(keys.cbegin(), keys.cend(), key) == keys.cend())
+			{
+				throw std::runtime_error(where + " has an unknown key '" + key + "'.");
+			}
+		}
+		for (const auto& key : keys)
+		{
+			if (!node[key])
+			{
+				throw std::runtime_error(where + " lacks '" + key + "'.");
+			}
+		}
+	};
+	const auto read_int = [](const YAML::Node& node, const std::string& what, int min, int max)
+	{
+		if (!node || !node.IsScalar())
+		{
+			throw std::runtime_error(what + " must be a number.");
+		}
+		const int value = node.as<int>();
+		if (value < min || value > max)
+		{
+			throw std::runtime_error(what + " must be between " + std::to_string(min) + " and " + std::to_string(max) + '.');
+		}
+		return static_cast<uint8_t>(value);
+	};
+	const auto read_sprite = [&](const YAML::Node& node, const std::string& what)
+	{
+		if (!node || !node.IsScalar() || m_ids.count(node.as<std::string>()) == 0)
+		{
+			throw std::runtime_error(what + " must name a sprite.");
+		}
+		return m_ids.at(node.as<std::string>());
+	};
+	std::optional<EntitySpawnRules> rules;
+	try
+	{
+		const YAML::Node root = YAML::Load(yaml);
+		if (!root.IsNull() && !root.IsMap())
+		{
+			return fail("The entity spawn rules must be a map.");
+		}
+		if (root.size() > 0)
+		{
+			check_keys(root, "The entity spawn rules", { SPEEDS_KEY, FIRST_ITEM_TYPE_KEY, ITEM_KEY, CHEST_KEY, WIDE_CENTRING_KEY,
+				ANIMATION_FLAGS_OFFSET_KEY, SPAWN_POSES_KEY, ITEM_DROP_CHANCES_KEY });
+			EntitySpawnRules r;
+			const auto& speeds = root[SPEEDS_KEY];
+			if (!speeds.IsSequence() || speeds.size() != r.speeds.size())
+			{
+				return fail(StrPrintf("%s must list %d speeds.", SPEEDS_KEY, static_cast<int>(r.speeds.size())));
+			}
+			for (std::size_t i = 0; i < r.speeds.size(); ++i)
+			{
+				r.speeds[i] = read_int(speeds[i], SPEEDS_KEY, 0, 0xFF);
+			}
+			r.first_item_type = read_int(root[FIRST_ITEM_TYPE_KEY], FIRST_ITEM_TYPE_KEY, 0, 0xFF);
+			const auto& item = root[ITEM_KEY];
+			check_keys(item, ITEM_KEY, { SPRITE_KEY, ANIMATION_MASK_KEY, ANIMATION_SHIFT_KEY, FRAME_MASK_KEY });
+			r.item_sprite = read_sprite(item[SPRITE_KEY], std::string(ITEM_KEY) + '.' + SPRITE_KEY);
+			r.item_animation_mask = read_int(item[ANIMATION_MASK_KEY], std::string(ITEM_KEY) + '.' + ANIMATION_MASK_KEY, 0, 0xFF);
+			r.item_animation_shift = read_int(item[ANIMATION_SHIFT_KEY], std::string(ITEM_KEY) + '.' + ANIMATION_SHIFT_KEY, 0, 0xFF);
+			r.item_frame_mask = read_int(item[FRAME_MASK_KEY], std::string(ITEM_KEY) + '.' + FRAME_MASK_KEY, 0, 0xFF);
+			const auto& chest = root[CHEST_KEY];
+			check_keys(chest, CHEST_KEY, { SPRITE_KEY, OPENED_FRAME_KEY, OPENED_SIZE_KEY, OPENED_HEIGHT_KEY });
+			r.chest_sprite = read_sprite(chest[SPRITE_KEY], std::string(CHEST_KEY) + '.' + SPRITE_KEY);
+			r.chest_opened_frame = read_int(chest[OPENED_FRAME_KEY], std::string(CHEST_KEY) + '.' + OPENED_FRAME_KEY, 0, 0xFF);
+			r.chest_opened_size = read_int(chest[OPENED_SIZE_KEY], std::string(CHEST_KEY) + '.' + OPENED_SIZE_KEY, 0, 0xFF);
+			r.chest_opened_height = read_int(chest[OPENED_HEIGHT_KEY], std::string(CHEST_KEY) + '.' + OPENED_HEIGHT_KEY, 0, 0xFF);
+			const auto& wide = root[WIDE_CENTRING_KEY];
+			check_keys(wide, WIDE_CENTRING_KEY, { MIN_SIZE_KEY, OFFSET_KEY });
+			r.wide_min_size = read_int(wide[MIN_SIZE_KEY], std::string(WIDE_CENTRING_KEY) + '.' + MIN_SIZE_KEY, 0, 0xFF);
+			r.wide_offset = read_int(wide[OFFSET_KEY], std::string(WIDE_CENTRING_KEY) + '.' + OFFSET_KEY, 0, 0xFF);
+			const auto& flags = root[ANIMATION_FLAGS_OFFSET_KEY];
+			check_keys(flags, ANIMATION_FLAGS_OFFSET_KEY, { ANIMATION_FLAGS_KEY, OFFSET_KEY });
+			r.animation_offset_flags = read_int(flags[ANIMATION_FLAGS_KEY], std::string(ANIMATION_FLAGS_OFFSET_KEY) + '.' + ANIMATION_FLAGS_KEY, 0, 0xFF);
+			r.animation_offset = read_int(flags[OFFSET_KEY], std::string(ANIMATION_FLAGS_OFFSET_KEY) + '.' + OFFSET_KEY, 0, 0xFF);
+			const auto& poses = root[SPAWN_POSES_KEY];
+			if (!poses.IsMap())
+			{
+				return fail(std::string(SPAWN_POSES_KEY) + " must be a map keyed by sprite name.");
+			}
+			for (const auto& entry : poses)
+			{
+				const std::string where = std::string(SPAWN_POSES_KEY) + '.' + entry.first.as<std::string>();
+				const auto sprite = read_sprite(entry.first, where);
+				check_keys(entry.second, where, { ANIMATION_KEY, FRAME_KEY, FLIP_WITH_FACING_KEY });
+				EntitySpawnRules::SpawnPose pose;
+				pose.animation = read_int(entry.second[ANIMATION_KEY], where + '.' + ANIMATION_KEY, 0, 0xFF);
+				pose.frame = read_int(entry.second[FRAME_KEY], where + '.' + FRAME_KEY, 0, 0xFF);
+				pose.flip_with_facing = entry.second[FLIP_WITH_FACING_KEY].as<bool>();
+				if (!r.spawn_poses.emplace(sprite, pose).second)
+				{
+					return fail(where + " is given twice.");
+				}
+			}
+			const auto& chances = root[ITEM_DROP_CHANCES_KEY];
+			if (!chances.IsSequence() || chances.size() != r.item_drop_chances.size())
+			{
+				return fail(StrPrintf("%s must list %d chances.", ITEM_DROP_CHANCES_KEY, static_cast<int>(r.item_drop_chances.size())));
+			}
+			for (std::size_t i = 0; i < r.item_drop_chances.size(); ++i)
+			{
+				int value = 0;
+				if (!chances[i].IsScalar() || !YAML::convert<int>::decode(chances[i], value) || !InRange(value, 0, 0xFFFF))
+				{
+					return fail(std::string(ITEM_DROP_CHANCES_KEY) + " must hold numbers between 0 and 65535.");
+				}
+				r.item_drop_chances[i] = static_cast<uint16_t>(value);
+			}
+			rules = r;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		return fail(e.what());
+	}
+	if (const auto reason = CheckEntitySpawnRules(rules))
+	{
+		return fail(*reason);
+	}
+	m_spawn_rules = rules;
+	return true;
+}
+
+bool SpriteData::RomLoadEntitySpawnRules(const Rom& rom)
+{
+	using namespace RomLabels::Sprites;
+	m_spawn_rules.reset();
+	// Code that differs from the stock routine (a modified ROM) simply has no rules: nothing
+	// here fails the load.
+	const auto load = [&]() -> std::optional<EntitySpawnRules>
+	{
+		const auto word = [&](uint32_t address) { return rom.read<uint16_t>(address); };
+		if (!rom.address_exists(SPAWN_SPEED_TABLE))
+		{
+			return std::nullopt;
+		}
+		SpawnRuleOperands ops;
+		const uint32_t table = rom.get_address(SPAWN_SPEED_TABLE);
+		if (word(table - 2) != OP_BRA_S_OVER_SPEED_TABLE || word(table + SPEED_TABLE_SIZE) != OP_TST_B_A2)
+		{
+			return std::nullopt;
+		}
+		for (std::size_t i = 0; i < ops.speeds.size(); ++i)
+		{
+			ops.speeds[i] = rom.read<uint8_t>(static_cast<uint32_t>(table + i));
+		}
+		// The item drop chances, checked to be the table GetEnemyStats reads.
+		if (!rom.address_exists(SPAWN_ITEM_DROP_CHANCES))
+		{
+			return std::nullopt;
+		}
+		const uint32_t chances = rom.get_address(SPAWN_ITEM_DROP_CHANCES);
+		const uint32_t reader = chances - ITEM_DROP_READER_DISTANCE;
+		if (word(reader) != OP_MOVE_W_PC_INDEX_TO_D16_A1 || word(reader + 2) != chances - (reader + 2) ||
+			word(reader + 4) != SPRITE_ITEM_DROP_PROBABILITY)
+		{
+			return std::nullopt;
+		}
+		for (std::size_t i = 0; i < ops.item_drop_chances.size(); ++i)
+		{
+			ops.item_drop_chances[i] = word(static_cast<uint32_t>(chances + 2 * i));
+		}
+		const auto& codes = SpawnOperandCodes();
+		for (std::size_t i = 0; i < codes.size(); ++i)
+		{
+			const auto& code = codes[i];
+			if (!rom.address_exists(code.label))
+			{
+				return std::nullopt;
+			}
+			const uint32_t address = rom.get_address(code.label);
+			if (code.displacement >= 0 && word(address + 2) != code.displacement)
+			{
+				return std::nullopt;
+			}
+			switch (code.kind)
+			{
+			case SpawnOperandKind::BYTE:
+				if (word(address - 2) != code.opcode || word(address) > 0xFF)
+				{
+					return std::nullopt;
+				}
+				ops.values[i] = word(address);
+				break;
+			case SpawnOperandKind::WORD:
+				if (word(address - 2) != code.opcode)
+				{
+					return std::nullopt;
+				}
+				ops.values[i] = word(address);
+				break;
+			case SpawnOperandKind::COUNT:
+				if ((word(address) & ~OP_COUNT_MASK) != code.opcode)
+				{
+					return std::nullopt;
+				}
+				ops.values[i] = DecodeCount(word(address));
+				break;
+			}
+		}
+		const uint32_t frame_mask = rom.get_address(RomLabels::Sprites::SPAWN_ITEM_FRAME_MASK);
+		const uint32_t mimic = rom.get_address(RomLabels::Sprites::SPAWN_MIMIC_SPRITE);
+		if (word(frame_mask + 2) != OP_LSL_B_2_D0 || word(mimic + MIMIC_CLR_OFFSET) != OP_CLR_W_D16_A1 ||
+			word(mimic + MIMIC_CLR_OFFSET + 2) != SPRITE_ANIMATION_FRAME)
+		{
+			return std::nullopt;
+		}
+		const auto rules = DecodeSpawnRules(ops);
+		if (rules)
+		{
+			m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
+				static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
+		}
+		return rules;
+	};
+	try
+	{
+		m_spawn_rules = load();
+	}
+	catch (const std::exception&)
+	{
+		m_spawn_rules.reset();
+	}
+	// Only sprites that exist can be named.
+	if (m_spawn_rules && (!IsSprite(m_spawn_rules->item_sprite) || !IsSprite(m_spawn_rules->chest_sprite) ||
+		!std::all_of(m_spawn_pose_sprites.cbegin(), m_spawn_pose_sprites.cend(), [this](uint8_t s) { return IsSprite(s); })))
+	{
+		m_spawn_rules.reset();
+	}
+	m_spawn_rules_orig = m_spawn_rules;
+	return true;
+}
+
+bool SpriteData::RomPrepareInjectEntitySpawnRules(const Rom& /*rom*/)
+{
+	using namespace RomLabels::Sprites;
+	// Nothing is written unless the code was recognised; its opcodes were checked then.
+	if (!m_spawn_rules_orig || !m_spawn_rules)
+	{
+		return !m_spawn_rules;
+	}
+	if (CheckEntitySpawnRules(m_spawn_rules))
+	{
+		return false;
+	}
+	const auto ops = EncodeSpawnRules(*m_spawn_rules, m_spawn_pose_sprites);
+	m_pending_writes.push_back({ SPAWN_SPEED_TABLE, std::make_shared<ByteVector>(ops.speeds.cbegin(),
+		ops.speeds.cbegin() + SPEED_TABLE_SIZE) });
+	{
+		auto chances = std::make_shared<ByteVector>();
+		for (const auto chance : ops.item_drop_chances)
+		{
+			chances->push_back(static_cast<uint8_t>(chance >> 8));
+			chances->push_back(static_cast<uint8_t>(chance & 0xFF));
+		}
+		m_pending_writes.push_back({ SPAWN_ITEM_DROP_CHANCES, chances });
+	}
+	const auto& codes = SpawnOperandCodes();
+	for (std::size_t i = 0; i < codes.size(); ++i)
+	{
+		const auto& code = codes[i];
+		if (code.kind == SpawnOperandKind::COUNT)
+		{
+			// The count shares its word with the opcode, which is otherwise left as it was.
+			m_pending_writes.push_back({ code.label, WordBytes(EncodeCount(code.opcode, ops.values[i])) });
+		}
+		else
+		{
+			m_pending_writes.push_back({ code.label, WordBytes(ops.values[i]) });
+		}
+	}
+	return true;
+}
+
+int64_t SpriteData::ParseSpawnRuleOperand(const std::string& operand) const
+{
+	const std::string text = Trim(operand.substr(!operand.empty() && operand.front() == '#' ? 1 : 0));
+	return AsmFile::ParseValue(text, m_sprite_constants);
+}
+
+namespace {
+
+// The lines of InitialiseSprites holding the spawn rules: the speed table's dc.b, then one
+// line per SpawnOperand. Empty unless all are found, with the shape the stock code has.
+struct SpawnCodeLines
+{
+	AsmSource::CodeLine speed_table;
+	std::vector<AsmSource::CodeLine> operands;
+	// The item drop chance table's dc.w lines, one word each.
+	std::vector<AsmSource::CodeLine> item_drop_chances;
+};
+
+std::optional<SpawnCodeLines> FindSpawnCode(const std::vector<std::string>& lines)
+{
+	using AsmSource::CodeLine;
+	const auto& codes = SpawnOperandCodes();
+	SpawnCodeLines found;
+	std::map<std::string, std::vector<CodeLine>> routines;
+	const auto routine = [&](const std::string& label) -> const std::vector<CodeLine>&
+	{
+		auto it = routines.find(label);
+		if (it == routines.end())
+		{
+			it = routines.emplace(label, AsmSource::FindRoutine(lines, label)).first;
+		}
+		return it->second;
+	};
+	const auto is = [](const CodeLine& line, const std::string& mnemonic, const std::string& destination)
+	{
+		return line.mnemonic == mnemonic && line.operands.size() == 2 && AsmSource::IsImmediate(line) &&
+			line.operands[1] == destination;
+	};
+	// The table is the first line of its routine, and the instruction after it is tst.b (a2).
+	const auto& speed = routine(RomLabels::Sprites::SPAWN_SPEED_ROUTINE);
+	if (speed.size() < 2 || speed[0].mnemonic != "dc.b" || speed[0].operands.size() != SPEED_TABLE_SIZE ||
+		speed[1].mnemonic != "tst.b" || speed[1].operands != std::vector<std::string>{ "(a2)" })
+	{
+		return std::nullopt;
+	}
+	found.speed_table = speed[0];
+	// The drop chance table is the first DROP_PROBABILITY_COUNT lines of its label, one dc.w
+	// each, and GetEnemyStats reads it.
+	const auto& chances = routine(RomLabels::Sprites::SPAWN_ITEM_DROP_CHANCES);
+	if (chances.size() < SpriteData::DROP_PROBABILITY_COUNT)
+	{
+		return std::nullopt;
+	}
+	for (std::size_t i = 0; i < SpriteData::DROP_PROBABILITY_COUNT; ++i)
+	{
+		if (chances[i].mnemonic != "dc.w" || chances[i].operands.size() != 1)
+		{
+			return std::nullopt;
+		}
+		found.item_drop_chances.push_back(chances[i]);
+	}
+	const auto& reader = routine(RomLabels::Sprites::SPAWN_ITEM_DROP_ROUTINE);
+	if (std::none_of(reader.cbegin(), reader.cend(), [](const CodeLine& line)
+		{
+			return line.mnemonic == "move.w" &&
+				line.operands == std::vector<std::string>{ ITEM_DROP_READER_SOURCE, ITEM_DROP_READER_DESTINATION };
+		}))
+	{
+		return std::nullopt;
+	}
+	// Each operand's instruction is the first that matches after the one before it, within
+	// its routine.
+	std::string current;
+	std::size_t pos = 0;
+	for (const auto& code : codes)
+	{
+		if (code.routine != current)
+		{
+			current = code.routine;
+			pos = 0;
+		}
+		const auto& r = routine(current);
+		while (pos < r.size() && !is(r[pos], code.mnemonic, code.destination))
+		{
+			++pos;
+		}
+		if (pos >= r.size())
+		{
+			return std::nullopt;
+		}
+		const auto& line = r[pos++];
+		found.operands.push_back(line);
+		// The item frame mask is followed by lsl.b #2,d0, and the mimic's compare by a branch
+		// and clr.w AnimationFrame(a1).
+		if (&code == &codes[OPERAND_ITEM_FRAME_MASK] && (pos >= r.size() || r[pos].mnemonic != "lsl.b" ||
+			r[pos].operands.size() != 2 || r[pos].operands[1] != "d0"))
+		{
+			return std::nullopt;
+		}
+		if (&code == &codes[OPERAND_MIMIC_SPRITE] && (pos + 1 >= r.size() || r[pos + 1].mnemonic != "clr.w" ||
+			r[pos + 1].operands != std::vector<std::string>{ "AnimationFrame(a1)" }))
+		{
+			return std::nullopt;
+		}
+	}
+	return found;
+}
+
+} // namespace
+
+bool SpriteData::AsmLoadEntitySpawnRules()
+{
+	m_spawn_rules.reset();
+	if (m_spawn_code_file.empty())
+	{
+		m_spawn_code_file = RomLabels::Sprites::SPAWN_CODE_FILE;
+	}
+	m_sprite_constants.clear();
+	// A project whose code differs from the stock routine simply has no rules: nothing here
+	// fails the load.
+	try
+	{
+		if (!m_sprite_constants_file.empty() && std::filesystem::exists(GetBasePath() / m_sprite_constants_file))
+		{
+			m_sprite_constants = AsmFile::ParseDefines((GetBasePath() / m_sprite_constants_file).string(), GetBasePath());
+		}
+		const auto code = FindSpawnCode(AsmSource::ReadLines(GetBasePath() / m_spawn_code_file));
+		if (code)
+		{
+			SpawnRuleOperands ops;
+			bool valid = true;
+			for (std::size_t i = 0; i < ops.speeds.size(); ++i)
+			{
+				const int64_t value = i < SPEED_TABLE_SIZE ? ParseSpawnRuleOperand(code->speed_table.operands[i])
+					: (i == SPEED_TABLE_SIZE ? (OP_TST_B_A2 >> 8) : (OP_TST_B_A2 & 0xFF));
+				valid = valid && InRange(value, 0, 0xFF);
+				ops.speeds[i] = static_cast<uint8_t>(value);
+			}
+			for (std::size_t i = 0; i < ops.item_drop_chances.size(); ++i)
+			{
+				const int64_t value = ParseSpawnRuleOperand(code->item_drop_chances[i].operands[0]);
+				valid = valid && InRange(value, 0, 0xFFFF);
+				ops.item_drop_chances[i] = static_cast<uint16_t>(value);
+			}
+			const auto& codes = SpawnOperandCodes();
+			for (std::size_t i = 0; i < codes.size(); ++i)
+			{
+				const int64_t value = ParseSpawnRuleOperand(code->operands[i].operands[0]);
+				switch (codes[i].kind)
+				{
+				case SpawnOperandKind::BYTE:
+					valid = valid && InRange(value, 0, 0xFF);
+					break;
+				case SpawnOperandKind::WORD:
+					valid = valid && InRange(value, 0, 0xFFFF);
+					break;
+				case SpawnOperandKind::COUNT:
+					valid = valid && InRange(value, 1, 8);
+					break;
+				}
+				ops.values[i] = static_cast<uint16_t>(value);
+			}
+			if (valid)
+			{
+				m_spawn_rules = DecodeSpawnRules(ops);
+				m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
+					static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
+			}
+		}
+	}
+	catch (const std::exception&)
+	{
+		m_spawn_rules.reset();
+	}
+	if (m_spawn_rules && (!IsSprite(m_spawn_rules->item_sprite) || !IsSprite(m_spawn_rules->chest_sprite) ||
+		!std::all_of(m_spawn_pose_sprites.cbegin(), m_spawn_pose_sprites.cend(), [this](uint8_t s) { return IsSprite(s); })))
+	{
+		m_spawn_rules.reset();
+	}
+	m_spawn_rules_orig = m_spawn_rules;
+	return true;
+}
+
+bool SpriteData::AsmSaveEntitySpawnRules(const std::filesystem::path& dir)
+{
+	if (!m_spawn_rules_orig || !m_spawn_rules)
+	{
+		return !m_spawn_rules;
+	}
+	if (CheckEntitySpawnRules(m_spawn_rules))
+	{
+		return false;
+	}
+	// Rewrites only the operands whose value changes, so an unchanged routine is left exactly
+	// as it was - formatting, comments and constant names included. A rewritten line loses
+	// its comment, which may describe the old value.
+	try
+	{
+		const auto target = dir / m_spawn_code_file;
+		const bool in_place = std::filesystem::exists(target);
+		const auto source = in_place ? target : GetBasePath() / m_spawn_code_file;
+		if (!std::filesystem::exists(source))
+		{
+			// A project without the code (one loaded from a ROM) has nowhere to write rules,
+			// which is only a problem if they changed.
+			return m_spawn_rules == m_spawn_rules_orig;
+		}
+		auto lines = AsmSource::ReadLines(source);
+		const auto code = FindSpawnCode(lines);
+		if (!code)
+		{
+			return false;
+		}
+		const auto ops = EncodeSpawnRules(*m_spawn_rules, m_spawn_pose_sprites);
+		bool changed = false;
+		bool speeds_changed = false;
+		for (std::size_t i = 0; i < SPEED_TABLE_SIZE; ++i)
+		{
+			speeds_changed = speeds_changed || ParseSpawnRuleOperand(code->speed_table.operands[i]) != ops.speeds[i];
+		}
+		if (speeds_changed)
+		{
+			std::string text;
+			for (std::size_t i = 0; i < SPEED_TABLE_SIZE; ++i)
+			{
+				text += StrPrintf(i == 0 ? "$%02X" : ",$%02X", ops.speeds[i]);
+			}
+			AsmSource::ReplaceOperand(lines, code->speed_table, text, true);
+			AsmSource::SetComment(lines, code->speed_table.line, "");
+			changed = true;
+		}
+		for (std::size_t i = 0; i < ops.item_drop_chances.size(); ++i)
+		{
+			if (ParseSpawnRuleOperand(code->item_drop_chances[i].operands[0]) != ops.item_drop_chances[i])
+			{
+				AsmSource::ReplaceOperand(lines, code->item_drop_chances[i], StrPrintf("$%04X", ops.item_drop_chances[i]));
+				// The line's comment (e.g. "1/64") describes the old value.
+				AsmSource::SetComment(lines, code->item_drop_chances[i].line, "");
+				changed = true;
+			}
+		}
+		const auto& codes = SpawnOperandCodes();
+		for (std::size_t i = 0; i < codes.size(); ++i)
+		{
+			if (ParseSpawnRuleOperand(code->operands[i].operands[0]) != ops.values[i])
+			{
+				AsmSource::ReplaceOperand(lines, code->operands[i], SpawnOperandText(codes[i], ops.values[i]));
+				// The line's comment may describe the old value.
+				AsmSource::SetComment(lines, code->operands[i].line, "");
+				changed = true;
+			}
+		}
+		if (!changed && in_place)
+		{
+			return true;
+		}
+		if (!CreateDirectoryTree(target))
+		{
+			return false;
+		}
+		std::ofstream ofs(target, std::ios::binary);
+		for (const auto& line : lines)
+		{
+			ofs << line << '\n';
+		}
+		return ofs.good();
+	}
+	catch (const std::exception&)
+	{
+	}
+	return false;
+}
+
 std::map<int, std::string> SpriteData::GetScriptNames() const
 {
 	std::map<int, std::string> names;
@@ -3648,6 +5294,7 @@ void SpriteData::CommitAllChanges()
 	m_damage_constants_orig = m_damage_constants;
 	m_sprite_behaviours_orig = m_sprite_behaviours;
 	m_sprite_animation_flags_orig = m_sprite_animation_flags;
+	m_spawn_rules_orig = m_spawn_rules;
 	m_pending_writes.clear();
 }
 
@@ -3692,6 +5339,15 @@ bool SpriteData::LoadAsmFilenames()
 		// the load if the project does not ship one.
 		m_damage_constants_file = AsmFile::FindDefineInclude(GetAsmFilename(), GetBasePath(),
 			RomLabels::DEFINES_SECTION, RomLabels::Sprites::DAMAGE_CONSTANTS_FILE);
+		// Likewise sprites.inc, whose SpriteB_* constants the spawn code names. The spawn code
+		// itself is included unlabelled, so it is found by its usual path.
+		m_sprite_constants_file = AsmFile::FindDefineInclude(GetAsmFilename(), GetBasePath(),
+			RomLabels::DEFINES_SECTION, RomLabels::Sprites::SPRITE_CONSTANTS_FILE);
+		if (m_sprite_constants_file.empty())
+		{
+			m_sprite_constants_file = RomLabels::Sprites::SPRITE_CONSTANTS_FILE;
+		}
+		m_spawn_code_file = RomLabels::Sprites::SPAWN_CODE_FILE;
 		retval = retval && GetFilenameFromAsm(f, RomLabels::Sprites::SPRITE_BEHAVIOUR_OFFSETS, m_sprite_behaviour_offset_file);
 		retval = retval && GetFilenameFromAsm(f, RomLabels::Sprites::SPRITE_BEHAVIOUR_TABLE, m_sprite_behaviour_table_file);
 		retval = retval && GetFilenameFromAsm(f, RomLabels::Sprites::SPRITE_FRAMES_DATA, m_sprite_frames_data_file);
@@ -3738,6 +5394,7 @@ void SpriteData::SetDefaultFilenames()
 	if (m_sprite_behaviour_offset_file.empty())      m_sprite_behaviour_offset_file   = RomLabels::Sprites::SPRITE_BEHAVIOUR_OFFSET_FILE;
 	if (m_sprite_behaviour_table_file.empty())       m_sprite_behaviour_table_file    = RomLabels::Sprites::SPRITE_BEHAVIOUR_TABLE_FILE;
 	if (m_palette_data_file.empty())                 m_palette_data_file              = RomLabels::Sprites::PALETTE_DATA_FILE;
+	if (m_spawn_code_file.empty())                   m_spawn_code_file                = RomLabels::Sprites::SPAWN_CODE_FILE;
 	if (m_palette_lut_file.empty())                  m_palette_lut_file               = RomLabels::Sprites::PALETTE_LUT_FILE;
 	if (m_sprite_lut_file.empty())                   m_sprite_lut_file                = RomLabels::Sprites::SPRITE_LUT_FILE;
 	if (m_sprite_anims_file.empty())                 m_sprite_anims_file              = RomLabels::Sprites::SPRITE_ANIMS_FILE;
@@ -4225,6 +5882,12 @@ bool SpriteData::RomLoadSpriteFrames(const Rom& rom)
 		{
 			std::string anim_name = StrPrintf(RomLabels::Sprites::SPRITE_ANIM, i, j);
 			m_animations[i].push_back(anim_name);
+			// A damaged table can name animations and frames that are not there.
+			if (total_anim_count >= anim_idxs.size())
+			{
+				throw std::runtime_error(StrPrintf("Sprite %d names animation %d, but there are only %d", i,
+					static_cast<int>(total_anim_count), static_cast<int>(anim_idxs.size())));
+			}
 			uint16_t frame_count;
 			if ((total_anim_count + 1) < anim_idxs.size())
 			{
@@ -4239,6 +5902,11 @@ bool SpriteData::RomLoadSpriteFrames(const Rom& rom)
 			for (int k = 0; k < frame_count; ++k)
 			{
 				std::string frame_name;
+				if (anim_idxs[total_anim_count] + k >= anim_frame_ptrs.size())
+				{
+					throw std::runtime_error(StrPrintf("Sprite %d animation %d names frame %d, but there are only %d", i, j,
+						static_cast<int>(anim_idxs[total_anim_count] + k), static_cast<int>(anim_frame_ptrs.size())));
+				}
 				uint32_t frame_ptr = anim_frame_ptrs[anim_idxs[total_anim_count] + k];
 				auto res = frames.find(frame_ptr);
 				if (res != frames.end())
@@ -4258,7 +5926,12 @@ bool SpriteData::RomLoadSpriteFrames(const Rom& rom)
 		}
 	}
 
-	// Get begin, end addresses for sprite frame data
+	// Get begin, end addresses for sprite frame data. The last frame runs to the end of
+	// the sprite data, so there must be one (a damaged table can name none).
+	if (frames.empty())
+	{
+		throw std::runtime_error("The sprite tables name no sprite frames");
+	}
 	auto it = frames.cbegin();
 	std::vector<std::pair<uint32_t, uint32_t>> frame_addrs;
 	for (int i = 0; i < static_cast<int>(frames.size()) - 1; ++i)

@@ -107,10 +107,20 @@ std::string ReadString(const YAML::Node& parent, const char* field, const std::s
 
 } // namespace
 
+bool RoomToYaml::HasRequiredData(const std::shared_ptr<GameData>& game_data)
+{
+    return CanEmitYaml(game_data) && game_data->GetSpriteData();
+}
+
+bool RoomToYaml::CanEmitYaml(const std::shared_ptr<GameData>& game_data)
+{
+    return game_data && game_data->GetRoomData() && game_data->GetStringData();
+}
+
 bool RoomToYaml::ExportToYaml(const std::string& filename, uint16_t roomnum,
     const std::shared_ptr<GameData>& game_data)
 {
-    if (!game_data || roomnum >= game_data->GetRoomData()->GetRoomCount())
+    if (!CanEmitYaml(game_data) || roomnum >= game_data->GetRoomData()->GetRoomCount())
     {
         return false;
     }
@@ -151,7 +161,7 @@ bool RoomToYaml::ImportFromYaml(const std::string& filename, const RoomKey& key,
 bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
     const std::shared_ptr<GameData>& game_data)
 {
-    if (!game_data)
+    if (!HasRequiredData(game_data))
     {
         return false;
     }
@@ -400,7 +410,9 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
         {
             throw std::runtime_error("Unknown room palette '" + name + "'.");
         }
-        room_palette = static_cast<uint8_t>((*entry)->GetIndex());
+        // The position, not GetIndex(): the room palettes loaded from a ROM or disassembly
+        // leave their index unset (-1), which would make every import pick palette 255.
+        room_palette = static_cast<uint8_t>(std::distance(palettes.cbegin(), entry));
     }
 
     if (has_display_name)
@@ -609,11 +621,10 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
             entity.SetNoRotate(ReadBool(flags, "no_rotate", context + ".flags"));
             entity.SetNoPickup(ReadBool(flags, "no_pickup", context + ".flags"));
             entity.SetHasDialogue(ReadBool(flags, "has_dialogue", context + ".flags"));
-            // These legacy YAML keys contain the corresponding positive getter values.
-            entity.SetVisible(ReadBool(flags, "invisible", context + ".flags"));
-            entity.SetSolid(ReadBool(flags, "not_solid", context + ".flags"));
-            entity.SetGravity(ReadBool(flags, "no_gravity", context + ".flags"));
-            entity.SetFriction(ReadBool(flags, "no_friction", context + ".flags"));
+            entity.SetVisible(!ReadBool(flags, "invisible", context + ".flags"));
+            entity.SetSolid(!ReadBool(flags, "not_solid", context + ".flags"));
+            entity.SetGravity(!ReadBool(flags, "no_gravity", context + ".flags"));
+            entity.SetFriction(!ReadBool(flags, "no_friction", context + ".flags"));
             entity.SetReserved(ReadBool(flags, "reserved", context + ".flags"));
             entity.SetTileCopy(ReadBool(flags, "tile_copy", context + ".flags"));
             if (entity.IsChest())
@@ -938,7 +949,9 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
                 EntityFlag flag(roomnum);
                 flag.flag = static_cast<uint16_t>(ReadInt(entry, "flag", 0, 0x3FF, context));
                 flag.entity = static_cast<uint8_t>(ReadInt(entry, "entity", 0, 0x1F, context));
-                flag.set = ReadBool(entry, "hide_on_flag_set", context);
+                // EntityFlag::set is bit 7 of the flag byte, which hides the entity when the
+                // flag is CLEAR
+                flag.set = !ReadBool(entry, "hide_on_flag_set", context);
                 entity_visibility_flags->push_back(flag);
             }
         }
@@ -1224,6 +1237,13 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
 void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
     const std::shared_ptr<GameData>& gd)
 {
+    if (!CanEmitYaml(gd))
+    {
+        throw std::runtime_error("Room metadata needs the room and string data to be loaded.");
+    }
+    // Missing after GameData::OpenPartial if the sprite data failed to load, in which case
+    // the entities and the entity flags are left out.
+    const auto sprite_data = gd->GetSpriteData();
     const auto& map = room.map;
     const auto& name = room.name;
     const auto index = room.index;
@@ -1311,50 +1331,57 @@ void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
     out << YAML::Key << "lifestock_flag" << YAML::Value << lifestock_flag;
 
     auto chars = gd->GetStringData()->GetRoomCharacters(index);
-    auto entities = gd->GetSpriteData()->GetRoomEntities(index);
+    auto entities = sprite_data ? sprite_data->GetRoomEntities(index) : decltype(sprite_data->GetRoomEntities(index))();
     auto warps = gd->GetRoomData()->GetWarpsForRoom(index);
     auto tileswaps = gd->GetRoomData()->GetTileSwaps(index);
     auto doors = gd->GetRoomData()->GetDoors(index);
     auto chests = gd->GetRoomData()->GetChestsForRoom(index);
-    // Entities
-    std::size_t chest_counter = 0;
-    out << YAML::Key << "entities" << YAML::Value << YAML::BeginSeq;
-    for(const auto& entity : entities)
+    if (sprite_data)
     {
-        out << YAML::BeginMap;
-        out << YAML::Key << "type" << YAML::Value << static_cast<int>(entity.GetType()) << YAML::Comment(Landstalker::wstr_to_utf8(entity.GetTypeName()));
-        out << YAML::Key << "position" << YAML::Value << YAML::Flow << YAML::BeginMap;
-        out << YAML::Key << "x" << YAML::Value << entity.GetXDbl();
-        out << YAML::Key << "y" << YAML::Value << entity.GetYDbl();
-        out << YAML::Key << "z" << YAML::Value << entity.GetZDbl() << YAML::EndMap;
-        out << YAML::Key << "orientation" << YAML::Value << entity.GetOrientationName();
-        out << YAML::Key << "palette" << YAML::Value << static_cast<int>(entity.GetPalette());
-        out << YAML::Key << "speed" << YAML::Value << static_cast<int>(entity.GetSpeed());
-        out << YAML::Key << "behaviour" << YAML::Value << entity.GetBehaviour() << YAML::Comment(Landstalker::wstr_to_utf8(Labels::Get(Labels::C_BEHAVIOURS, entity.GetBehaviour()).value_or(L"(unknown)")));
-        int char_index = entity.GetDialogue() < chars.size() ? chars.at(entity.GetDialogue()) : -1;
-        auto char_name = std::to_string(char_index) + ": " + Landstalker::wstr_to_utf8(gd->GetStringData()->GetCharacterDisplayName(char_index));
-        out << YAML::Key << "dialogue" << YAML::Value << static_cast<int>(entity.GetDialogue()) << YAML::Comment(char_index == -1 ? "" : char_name);
-        out << YAML::Key << "flags" << YAML::Value << YAML::BeginMap;
-        out << YAML::Key << "hostile" << YAML::Value << entity.IsHostile();
-        out << YAML::Key << "no_rotate" << YAML::Value << entity.NoRotate();
-        out << YAML::Key << "no_pickup" << YAML::Value << entity.NoPickup();
-        out << YAML::Key << "has_dialogue" << YAML::Value << entity.HasDialogue();
-        out << YAML::Key << "invisible" << YAML::Value << entity.IsVisible();
-        out << YAML::Key << "not_solid" << YAML::Value << entity.IsSolid();
-        out << YAML::Key << "no_gravity" << YAML::Value << entity.HasGravity();
-        out << YAML::Key << "no_friction" << YAML::Value << entity.HasFriction();
-        out << YAML::Key << "reserved" << YAML::Value << entity.IsReservedSet();
-        out << YAML::Key << "tile_copy" << YAML::Value << entity.IsTileCopySet() << YAML::EndMap;
-        out << YAML::Key << "copy_source" << YAML::Value << static_cast<int>(entity.GetCopySource());
-        // If chest, add chest data
-        if(entity.GetType() == 0x12 && chest_counter < chests.size()) // Chest
+        // Entities
+        std::size_t chest_counter = 0;
+        out << YAML::Key << "entities" << YAML::Value << YAML::BeginSeq;
+        for(const auto& entity : entities)
         {
-            int chest_contents = chests.at(chest_counter++);
-            out << YAML::Key << "chest_contents" << YAML::Value << chest_contents << YAML::Comment(Landstalker::wstr_to_utf8(gd->GetStringData()->GetItemDisplayName(chest_contents)));
+            out << YAML::BeginMap;
+            out << YAML::Key << "type" << YAML::Value << static_cast<int>(entity.GetType()) << YAML::Comment(Landstalker::wstr_to_utf8(entity.GetTypeName()));
+            out << YAML::Key << "position" << YAML::Value << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << "x" << YAML::Value << entity.GetXDbl();
+            out << YAML::Key << "y" << YAML::Value << entity.GetYDbl();
+            out << YAML::Key << "z" << YAML::Value << entity.GetZDbl() << YAML::EndMap;
+            out << YAML::Key << "orientation" << YAML::Value << entity.GetOrientationName();
+            out << YAML::Key << "palette" << YAML::Value << static_cast<int>(entity.GetPalette());
+            out << YAML::Key << "speed" << YAML::Value << static_cast<int>(entity.GetSpeed());
+            out << YAML::Key << "behaviour" << YAML::Value << entity.GetBehaviour() << YAML::Comment(Landstalker::wstr_to_utf8(Labels::Get(Labels::C_BEHAVIOURS, entity.GetBehaviour()).value_or(L"(unknown)")));
+            int char_index = entity.GetDialogue() < chars.size() ? chars.at(entity.GetDialogue()) : -1;
+            auto char_name = std::to_string(char_index) + ": " + Landstalker::wstr_to_utf8(gd->GetStringData()->GetCharacterDisplayName(char_index));
+            out << YAML::Key << "dialogue" << YAML::Value << static_cast<int>(entity.GetDialogue()) << YAML::Comment(char_index == -1 ? "" : char_name);
+            out << YAML::Key << "flags" << YAML::Value << YAML::BeginMap;
+            out << YAML::Key << "hostile" << YAML::Value << entity.IsHostile();
+            out << YAML::Key << "no_rotate" << YAML::Value << entity.NoRotate();
+            out << YAML::Key << "no_pickup" << YAML::Value << entity.NoPickup();
+            out << YAML::Key << "has_dialogue" << YAML::Value << entity.HasDialogue();
+            // Each means what it says: hidden (byte 6 bit 5: StateFlags SF_HIDDEN), not solid
+            // (byte 6 bit 4: a sprite with a nonzero StateFlags is skipped by CollisionDetect),
+            // doesn't fall (byte 6 bit 7: FallRate bit 7, gravity disabled) and not carried
+            // along by a platform it stands on (byte 2 bit 3: IF_FRICTIONLESS).
+            out << YAML::Key << "invisible" << YAML::Value << !entity.IsVisible();
+            out << YAML::Key << "not_solid" << YAML::Value << !entity.IsSolid();
+            out << YAML::Key << "no_gravity" << YAML::Value << !entity.HasGravity();
+            out << YAML::Key << "no_friction" << YAML::Value << !entity.HasFriction();
+            out << YAML::Key << "reserved" << YAML::Value << entity.IsReservedSet();
+            out << YAML::Key << "tile_copy" << YAML::Value << entity.IsTileCopySet() << YAML::EndMap;
+            out << YAML::Key << "copy_source" << YAML::Value << static_cast<int>(entity.GetCopySource());
+            // If chest, add chest data
+            if(entity.GetType() == 0x12 && chest_counter < chests.size()) // Chest
+            {
+                int chest_contents = chests.at(chest_counter++);
+                out << YAML::Key << "chest_contents" << YAML::Value << chest_contents << YAML::Comment(Landstalker::wstr_to_utf8(gd->GetStringData()->GetItemDisplayName(chest_contents)));
+            }
+            out << YAML::EndMap;
         }
-        out << YAML::EndMap;
+        out << YAML::EndSeq;
     }
-    out << YAML::EndSeq;
     // Warps
     out << YAML::Key << "warps" << YAML::Value << YAML::BeginSeq;
     for(const auto& warp : warps)
@@ -1453,70 +1480,75 @@ void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
     }
     out << YAML::EndSeq;
     // Flags
-    auto entity_visibility_flags = gd->GetSpriteData()->GetEntityVisibilityFlagsForRoom(index);
-    auto one_time_event_flags = gd->GetSpriteData()->GetOneTimeEventFlagsForRoom(index);
-    auto multiple_entity_hide_flags = gd->GetSpriteData()->GetMultipleEntityHideFlagsForRoom(index);
-    auto locked_doors_flags = gd->GetSpriteData()->GetLockedDoorFlagsForRoom(index);
-    auto sacred_tree_flags = gd->GetSpriteData()->GetSacredTreeFlagsForRoom(index);
-    auto permanent_switch_flags = gd->GetSpriteData()->GetPermanentSwitchFlagsForRoom(index);
+    auto entity_visibility_flags = sprite_data ? sprite_data->GetEntityVisibilityFlagsForRoom(index) : decltype(sprite_data->GetEntityVisibilityFlagsForRoom(index))();
+    auto one_time_event_flags = sprite_data ? sprite_data->GetOneTimeEventFlagsForRoom(index) : decltype(sprite_data->GetOneTimeEventFlagsForRoom(index))();
+    auto multiple_entity_hide_flags = sprite_data ? sprite_data->GetMultipleEntityHideFlagsForRoom(index) : decltype(sprite_data->GetMultipleEntityHideFlagsForRoom(index))();
+    auto locked_doors_flags = sprite_data ? sprite_data->GetLockedDoorFlagsForRoom(index) : decltype(sprite_data->GetLockedDoorFlagsForRoom(index))();
+    auto sacred_tree_flags = sprite_data ? sprite_data->GetSacredTreeFlagsForRoom(index) : decltype(sprite_data->GetSacredTreeFlagsForRoom(index))();
+    auto permanent_switch_flags = sprite_data ? sprite_data->GetPermanentSwitchFlagsForRoom(index) : decltype(sprite_data->GetPermanentSwitchFlagsForRoom(index))();
     auto room_transition_flags = gd->GetRoomData()->GetTransitions(index);
     auto tileswap_flags = gd->GetRoomData()->GetNormalTileSwaps(index);
     auto locked_door_tileswap_flags = gd->GetRoomData()->GetLockedDoorTileSwaps(index);
     auto tree_warp_flags = gd->GetRoomData()->GetTreeWarp(index);
 
     out << YAML::Key << "flags" << YAML::Value << YAML::BeginMap;
-    out << YAML::Key << "entity_visibility" << YAML::Value << YAML::BeginSeq;
-    for(const auto& flag : entity_visibility_flags)
+    if (sprite_data)
     {
-        out << YAML::Flow << YAML::BeginMap;
-        out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
-        out << YAML::Key << "entity" << YAML::Value << static_cast<int>(flag.entity);
-        out << YAML::Key << "hide_on_flag_set" << YAML::Value << flag.set << YAML::EndMap;
+        out << YAML::Key << "entity_visibility" << YAML::Value << YAML::BeginSeq;
+        for(const auto& flag : entity_visibility_flags)
+        {
+            out << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
+            out << YAML::Key << "entity" << YAML::Value << static_cast<int>(flag.entity);
+            // CheckSpriteVisibleFlags hides the entity when the flag is set, or, without this
+            // (bit 7 of the flag byte set), when it is clear.
+            out << YAML::Key << "hide_on_flag_set" << YAML::Value << !flag.set << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
+        out << YAML::Key << "one_time_events" << YAML::Value << YAML::BeginSeq;
+        for(const auto& flag : one_time_event_flags)
+        {
+            out << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << "on_flag" << YAML::Value << static_cast<int>(flag.flag_on);
+            out << YAML::Key << "on_flag_set" << YAML::Value << flag.flag_on_set;
+            out << YAML::Key << "off_flag" << YAML::Value << static_cast<int>(flag.flag_off);
+            out << YAML::Key << "off_flag_set" << YAML::Value << flag.flag_off_set;
+            out << YAML::Key << "entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
+        out << YAML::Key << "multiple_entity_hides" << YAML::Value << YAML::BeginSeq;
+        for(const auto& flag : multiple_entity_hide_flags)
+        {
+            out << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
+            out << YAML::Key << "min_entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
+        out << YAML::Key << "locked_doors" << YAML::Value << YAML::BeginSeq;
+        for(const auto& flag : locked_doors_flags)
+        {
+            out << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
+            out << YAML::Key << "door_entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
+        out << YAML::Key << "sacred_trees" << YAML::Value << YAML::BeginSeq;
+        for(const auto& flag : sacred_tree_flags)
+        {
+            out << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
+            out << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
+        out << YAML::Key << "permanent_switches" << YAML::Value << YAML::BeginSeq;
+        for(const auto& flag : permanent_switch_flags)
+        {
+            out << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
+            out << YAML::Key << "switch_entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
     }
-    out << YAML::EndSeq;
-    out << YAML::Key << "one_time_events" << YAML::Value << YAML::BeginSeq;
-    for(const auto& flag : one_time_event_flags)
-    {
-        out << YAML::Flow << YAML::BeginMap;
-        out << YAML::Key << "on_flag" << YAML::Value << static_cast<int>(flag.flag_on);
-        out << YAML::Key << "on_flag_set" << YAML::Value << flag.flag_on_set;
-        out << YAML::Key << "off_flag" << YAML::Value << static_cast<int>(flag.flag_off);
-        out << YAML::Key << "off_flag_set" << YAML::Value << flag.flag_off_set;
-        out << YAML::Key << "entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
-    }
-    out << YAML::EndSeq;
-    out << YAML::Key << "multiple_entity_hides" << YAML::Value << YAML::BeginSeq;
-    for(const auto& flag : multiple_entity_hide_flags)
-    {
-        out << YAML::Flow << YAML::BeginMap;
-        out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
-        out << YAML::Key << "min_entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
-    }
-    out << YAML::EndSeq;
-    out << YAML::Key << "locked_doors" << YAML::Value << YAML::BeginSeq;
-    for(const auto& flag : locked_doors_flags)
-    {
-        out << YAML::Flow << YAML::BeginMap;
-        out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
-        out << YAML::Key << "door_entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
-    }
-    out << YAML::EndSeq;
-    out << YAML::Key << "sacred_trees" << YAML::Value << YAML::BeginSeq;
-    for(const auto& flag : sacred_tree_flags)
-    {
-        out << YAML::Flow << YAML::BeginMap;
-        out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
-        out << YAML::EndMap;
-    }
-    out << YAML::EndSeq;
-    out << YAML::Key << "permanent_switches" << YAML::Value << YAML::BeginSeq;
-    for(const auto& flag : permanent_switch_flags)
-    {
-        out << YAML::Flow << YAML::BeginMap;
-        out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
-        out << YAML::Key << "switch_entity" << YAML::Value << static_cast<int>(flag.entity) << YAML::EndMap;
-    }
-    out << YAML::EndSeq;
     out << YAML::Key << "room_transitions" << YAML::Value << YAML::BeginSeq;
     for(const auto& flag : room_transition_flags)
     {

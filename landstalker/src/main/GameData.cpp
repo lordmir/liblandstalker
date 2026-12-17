@@ -23,38 +23,55 @@ GameData::GameData(const Rom& rom)
 	Open(rom);
 }
 
-bool GameData::Open(const std::filesystem::path& asm_file)
+template <class Manager, class Source>
+std::shared_ptr<Manager> GameData::OpenManager(const Source& source, const std::string& name, bool partial)
+{
+	if (!partial)
+	{
+		auto manager = std::make_shared<Manager>(source);
+		m_data.push_back(manager);
+		return manager;
+	}
+	try
+	{
+		auto manager = std::make_shared<Manager>(source);
+		m_data.push_back(manager);
+		return manager;
+	}
+	catch (const std::exception& e)
+	{
+		m_load_errors[name] = e.what();
+	}
+	return nullptr;
+}
+
+template <class Source>
+bool GameData::OpenManagers(const Source& source, const std::string& from, bool partial)
 {
 	std::lock_guard<std::mutex> guard(m_busy_lock);
 	if (m_ready)
 	{
 		return false;
 	}
+	m_load_errors.clear();
 	try
 	{
-		SetProgress("Opening ASM project...", 0.0);
-		DataManager::Open(asm_file);
-		SetProgress("Loading Room data from ASM...", 0.0);
-		m_rd = std::make_shared<RoomData>(asm_file);
-		m_data.push_back(m_rd);
-		SetProgress("Loading Graphics data from ASM...", 1.0 / 7.0);
-		m_gd = std::make_shared<GraphicsData>(asm_file);
-		m_data.push_back(m_gd);
-		SetProgress("Loading String data from ASM...", 2.0 / 7.0);
-		m_sd = std::make_shared<StringData>(asm_file);
-		m_data.push_back(m_sd);
-		SetProgress("Loading Sprite data from ASM...", 3.0 / 7.0);
-		m_spd = std::make_shared<SpriteData>(asm_file);
-		m_data.push_back(m_spd);
-		SetProgress("Loading Script data from ASM...", 4.0 / 7.0);
-		m_scd = std::make_shared<ScriptData>(asm_file);
-		m_data.push_back(m_scd);
-		SetProgress("Loading Audio data from ASM...", 5.0 / 7.0);
-		m_ad = std::make_shared<AudioData>(asm_file);
-		m_data.push_back(m_ad);
-		SetProgress("Loading Music data from ASM...", 6.0 / 7.0);
-		m_md = std::make_shared<MusicData>(asm_file);
-		m_data.push_back(m_md);
+		SetProgress("Opening " + from + " project...", 0.0);
+		DataManager::Open(source);
+		SetProgress("Loading Room data from " + from + "...", 0.0);
+		m_rd = OpenManager<RoomData>(source, "RoomData", partial);
+		SetProgress("Loading Graphics data from " + from + "...", 1.0 / 7.0);
+		m_gd = OpenManager<GraphicsData>(source, "GraphicsData", partial);
+		SetProgress("Loading String data from " + from + "...", 2.0 / 7.0);
+		m_sd = OpenManager<StringData>(source, "StringData", partial);
+		SetProgress("Loading Sprite data from " + from + "...", 3.0 / 7.0);
+		m_spd = OpenManager<SpriteData>(source, "SpriteData", partial);
+		SetProgress("Loading Script data from " + from + "...", 4.0 / 7.0);
+		m_scd = OpenManager<ScriptData>(source, "ScriptData", partial);
+		SetProgress("Loading Audio data from " + from + "...", 5.0 / 7.0);
+		m_ad = OpenManager<AudioData>(source, "AudioData", partial);
+		SetProgress("Loading Music data from " + from + "...", 6.0 / 7.0);
+		m_md = OpenManager<MusicData>(source, "MusicData", partial);
 		CacheData();
 		SetDefaults();
 		SetProgress("Done", 1.0);
@@ -67,57 +84,31 @@ bool GameData::Open(const std::filesystem::path& asm_file)
 		throw;
 	}
 	return true;
+}
+
+bool GameData::Open(const std::filesystem::path& asm_file)
+{
+	return OpenManagers(asm_file, "ASM", false);
 }
 
 bool GameData::Open(const Rom& rom)
 {
-	std::lock_guard<std::mutex> guard(m_busy_lock);
-	if (m_ready)
-	{
-		return false;
-	}
-	try
-	{
-		SetProgress("Opening ROM project...", 0.0);
-		DataManager::Open(rom);
-		SetProgress("Loading Room data from ROM...", 0.0);
-		m_rd = std::make_shared<RoomData>(rom);
-		m_data.push_back(m_rd);
-		SetProgress("Loading Graphics data from ROM...", 1.0 / 7.0);
-		m_gd = std::make_shared<GraphicsData>(rom);
-		m_data.push_back(m_gd);
-		SetProgress("Loading String data from ROM...", 2.0 / 7.0);
-		m_sd = std::make_shared<StringData>(rom);
-		m_data.push_back(m_sd);
-		SetProgress("Loading Sprite data from ROM...", 3.0 / 7.0);
-		m_spd = std::make_shared<SpriteData>(rom);
-		m_data.push_back(m_spd);
-		SetProgress("Loading Script data from ROM...", 4.0 / 7.0);
-		m_scd = std::make_shared<ScriptData>(rom);
-		m_data.push_back(m_scd);
-		SetProgress("Loading Audio data from ROM...", 5.0 / 7.0);
-		m_ad = std::make_shared<AudioData>(rom);
-		m_data.push_back(m_ad);
-		SetProgress("Loading Music data from ROM...", 6.0 / 7.0);
-		m_md = std::make_shared<MusicData>(rom);
-		m_data.push_back(m_md);
-		CacheData();
-		SetDefaults();
-		SetProgress("Done", 1.0);
-		m_ready = true;
-	}
-	catch (const std::exception& e)
-	{
-		m_ready = false;
-		SetProgress(std::string("Error: ") + e.what(), GetProgress().second);
-		throw;
-	}
-	return true;
+	return OpenManagers(rom, "ROM", false);
+}
+
+bool GameData::OpenPartial(const std::filesystem::path& asm_file)
+{
+	return OpenManagers(asm_file, "ASM", true);
+}
+
+bool GameData::OpenPartial(const Rom& rom)
+{
+	return OpenManagers(rom, "ROM", true);
 }
 
 bool GameData::Save(const std::filesystem::path& dir)
 {
-	if (!m_ready)
+	if (!m_ready || IsPartiallyLoaded())
 	{
 		return false;
 	}
@@ -135,7 +126,7 @@ bool GameData::Save(const std::filesystem::path& dir)
 
 bool GameData::Save()
 {
-	if (!m_ready)
+	if (!m_ready || IsPartiallyLoaded())
 	{
 		return false;
 	}
@@ -169,7 +160,7 @@ PendingWrites GameData::GetPendingWrites() const
 
 bool GameData::WillFitInRom(const Rom& rom) const
 {
-	if (!m_ready)
+	if (!m_ready || IsPartiallyLoaded())
 	{
 		return false;
 	}
@@ -197,7 +188,7 @@ bool GameData::HasBeenModified() const
 
 bool GameData::InjectIntoRom(Rom& rom)
 {
-	if (!m_ready)
+	if (!m_ready || IsPartiallyLoaded())
 	{
 		return false;
 	}
@@ -226,7 +217,7 @@ std::shared_ptr<Room> GameData::AddRoom(const std::string& map, const std::strin
 	uint8_t pri_blockset, uint8_t sec_blockset, uint8_t room_z_begin,
 	uint8_t room_z_end, uint8_t bgm)
 {
-	if (!m_ready)
+	if (!m_ready || !m_rd || !m_sd || !m_spd || !m_scd)
 	{
 		return nullptr;
 	}
@@ -258,7 +249,7 @@ std::shared_ptr<Room> GameData::AddRoom(const std::string& map, const std::strin
 
 bool GameData::MoveRoom(uint16_t room, uint16_t new_index)
 {
-	if (!m_ready)
+	if (!m_ready || !m_rd || !m_sd || !m_spd || !m_scd)
 	{
 		return false;
 	}
@@ -296,7 +287,7 @@ bool GameData::MoveRoom(uint16_t room, uint16_t new_index)
 
 bool GameData::DeleteRoom(uint16_t room)
 {
-	if (!m_ready)
+	if (!m_ready || !m_rd || !m_sd || !m_spd || !m_scd)
 	{
 		return false;
 	}
@@ -327,7 +318,7 @@ bool GameData::DeleteRoom(uint16_t room)
 
 bool GameData::IsRoomReferenced(uint16_t room) const
 {
-	if (!m_ready || room >= m_rd->GetRoomCount())
+	if (!m_ready || !m_rd || !m_spd || !m_scd || room >= m_rd->GetRoomCount())
 	{
 		return false;
 	}
@@ -341,7 +332,7 @@ bool GameData::IsRoomReferenced(uint16_t room) const
 		!m_rd->GetNormalTileSwaps(room).empty() ||
 		!m_rd->GetLockedDoorTileSwaps(room).empty() ||
 		m_rd->HasTreeWarpFlag(room) || m_rd->HasLifestockSaleFlag(room) ||
-		m_rd->HasLanternFlag(room) ||
+		m_rd->HasLanternFlag(room) || m_rd->HasRoomEffects(room) ||
 		!m_rd->GetRoomConstantsForRoom(room).empty())
 	{
 		return true;
@@ -363,13 +354,13 @@ bool GameData::IsRoomReferenced(uint16_t room) const
 
 std::size_t GameData::RoomReferences::Total() const
 {
-	return warps + fall_climb_routes + transitions + entities + flags + chests + shops + constants;
+	return warps + fall_climb_routes + transitions + entities + flags + chests + shops + constants + effects;
 }
 
 GameData::RoomReferences GameData::CountRoomReferences(uint16_t room) const
 {
 	RoomReferences refs;
-	if (!m_ready || room >= m_rd->GetRoomCount())
+	if (!m_ready || !m_rd || !m_spd || !m_scd || room >= m_rd->GetRoomCount())
 	{
 		return refs;
 	}
@@ -398,6 +389,10 @@ GameData::RoomReferences GameData::CountRoomReferences(uint16_t room) const
 	refs.shops = shops ? static_cast<std::size_t>(std::count_if(shops->cbegin(), shops->cend(),
 		[room](const auto& shop) { return shop.room == room; })) : 0u;
 	refs.constants = m_rd->GetRoomConstantsForRoom(room).size();
+	// Each room effect the room has is switched off when it is deleted.
+	const auto& effects = m_rd->GetRoomEffects();
+	refs.effects = (effects.palette_animation && effects.palette_animation->room == room ? 1u : 0u) +
+		(effects.tile_animation_frame_count && effects.tile_animation_frame_count->room == room ? 1u : 0u);
 	return refs;
 }
 
@@ -484,62 +479,103 @@ void GameData::RefreshCaches()
 
 void GameData::CacheData()
 {
-	auto room_pals = m_rd->GetAllPalettes();
-	m_palettes.insert(room_pals.cbegin(), room_pals.cend());
-	auto gfx_pals = m_gd->GetAllPalettes();
-	m_palettes.insert(gfx_pals.cbegin(), gfx_pals.cend());
-	const auto& sprite_pals = m_spd->GetAllPalettes();
-	m_palettes.insert(sprite_pals.cbegin(), sprite_pals.cend());
+	// Any of the managers may be missing after OpenPartial.
+	if (m_rd)
+	{
+		auto room_pals = m_rd->GetAllPalettes();
+		m_palettes.insert(room_pals.cbegin(), room_pals.cend());
+	}
+	if (m_gd)
+	{
+		auto gfx_pals = m_gd->GetAllPalettes();
+		m_palettes.insert(gfx_pals.cbegin(), gfx_pals.cend());
+	}
+	if (m_spd)
+	{
+		const auto& sprite_pals = m_spd->GetAllPalettes();
+		m_palettes.insert(sprite_pals.cbegin(), sprite_pals.cend());
+	}
 
-	auto room_ts = m_rd->GetAllTilesets();
-	m_tilesets.insert(room_ts.cbegin(), room_ts.cend());
-	auto gfx_ts = m_gd->GetAllTilesets();
-	m_tilesets.insert(gfx_ts.cbegin(), gfx_ts.cend());
-	auto font_ts = m_sd->GetAllTilesets();
-	m_tilesets.insert(font_ts.cbegin(), font_ts.cend());
+	if (m_rd)
+	{
+		auto room_ts = m_rd->GetAllTilesets();
+		m_tilesets.insert(room_ts.cbegin(), room_ts.cend());
+	}
+	if (m_gd)
+	{
+		auto gfx_ts = m_gd->GetAllTilesets();
+		m_tilesets.insert(gfx_ts.cbegin(), gfx_ts.cend());
+	}
+	if (m_sd)
+	{
+		auto font_ts = m_sd->GetAllTilesets();
+		m_tilesets.insert(font_ts.cbegin(), font_ts.cend());
+	}
 
-	auto anim_ts = m_rd->GetAllAnimatedTilesets();
-	m_anim_tilesets.insert(anim_ts.cbegin(), anim_ts.cend());
+	if (m_rd)
+	{
+		auto anim_ts = m_rd->GetAllAnimatedTilesets();
+		m_anim_tilesets.insert(anim_ts.cbegin(), anim_ts.cend());
+	}
 
-	auto maps = m_gd->GetAllMaps();
-	m_tilemaps.insert(maps.cbegin(), maps.cend());
-	auto textbox_maps = m_sd->GetAllMaps();
-	m_tilemaps.insert(textbox_maps.cbegin(), textbox_maps.cend());
+	if (m_gd)
+	{
+		auto maps = m_gd->GetAllMaps();
+		m_tilemaps.insert(maps.cbegin(), maps.cend());
+	}
+	if (m_sd)
+	{
+		auto textbox_maps = m_sd->GetAllMaps();
+		m_tilemaps.insert(textbox_maps.cbegin(), textbox_maps.cend());
+	}
 }
 
 void GameData::SetDefaults()
 {
-	m_tilemaps[RomLabels::Graphics::HUD_TILEMAP]->SetTileset(RomLabels::Graphics::HUD_TILESET);
-	m_tilemaps[RomLabels::Graphics::INV_TILEMAP]->SetTileset(RomLabels::Graphics::HUD_TILESET);
-	m_tilemaps[RomLabels::Graphics::TEXTBOX_2LINE_MAP]->SetTileset(RomLabels::Graphics::HUD_TILESET);
-	m_tilemaps[RomLabels::Graphics::TEXTBOX_3LINE_MAP]->SetTileset(RomLabels::Graphics::HUD_TILESET);
-	m_tilemaps[RomLabels::Graphics::ISLAND_MAP_BG_MAP]->SetTileset(RomLabels::Graphics::ISLAND_MAP_BG_TILES);
-	m_tilemaps[RomLabels::Graphics::ISLAND_MAP_FG_MAP]->SetTileset(RomLabels::Graphics::ISLAND_MAP_FG_TILES);
-	m_tilemaps[RomLabels::Graphics::LITHOGRAPH_MAP]->SetTileset(RomLabels::Graphics::LITHOGRAPH_TILES);
-	m_tilemaps[RomLabels::Graphics::END_CREDITS_MAP]->SetTileset(RomLabels::Graphics::END_CREDITS_LOGOS);
-	m_tilemaps[RomLabels::Graphics::CLIMAX_LOGO_MAP]->SetTileset(RomLabels::Graphics::CLIMAX_LOGO_TILES);
-	m_tilemaps[RomLabels::Graphics::TITLE_1_MAP]->SetTileset(RomLabels::Graphics::TITLE_1_TILES);
-	m_tilemaps[RomLabels::Graphics::TITLE_2_MAP]->SetTileset(RomLabels::Graphics::TITLE_2_TILES);
-	m_tilemaps[RomLabels::Graphics::TITLE_3_MAP]->SetTileset(RomLabels::Graphics::TITLE_3_TILES);
-	m_tilemaps[RomLabels::Graphics::GAME_LOAD_MAP]->SetTileset(RomLabels::Graphics::GAME_LOAD_TILES);
+	// Looked up rather than indexed: after OpenPartial the manager owning an entry may be
+	// missing, and indexing would insert a null entry and then dereference it.
+	const auto tilemap = [this](const std::string& name) -> std::shared_ptr<Tilemap2DEntry>
+	{
+		const auto it = m_tilemaps.find(name);
+		return it == m_tilemaps.cend() ? nullptr : it->second;
+	};
+	const auto tileset = [this](const std::string& name) -> std::shared_ptr<TilesetEntry>
+	{
+		const auto it = m_tilesets.find(name);
+		return it == m_tilesets.cend() ? nullptr : it->second;
+	};
 
-	m_tilesets[RomLabels::Graphics::HUD_TILESET]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
-	m_tilesets[RomLabels::Graphics::MAIN_FONT]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
-	m_tilesets[RomLabels::Graphics::MAIN_FONT]->SetPalIndicies("10,1");
-	m_tilesets[RomLabels::Graphics::INV_FONT]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
-	m_tilesets[RomLabels::Graphics::INV_FONT]->SetPalIndicies("10,1");
-	m_tilesets[RomLabels::Tilesets::INTRO_FONT]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
+	if (auto map = tilemap(RomLabels::Graphics::HUD_TILEMAP)) { map->SetTileset(RomLabels::Graphics::HUD_TILESET); }
+	if (auto map = tilemap(RomLabels::Graphics::INV_TILEMAP)) { map->SetTileset(RomLabels::Graphics::HUD_TILESET); }
+	if (auto map = tilemap(RomLabels::Graphics::TEXTBOX_2LINE_MAP)) { map->SetTileset(RomLabels::Graphics::HUD_TILESET); }
+	if (auto map = tilemap(RomLabels::Graphics::TEXTBOX_3LINE_MAP)) { map->SetTileset(RomLabels::Graphics::HUD_TILESET); }
+	if (auto map = tilemap(RomLabels::Graphics::ISLAND_MAP_BG_MAP)) { map->SetTileset(RomLabels::Graphics::ISLAND_MAP_BG_TILES); }
+	if (auto map = tilemap(RomLabels::Graphics::ISLAND_MAP_FG_MAP)) { map->SetTileset(RomLabels::Graphics::ISLAND_MAP_FG_TILES); }
+	if (auto map = tilemap(RomLabels::Graphics::LITHOGRAPH_MAP)) { map->SetTileset(RomLabels::Graphics::LITHOGRAPH_TILES); }
+	if (auto map = tilemap(RomLabels::Graphics::END_CREDITS_MAP)) { map->SetTileset(RomLabels::Graphics::END_CREDITS_LOGOS); }
+	if (auto map = tilemap(RomLabels::Graphics::CLIMAX_LOGO_MAP)) { map->SetTileset(RomLabels::Graphics::CLIMAX_LOGO_TILES); }
+	if (auto map = tilemap(RomLabels::Graphics::TITLE_1_MAP)) { map->SetTileset(RomLabels::Graphics::TITLE_1_TILES); }
+	if (auto map = tilemap(RomLabels::Graphics::TITLE_2_MAP)) { map->SetTileset(RomLabels::Graphics::TITLE_2_TILES); }
+	if (auto map = tilemap(RomLabels::Graphics::TITLE_3_MAP)) { map->SetTileset(RomLabels::Graphics::TITLE_3_TILES); }
+	if (auto map = tilemap(RomLabels::Graphics::GAME_LOAD_MAP)) { map->SetTileset(RomLabels::Graphics::GAME_LOAD_TILES); }
+
+	if (auto ts = tileset(RomLabels::Graphics::HUD_TILESET)) { ts->SetDefaultPalette(RomLabels::Graphics::HUD_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::MAIN_FONT)) { ts->SetDefaultPalette(RomLabels::Graphics::HUD_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::MAIN_FONT)) { ts->SetPalIndicies("10,1"); }
+	if (auto ts = tileset(RomLabels::Graphics::INV_FONT)) { ts->SetDefaultPalette(RomLabels::Graphics::HUD_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::INV_FONT)) { ts->SetPalIndicies("10,1"); }
+	if (auto ts = tileset(RomLabels::Tilesets::INTRO_FONT)) { ts->SetDefaultPalette(RomLabels::Graphics::HUD_PAL); }
 	if (m_tilesets.find(RomLabels::Graphics::END_CREDITS_FONT) != m_tilesets.end())
 	{
 		m_tilesets[RomLabels::Graphics::END_CREDITS_FONT]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
 	}
-	m_tilesets[RomLabels::Graphics::END_CREDITS_FONT]->SetDefaultPalette(RomLabels::Graphics::END_CREDITS_PAL);
-	m_tilesets[RomLabels::Graphics::DOWN_ARROW]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
-	m_tilesets[RomLabels::Graphics::RIGHT_ARROW]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
-	m_tilesets[RomLabels::Graphics::INV_ARROW]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
-	m_tilesets[RomLabels::Graphics::INV_ARROW]->SetPalIndicies("0,11,14,15");
-	m_tilesets[RomLabels::Graphics::INV_CURSOR]->SetDefaultPalette(RomLabels::Graphics::INV_ITEM_PAL);
-	m_tilesets[RomLabels::Graphics::INV_CURSOR]->SetPalIndicies("0,5,10,15");
+	if (auto ts = tileset(RomLabels::Graphics::END_CREDITS_FONT)) { ts->SetDefaultPalette(RomLabels::Graphics::END_CREDITS_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::DOWN_ARROW)) { ts->SetDefaultPalette(RomLabels::Graphics::HUD_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::RIGHT_ARROW)) { ts->SetDefaultPalette(RomLabels::Graphics::HUD_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::INV_ARROW)) { ts->SetDefaultPalette(RomLabels::Graphics::HUD_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::INV_ARROW)) { ts->SetPalIndicies("0,11,14,15"); }
+	if (auto ts = tileset(RomLabels::Graphics::INV_CURSOR)) { ts->SetDefaultPalette(RomLabels::Graphics::INV_ITEM_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::INV_CURSOR)) { ts->SetPalIndicies("0,5,10,15"); }
 	if (m_tilesets.find(RomLabels::Graphics::INV_UNUSED1) != m_tilesets.cend())
 	{
 		m_tilesets[RomLabels::Graphics::INV_UNUSED1]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
@@ -548,27 +584,30 @@ void GameData::SetDefaults()
 	{
 		m_tilesets[RomLabels::Graphics::INV_UNUSED2]->SetDefaultPalette(RomLabels::Graphics::HUD_PAL);
 	}
-	m_tilesets[RomLabels::Graphics::SWORD_MAGIC]->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":1");
-	m_tilesets[RomLabels::Graphics::SWORD_THUNDER]->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":2");
-	m_tilesets[RomLabels::Graphics::SWORD_ICE]->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":3");
-	m_tilesets[RomLabels::Graphics::SWORD_GAIA]->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":4");
-	m_tilesets[RomLabels::Graphics::COINFALL]->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":5");
-	m_tilesets[RomLabels::Graphics::ISLAND_MAP_BG_TILES]->SetDefaultPalette(RomLabels::Graphics::ISLAND_MAP_BG_PAL);
-	m_tilesets[RomLabels::Graphics::ISLAND_MAP_FG_TILES]->SetDefaultPalette(RomLabels::Graphics::ISLAND_MAP_FG_PAL);
-	m_tilesets[RomLabels::Graphics::ISLAND_MAP_DOTS]->SetDefaultPalette(RomLabels::Graphics::ISLAND_MAP_BG_PAL);
-	m_tilesets[RomLabels::Graphics::ISLAND_MAP_FRIDAY]->SetDefaultPalette(RomLabels::Graphics::PLAYER_PAL);
-	m_tilesets[RomLabels::Graphics::LITHOGRAPH_TILES]->SetDefaultPalette(RomLabels::Graphics::LITHOGRAPH_PAL);
-	m_tilesets[RomLabels::Graphics::SEGA_LOGO_TILES]->SetDefaultPalette(RomLabels::Graphics::SEGA_LOGO_PAL);
-	m_tilesets[RomLabels::Graphics::CLIMAX_LOGO_TILES]->SetDefaultPalette(RomLabels::Graphics::CLIMAX_LOGO_PAL);
-	m_tilesets[RomLabels::Graphics::TITLE_1_TILES]->SetDefaultPalette(RomLabels::Graphics::TITLE_PALETTE_BLUE);
-	m_tilesets[RomLabels::Graphics::TITLE_2_TILES]->SetDefaultPalette(RomLabels::Graphics::TITLE_PALETTE_YELLOW);
-	m_tilesets[RomLabels::Graphics::TITLE_3_TILES]->SetDefaultPalette(RomLabels::Graphics::TITLE_3_PAL);
-	m_tilesets[RomLabels::Graphics::GAME_LOAD_CHARS]->SetDefaultPalette(RomLabels::Graphics::GAME_LOAD_PALETTE);
-	m_tilesets[RomLabels::Graphics::GAME_LOAD_TILES]->SetDefaultPalette(RomLabels::Graphics::GAME_LOAD_PALETTE);
+	if (auto ts = tileset(RomLabels::Graphics::SWORD_MAGIC)) { ts->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":1"); }
+	if (auto ts = tileset(RomLabels::Graphics::SWORD_THUNDER)) { ts->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":2"); }
+	if (auto ts = tileset(RomLabels::Graphics::SWORD_ICE)) { ts->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":3"); }
+	if (auto ts = tileset(RomLabels::Graphics::SWORD_GAIA)) { ts->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":4"); }
+	if (auto ts = tileset(RomLabels::Graphics::COINFALL)) { ts->SetDefaultPalette(RomLabels::Graphics::SWORD_PAL_SWAPS + ":5"); }
+	if (auto ts = tileset(RomLabels::Graphics::ISLAND_MAP_BG_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::ISLAND_MAP_BG_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::ISLAND_MAP_FG_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::ISLAND_MAP_FG_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::ISLAND_MAP_DOTS)) { ts->SetDefaultPalette(RomLabels::Graphics::ISLAND_MAP_BG_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::ISLAND_MAP_FRIDAY)) { ts->SetDefaultPalette(RomLabels::Graphics::PLAYER_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::LITHOGRAPH_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::LITHOGRAPH_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::SEGA_LOGO_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::SEGA_LOGO_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::CLIMAX_LOGO_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::CLIMAX_LOGO_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::TITLE_1_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::TITLE_PALETTE_BLUE); }
+	if (auto ts = tileset(RomLabels::Graphics::TITLE_2_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::TITLE_PALETTE_YELLOW); }
+	if (auto ts = tileset(RomLabels::Graphics::TITLE_3_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::TITLE_3_PAL); }
+	if (auto ts = tileset(RomLabels::Graphics::GAME_LOAD_CHARS)) { ts->SetDefaultPalette(RomLabels::Graphics::GAME_LOAD_PALETTE); }
+	if (auto ts = tileset(RomLabels::Graphics::GAME_LOAD_TILES)) { ts->SetDefaultPalette(RomLabels::Graphics::GAME_LOAD_PALETTE); }
 
-	for (auto& t : m_gd->GetStatusEffects())
+	if (m_gd)
 	{
-		t->SetDefaultPalette(RomLabels::Graphics::PLAYER_PAL);
+		for (auto& t : m_gd->GetStatusEffects())
+		{
+			t->SetDefaultPalette(RomLabels::Graphics::PLAYER_PAL);
+		}
 	}
 }
 

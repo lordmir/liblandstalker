@@ -196,6 +196,79 @@ namespace RomLabels
 		extern const std::string SPRITE_ANIM_FLAGS_LOOKUP;
 		extern const std::string SPRITE_ANIM_FLAGS_LOOKUP_SECTION;
 
+		// Entity spawn rules held as instruction operands and a small code table in
+		// InitialiseSprites (see SpriteData::GetEntitySpawnRules). Each address label names an
+		// immediate operand, which follows its opcode word - except the addq and lsr counts,
+		// which sit inside the opcode word the label names, and the speed table, which is the
+		// table itself.
+		extern const std::string SPAWN_SPEED_TABLE;
+		extern const std::string SPAWN_FIRST_ITEM_CHECK;
+		extern const std::string SPAWN_FIRST_ITEM_SUBTRACT;
+		extern const std::string SPAWN_ITEM_FRAME_MASK;
+		extern const std::string SPAWN_ITEM_ANIM_MASK;
+		extern const std::string SPAWN_ITEM_ANIM_SHIFT;
+		extern const std::string SPAWN_ITEM_SPRITE;
+		extern const std::string SPAWN_CHEST_SPRITE;
+		extern const std::string SPAWN_CHEST_OPENED_FRAME;
+		extern const std::string SPAWN_CHEST_OPENED_SIZE;
+		extern const std::string SPAWN_CHEST_OPENED_HEIGHT;
+		extern const std::string SPAWN_ANIM_FLAGS_CHECK;
+		extern const std::string SPAWN_ANIM_FLAGS_OFFSET;
+		extern const std::string SPAWN_MIMIC_SPRITE;
+		extern const std::string SPAWN_AMBUSH_ANIM;
+		extern const std::string SPAWN_MUSHROOM_SPRITE;
+		extern const std::string SPAWN_MUSHROOM_FRAME;
+		extern const std::string SPAWN_WIDE_MIN_SIZE;
+		extern const std::string SPAWN_WIDE_OFFSET_X;
+		extern const std::string SPAWN_WIDE_OFFSET_Y;
+		extern const std::string SPAWN_GHOST_SPRITE;
+		extern const std::string SPAWN_GHOST_ANIM;
+		// The routines of loadroomsprites.asm holding those operands. A local (underscore)
+		// label belongs to the routine before it, so these are the global labels the
+		// operands fall under, not necessarily the routines that run them.
+		extern const std::string SPAWN_SPEED_ROUTINE;
+		extern const std::string SPAWN_CHEST_ROUTINE;
+		extern const std::string SPAWN_POSE_ROUTINE;
+		extern const std::string SPAWN_DIMENSIONS_ROUTINE;
+		// The enemies' item drop chances: a table of words in GetEnemyStats (in the same code
+		// file), which is its own (global) label, and the routine that reads it.
+		extern const std::string SPAWN_ITEM_DROP_CHANCES;
+		extern const std::string SPAWN_ITEM_DROP_ROUTINE;
+
+		// The physics rules the collision and gravity code keeps as operands, a table inside
+		// the code and build-time code variants (see SpriteData::GetPhysicsRules).
+		// InitPlayerForRoom: the immediate operands of ori.b #size,(a1)+ and move.b #height,(a1)+.
+		extern const std::string PHYS_PLAYER_SIZE;
+		extern const std::string PHYS_PLAYER_HEIGHT;
+		// ProcessGravity: move.b FallAcceleration(pc,d0.w),d2 (the instruction), and the table
+		// it reads (a section: the fall steps, without the $FF pad byte after them).
+		extern const std::string PHYS_FALL_ACCEL_LOAD;
+		extern const std::string PHYS_FALL_ACCEL_SECTION;
+		// CalcSpriteHitbox: the immediate operand of cmpi.b #sprite,(SpriteGraphic-CentreX)(a1).
+		extern const std::string PHYS_FLAT_TOP_CMP;
+		// CollisionDetectNonHostile's _cnHostile (FIX_COLL_1), and the player's four
+		// _xxCollide (FIX_COLL_2), NE, SE, SW and NW: the code itself.
+		extern const std::string PHYS_NON_HOSTILE_HOSTILE;
+		extern const std::string PHYS_COLLIDE_NE;
+		extern const std::string PHYS_COLLIDE_SE;
+		extern const std::string PHYS_COLLIDE_SW;
+		extern const std::string PHYS_COLLIDE_NW;
+		// The same in the disassembly: the routines and local labels they fall under.
+		extern const std::string PHYS_PLAYER_ROUTINE;
+		extern const std::string PHYS_GRAVITY_ROUTINE;
+		extern const std::string PHYS_FALL_ACCEL_TABLE;
+		extern const std::string PHYS_HITBOX_ROUTINE;
+		extern const std::string PHYS_NON_HOSTILE_LABEL;
+		// _<dir>Collide, _<dir>HurtPush and _<dir>Commit, with <dir> ne, se, sw or nw.
+		extern const std::string PHYS_COLLIDE_LABEL;
+		extern const std::string PHYS_HURT_PUSH_LABEL;
+		extern const std::string PHYS_COMMIT_LABEL;
+		// The build options deciding the code variants, and where a build gives them: the
+		// disassembly's build.yaml (Builds: <name>: Source, Defines), or the
+		// ";; BUILDOPTS = ... /e NAME=value;..." comment heading its entry point.
+		extern const std::string PHYS_FIX_COLL_1;
+		extern const std::string PHYS_FIX_COLL_2;
+
 		extern const std::string PALETTE_DATA_FILE;
 		extern const std::string PALETTE_LUT_FILE;
 		extern const std::string PALETTE_LO_FILE;
@@ -228,6 +301,10 @@ namespace RomLabels
 		extern const std::string FRIDAY_ANIMATION_DATA_FILE; // the fridayanimationdata.asm include
 		extern const std::string FRIDAY_ANIMATION_FILE;      // per-table binary pattern, e.g. fridayanim%02d.bin
 		extern const std::string DAMAGE_CONSTANTS_FILE;      // damage.inc (sword/armour damage modifiers)
+		// The code file holding the entity spawn rules, included unlabelled, and the sprite
+		// constants (SpriteB_*) its operands name.
+		extern const std::string SPAWN_CODE_FILE;
+		extern const std::string SPRITE_CONSTANTS_FILE;
 	}
 
 	namespace Strings
@@ -623,6 +700,20 @@ namespace RomLabels
 		extern const std::string LANTERN_ROOM_FLAGS;
 		extern const std::string LANTERN_ROOM_FLAGS_SECTION;
 
+		// Room effects held as instruction operands (see RoomData::GetRoomEffects). Each
+		// address label names the immediate operand, which follows its opcode word -
+		// except the phase shift, an lsr whose count is in the opcode word it names.
+		extern const std::string PALETTE_ANIM_ROUTINE;
+		extern const std::string PALETTE_ANIM_ROOM_CHECK;
+		extern const std::string PALETTE_ANIM_STEP_MASK;
+		extern const std::string PALETTE_ANIM_PHASE_MASK;
+		extern const std::string PALETTE_ANIM_PHASE_SHIFT;
+		extern const std::string PALETTE_ANIM_CRAM_WRITE1;
+		extern const std::string PALETTE_ANIM_CRAM_WRITE2;
+		extern const std::string TILE_ANIM_ROUTINE;
+		extern const std::string TILE_ANIM_FRAME_COUNT_ROOM_CHECK;
+		extern const std::string TILE_ANIM_FRAME_COUNT;
+
 		extern const std::string DOOR_OFFSET_TABLE_FILE;
 		extern const std::string DOOR_TABLE_FILE;
 		extern const std::string GFX_SWAP_FLAGS_FILE;
@@ -653,6 +744,10 @@ namespace RomLabels
 		// listed under the Defines label, so the path is resolved by filename.
 		extern const std::string ROOM_CONSTANTS_FILE;
 		extern const std::string ROOM_CONSTANTS_PREFIX;
+		// The code files holding the routines above. They are included unlabelled, so
+		// there is no label in the main asm to look them up by.
+		extern const std::string PALETTE_ANIM_CODE_FILE;
+		extern const std::string TILE_ANIM_CODE_FILE;
 	}
 }
 

@@ -174,6 +174,35 @@ namespace RomLabels
 		const std::string SPRITE_ANIM_FLAGS_LOOKUP("SpriteAnimFlags");
 		const std::string SPRITE_ANIM_FLAGS_LOOKUP_SECTION("SpriteAnimFlagsSection");
 
+		const std::string SPAWN_SPEED_TABLE("SpeedLUT");
+		const std::string SPAWN_FIRST_ITEM_CHECK("SpawnFirstItemCheck");
+		const std::string SPAWN_FIRST_ITEM_SUBTRACT("SpawnFirstItemSubtract");
+		const std::string SPAWN_ITEM_FRAME_MASK("SpawnItemFrameMask");
+		const std::string SPAWN_ITEM_ANIM_MASK("SpawnItemAnimMask");
+		const std::string SPAWN_ITEM_ANIM_SHIFT("SpawnItemAnimShift");
+		const std::string SPAWN_ITEM_SPRITE("SpawnItemSprite");
+		const std::string SPAWN_CHEST_SPRITE("SpawnChestSprite");
+		const std::string SPAWN_CHEST_OPENED_FRAME("SpawnChestOpenedFrame");
+		const std::string SPAWN_CHEST_OPENED_SIZE("SpawnChestOpenedSize");
+		const std::string SPAWN_CHEST_OPENED_HEIGHT("SpawnChestOpenedHeight");
+		const std::string SPAWN_ANIM_FLAGS_CHECK("SpawnAnimFlagsCheck");
+		const std::string SPAWN_ANIM_FLAGS_OFFSET("SpawnAnimFlagsOffset");
+		const std::string SPAWN_MIMIC_SPRITE("SpawnMimicSprite");
+		const std::string SPAWN_AMBUSH_ANIM("SpawnAmbushAnim");
+		const std::string SPAWN_MUSHROOM_SPRITE("SpawnMushroomSprite");
+		const std::string SPAWN_MUSHROOM_FRAME("SpawnMushroomFrame");
+		const std::string SPAWN_WIDE_MIN_SIZE("SpawnWideMinSize");
+		const std::string SPAWN_WIDE_OFFSET_X("SpawnWideOffsetX");
+		const std::string SPAWN_WIDE_OFFSET_Y("SpawnWideOffsetY");
+		const std::string SPAWN_GHOST_SPRITE("SpawnGhostSprite");
+		const std::string SPAWN_GHOST_ANIM("SpawnGhostAnim");
+		const std::string SPAWN_SPEED_ROUTINE("SpeedLUT");
+		const std::string SPAWN_CHEST_ROUTINE("LookupSpriteGfxIndex");
+		const std::string SPAWN_POSE_ROUTINE("SetSpriteRotationAnimFlags");
+		const std::string SPAWN_DIMENSIONS_ROUTINE("GetSpriteDims");
+		const std::string SPAWN_ITEM_DROP_CHANCES("ItemDropProbabilityLookup");
+		const std::string SPAWN_ITEM_DROP_ROUTINE("GetEnemyStats");
+
 		const std::string PALETTE_DATA_FILE("code/sprites/spritepalettes.asm");
 		const std::string PALETTE_LUT_FILE("assets_packed/spritedata/spritepallookup.bin");
 		const std::string PALETTE_LO_FILE("assets_packed/graphics/spritepalettes/lo%03d.pal");
@@ -206,6 +235,8 @@ namespace RomLabels
 		const std::string FRIDAY_ANIMATION_DATA_FILE("code/misc/fridayanimationdata.asm");
 		const std::string FRIDAY_ANIMATION_FILE("assets_packed/misc/fridayanim/fridayanim%02d.bin");
 		const std::string DAMAGE_CONSTANTS_FILE("code/include/constants/damage.inc");
+		const std::string SPAWN_CODE_FILE("code/maps/loadroomsprites.asm");
+		const std::string SPRITE_CONSTANTS_FILE("code/include/constants/sprites.inc");
 	}
 
 	namespace Strings
@@ -601,6 +632,17 @@ namespace RomLabels
 		const std::string LANTERN_ROOM_FLAGS("LightableRooms");
 		const std::string LANTERN_ROOM_FLAGS_SECTION("LightableRoomsSection");
 
+		const std::string PALETTE_ANIM_ROUTINE("CheckAndDoLavaPaletteFx");
+		const std::string PALETTE_ANIM_ROOM_CHECK("LavaPaletteFxRoomCheck");
+		const std::string PALETTE_ANIM_STEP_MASK("LavaPaletteFxStepMask");
+		const std::string PALETTE_ANIM_PHASE_MASK("LavaPaletteFxPhaseMask");
+		const std::string PALETTE_ANIM_PHASE_SHIFT("LavaPaletteFxPhaseShift");
+		const std::string PALETTE_ANIM_CRAM_WRITE1("LavaPaletteFxCramWrite1");
+		const std::string PALETTE_ANIM_CRAM_WRITE2("LavaPaletteFxCramWrite2");
+		const std::string TILE_ANIM_ROUTINE("LoadAnimTiles");
+		const std::string TILE_ANIM_FRAME_COUNT_ROOM_CHECK("AnimTilesFrameCountRoomCheck");
+		const std::string TILE_ANIM_FRAME_COUNT("AnimTilesFrameCount");
+
 		const std::string DOOR_OFFSET_TABLE_FILE("assets_packed/roomdata/misc/doorlookup.bin");
 		const std::string DOOR_TABLE_FILE("assets_packed/roomdata/misc/doortable.bin");
 		const std::string GFX_SWAP_FLAGS_FILE("assets_packed/roomdata/flagactions/roomgfxswapflags.bin");
@@ -629,6 +671,8 @@ namespace RomLabels
 		const std::string CHEST_OFFSETS_FILENAME("assets_packed/roomdata/chests/chestoffsets.bin");
 		const std::string ROOM_CONSTANTS_FILE("code/include/constants/rooms.inc");
 		const std::string ROOM_CONSTANTS_PREFIX("ROOM_");
+		const std::string PALETTE_ANIM_CODE_FILE("code/maps/lavapalette.asm");
+		const std::string TILE_ANIM_CODE_FILE("code/maps/animtilesets.asm");
 	}
 
 } // namespace RomOffsets
