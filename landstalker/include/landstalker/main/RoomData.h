@@ -268,6 +268,8 @@ public:
 
     std::vector<WarpList::Warp> GetWarpsForRoom(uint16_t roomnum);
     void SetWarpsForRoom(uint16_t roomnum, const std::vector<WarpList::Warp>& warps);
+    // The whole warp table, in ROM order (e.g. for GetWarpBytes()).
+    const WarpList& GetWarpList() const { return m_warps; }
     bool HasFallDestination(uint16_t room) const;
     uint16_t GetFallDestination(uint16_t room) const;
     void SetHasFallDestination(uint16_t room, bool enabled);

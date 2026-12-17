@@ -46,3 +46,10 @@ target_include_directories(music_data_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/
 target_link_libraries(music_data_tests PRIVATE landstalker GTest::gtest_main)
 
 gtest_discover_tests(music_data_tests)
+
+# The ROM cases are skipped unless LANDSTALKER_ROM_PATH names a Landstalker ROM.
+add_executable(room_yaml_tests test_room_yaml.cpp)
+target_include_directories(room_yaml_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(room_yaml_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
+
+gtest_discover_tests(room_yaml_tests)

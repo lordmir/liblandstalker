@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 #include <yaml-cpp/yaml.h>
 
@@ -645,6 +647,13 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
 
         warps.emplace();
         warps->reserve(warp_nodes.size());
+        // YAML written before 'direction' existed doesn't say which room is room1. A warp
+        // that is the same connection as one the room already has keeps that warp's
+        // direction, so re-importing such a file doesn't reverse the room's stairs.
+        // Each existing warp is matched at most once, so a room that holds both orientations of
+        // one connection (the ROM has many such pairs) gets both back, not two copies of one.
+        const auto existing_warps = room_data->GetWarpsForRoom(roomnum);
+        std::vector<bool> existing_used(existing_warps.size(), false);
         for (std::size_t i = 0; i < warp_nodes.size(); ++i)
         {
             const auto warp_node = warp_nodes[i];
@@ -652,6 +661,27 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
             if (!warp_node.IsMap())
             {
                 throw std::runtime_error(context + " must be a map.");
+            }
+
+            // forward: this room is room1 (source is room1's cell, destination room2's).
+            // reverse: the target room is room1. Missing: see existing_warps above.
+            std::optional<bool> forward;
+            if (warp_node["direction"].IsDefined())
+            {
+                const auto direction = ReadString(warp_node, "direction", context);
+                if (direction == "forward")
+                {
+                    forward = true;
+                }
+                else if (direction == "reverse")
+                {
+                    forward = false;
+                }
+                else
+                {
+                    throw std::runtime_error(context + ".direction must be 'forward' or 'reverse', not '" +
+                        direction + "'.");
+                }
             }
 
             WarpList::Warp warp;
@@ -694,6 +724,46 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
             if (warp.room1 >= 0x400 || warp.room2 >= 0x400)
             {
                 throw std::runtime_error(context + " references a room outside the encodable range.");
+            }
+            if (forward.has_value())
+            {
+                if (!*forward)
+                {
+                    warp = warp.Reversed();
+                }
+            }
+            else if (warp.room1 != warp.room2)
+            {
+                // Warp::operator== matches the connection in either direction. A warp within
+                // this room was always written with room1's cell as its source, so it is
+                // already right (and its reverse is a different, one-way warp).
+                // Preference: the unused existing warp at the same position (the old writer kept
+                // the room's order), then an unused one in the same orientation, then any unused
+                // match, then any match.
+                std::optional<std::size_t> match;
+                if (i < existing_warps.size() && !existing_used[i] && existing_warps[i] == warp)
+                {
+                    match = i;
+                }
+                for (int pass = 0; pass < 3 && !match.has_value(); ++pass)
+                {
+                    for (std::size_t j = 0; j < existing_warps.size(); ++j)
+                    {
+                        const bool candidate = pass == 0 ? !existing_used[j] && existing_warps[j].IsIdentical(warp)
+                                             : pass == 1 ? !existing_used[j] && existing_warps[j] == warp
+                                                         : existing_warps[j] == warp;
+                        if (candidate)
+                        {
+                            match = j;
+                            break;
+                        }
+                    }
+                }
+                if (match.has_value())
+                {
+                    existing_used[*match] = true;
+                    warp = existing_warps[*match];
+                }
             }
             warps->push_back(warp);
         }
@@ -1300,6 +1370,11 @@ void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
                 default: return "Unknown";
             }
         }());
+        // Which of the warp's two rooms comes first in the ROM's warp table. For stairs it
+        // decides which way the arrival cell moves. A warp within one room is always forward.
+        const bool forward = warp.room1 == index;
+        out << YAML::Key << "direction" << YAML::Value << (forward ? "forward" : "reverse")
+            << YAML::Comment(forward ? "This room is room 1" : "The target room is room 1");
         uint16_t dest_room = warp.room1 == index ? warp.room2 : warp.room1;
         const auto& dest_room_data = gd->GetRoomData()->GetRoom(dest_room);
         out << YAML::Key << "size" << YAML::Value << YAML::Flow << YAML::BeginMap;

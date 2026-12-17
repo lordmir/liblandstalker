@@ -39,10 +39,22 @@ public:
 		Warp() : room1(0xFFFF), x1(0), y1(0), room2(0xFFFF), x2(0), y2(0), x_size(1), y_size(1), type(Type::NORMAL) {}
 		std::vector<uint8_t> GetRaw() const;
 		bool IsValid() const;
+		// The same connection described from the other end: room1/room2 and their
+		// coordinates swapped. Which room is room1 is the order of the ROM's warp table; for
+		// stairs it decides which way the arrival cell moves, so it is not interchangeable.
+		Warp Reversed() const;
+		// Exact comparison, including which room is room1.
+		bool IsIdentical(const Warp& rhs) const;
 
+		// Orientation-insensitive: a warp and its Reversed() compare equal, as they describe
+		// the same connection. Use IsIdentical() where a change of direction must count.
 		bool operator==(const Warp& rhs) const;
 		bool operator!=(const Warp& rhs) const;
 	};
+
+	// Exact, element by element (Warp::IsIdentical): a list whose only change is the
+	// direction of one warp is different.
+	static bool AreIdentical(const std::vector<Warp>& lhs, const std::vector<Warp>& rhs);
 
 	struct Transition
 	{
@@ -69,6 +81,7 @@ public:
 	WarpList(const Rom& rom);
 	WarpList() = default;
 
+	// Exact: the warps must be identical, in the same order and the same direction.
 	bool operator==(const WarpList& rhs) const;
 	bool operator!=(const WarpList& rhs) const;
 
@@ -79,6 +92,8 @@ public:
 	// both sit on the same tile, so only one is ever actually reachable.
 	static std::vector<std::pair<std::size_t, std::size_t>> FindWarpsWithDuplicatePosition(
 		uint16_t room, const std::vector<Warp>& warps);
+	// Replaces the warps that touch `room` with `warps`, in place and in order, keeping each
+	// warp's direction (room1/room2) as given. Writing back an identical list is a no-op.
 	void UpdateWarpsForRoom(uint16_t room, const std::vector<Warp>& warps);
 	bool HasFallDestination(uint16_t room) const;
 	uint16_t GetFallDestination(uint16_t room) const;

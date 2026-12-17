@@ -53,7 +53,9 @@ WarpList::WarpList(const Rom& rom)
 
 bool WarpList::operator==(const WarpList& rhs) const
 {
-	return ((this->m_warps == rhs.m_warps) &&
+	// Exact: reversing a warp (which room is room1) changes the ROM's table, and for stairs
+	// how the game places the player, so it has to count as a modification.
+	return (AreIdentical(this->m_warps, rhs.m_warps) &&
             (this->m_fall_dests == rhs.m_fall_dests) &&
             (this->m_climb_dests == rhs.m_climb_dests) &&
             (this->m_transitions == rhs.m_transitions));
@@ -173,8 +175,9 @@ void WarpList::UpdateWarpsForRoom(uint16_t room, const std::vector<Warp>& warps)
 	// Writing back an unchanged list has to be a no-op. The deduplication at the end of
 	// this function walks the entire warp table, not just this room's, so without this
 	// guard an editor that merely opens a room and commits nothing would drop a duplicate
-	// pair elsewhere in the game and leave the project looking modified.
-	if (GetWarpsForRoom(room) == warps)
+	// pair elsewhere in the game and leave the project looking modified. The comparison is
+	// exact, so a list whose only change is the direction of a warp is still written.
+	if (AreIdentical(GetWarpsForRoom(room), warps))
 	{
 		return;
 	}
@@ -215,14 +218,17 @@ void WarpList::UpdateWarpsForRoom(uint16_t room, const std::vector<Warp>& warps)
 		}
 	}
 
-	// A warp has no intrinsic direction: reversing room1/room2 and their coordinates
-	// still describes the same connection. Keep the first occurrence if an editor or
-	// importer supplies both orientations.
+	// Reversing room1/room2 and their coordinates still describes the same connection
+	// (Warp::operator== is orientation-insensitive), so two entries for one connection are
+	// redundant. Keep the first occurrence, with its direction, if an editor or importer
+	// supplies both orientations. Not so a warp within one room: the game only reads its
+	// room1 side, so its two orientations are two one-way warps (room 367 uses such a pair).
 	for (auto first = m_warps.begin(); first != m_warps.end(); ++first)
 	{
 		for (auto second = std::next(first); second != m_warps.end(); )
 		{
-			if (*first == *second)
+			const bool same_room_pair = first->room1 == first->room2 && !first->IsIdentical(*second);
+			if (*first == *second && !same_room_pair)
 			{
 				second = m_warps.erase(second);
 			}
@@ -589,6 +595,31 @@ std::vector<uint8_t> WarpList::Warp::GetRaw() const
 bool WarpList::Warp::IsValid() const
 {
 	return room1 != 0xFFFF && room2 != 0xFFFF;
+}
+
+WarpList::Warp WarpList::Warp::Reversed() const
+{
+	Warp reversed = *this;
+	reversed.room1 = room2;
+	reversed.x1 = x2;
+	reversed.y1 = y2;
+	reversed.room2 = room1;
+	reversed.x2 = x1;
+	reversed.y2 = y1;
+	return reversed;
+}
+
+bool WarpList::Warp::IsIdentical(const Warp& rhs) const
+{
+	return this->type == rhs.type && this->x_size == rhs.x_size && this->y_size == rhs.y_size &&
+		this->room1 == rhs.room1 && this->x1 == rhs.x1 && this->y1 == rhs.y1 &&
+		this->room2 == rhs.room2 && this->x2 == rhs.x2 && this->y2 == rhs.y2;
+}
+
+bool WarpList::AreIdentical(const std::vector<Warp>& lhs, const std::vector<Warp>& rhs)
+{
+	return std::equal(lhs.cbegin(), lhs.cend(), rhs.cbegin(), rhs.cend(),
+		[](const Warp& a, const Warp& b) { return a.IsIdentical(b); });
 }
 
 bool WarpList::Warp::operator==(const Warp& rhs) const

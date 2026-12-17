@@ -236,6 +236,17 @@ bool RoomToTmx::ImportFromTmx(const std::string& filename, const RoomToYaml::Roo
 			YAML::Node entry;
 			const auto type = GetProperty(props, "warpType").value_or("UNKNOWN");
 			entry["type"] = type == "NORMAL" ? 0 : type == "STAIR_SE" ? 1 : type == "STAIR_SW" ? 2 : 3;
+			const auto file_room = GetProperty(properties, "RoomNumber");
+			// Which room is room1 in the ROM's warp table. Left out when the file doesn't say,
+			// and the importer then keeps the direction of the room's matching warp.
+			if (file_room && GetProperty(props, "room1") == file_room)
+			{
+				entry["direction"] = "forward";
+			}
+			else if (file_room && GetProperty(props, "room2") == file_room)
+			{
+				entry["direction"] = "reverse";
+			}
 			YAML::Node size;
 			size["width"] = object.attribute("width").as_string();
 			size["height"] = object.attribute("height").as_string();
@@ -245,7 +256,6 @@ bool RoomToTmx::ImportFromTmx(const std::string& filename, const RoomToYaml::Roo
 			YAML::Node source;
 			source["x"] = object.attribute("x").as_string();
 			source["y"] = object.attribute("y").as_string();
-			const auto file_room = GetProperty(properties, "RoomNumber");
 			if (file_room && GetProperty(props, "room1") != file_room)
 			{
 				CopyProperty(source, "x", props, "x2");
