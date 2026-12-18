@@ -53,3 +53,11 @@ target_include_directories(room_yaml_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/l
 target_link_libraries(room_yaml_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
 
 gtest_discover_tests(room_yaml_tests)
+
+# Behaviour scripts. The ROM round trip runs on the ROMs given as arguments, or in
+# LANDSTALKER_BEHAVIOUR_ROMS (path-list separated), or LANDSTALKER_ROM_PATH; skipped otherwise.
+add_executable(behaviours_tests test_behaviours.cpp)
+target_include_directories(behaviours_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(behaviours_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+gtest_discover_tests(behaviours_tests)

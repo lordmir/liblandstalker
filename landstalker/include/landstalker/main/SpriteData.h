@@ -410,6 +410,14 @@ public:
 	// The length of the fall step table (FallAcceleration), which a 5-bit fall count clamped to
 	// 16 indexes (ProcessGravity).
 	static constexpr std::size_t FALL_STEP_COUNT = 17;
+	// Item ids (an item entity's type - FIRST_ITEM_ENTITY) are six bits.
+	static constexpr std::size_t ITEM_ID_COUNT = 0x100 - FIRST_ITEM_ENTITY;
+	// The entries in ArmourDefence (a fixed run of words in the code): entry 0 for any armour
+	// but the breastplates, then one per breastplate.
+	static constexpr std::size_t ARMOUR_DEFENCE_COUNT = 5;
+	// The length of each item list UpdateEquipPal scans (SwordPalSwapIdx and ArmourPalSwapIdx,
+	// each a fixed run of bytes in the code).
+	static constexpr std::size_t EQUIP_PALETTE_ITEMS = 6;
 	std::size_t GetEntityCount() const;
 	// The entity ids in use, in ascending order.
 	std::vector<uint8_t> GetEntityIds() const;
@@ -687,10 +695,36 @@ public:
 		// compare ItemDropProbability against 1 for that, so an index whose chance is 1 means
 		// that to every enemy with no gold.
 		std::array<uint16_t, DROP_PROBABILITY_COUNT> item_drop_chances = {};
+		// The behaviour scripts the entities load (_setBehaviour and _loadBehaviour). An item
+		// whose behaviour's low byte (byte 7 of its room entry) is 0 loads item_behaviour
+		// instead (move.b 1(a2),d2 / bne.s / move.w #BHVS_SHOP_ITEM,d2): the test ignores the
+		// index's two high bits. Each entity that loads stagger_behaviour (cmpi.w #1,d0) has the
+		// phase stagger subtracted from its BehavParam, the byte after its script's first
+		// command byte; the stagger, cleared as the room loads, then becomes
+		// (stagger + stagger_step) & stagger_mask (addq.b #3 and andi.b #$0F on
+		// g_BehavPhaseStagger). Entities count in room order. The scripts are ids
+		// 0 .. Behaviours::MAX_SCRIPTS - 1; stagger_step is an addq count, 1-8.
+		uint16_t item_behaviour = 0;
+		uint16_t stagger_behaviour = 0;
+		uint8_t stagger_step = 0;
+		uint8_t stagger_mask = 0;
+		// An item entity of item id life_stock_item is moved off screen (X = $7F) while the
+		// player's maximum health is at least life_stock_max_health, or once its room's
+		// Life Stock is sold (cmpi.b #ITM_LIFESTOCK,d0 / cmpi.w #$62FF,(Player_MaxHealth).l /
+		// bcc.s _hideLifestock). Any other item entity is moved off screen when the room
+		// already places as many of the same item as GetRemainingItemAllowedCount allows, except
+		// in room item_limit_exempt_room (cmpi.w #ROOM_PALACE_STAIRCASE,(g_CurrentRoom).l).
+		uint8_t life_stock_item = 0;
+		uint16_t life_stock_max_health = 0;
+		uint16_t item_limit_exempt_room = 0;
 
 		bool operator==(const EntitySpawnRules& rhs) const
 		{
-			return speeds == rhs.speeds && first_item_type == rhs.first_item_type && item_sprite == rhs.item_sprite &&
+			return item_behaviour == rhs.item_behaviour && stagger_behaviour == rhs.stagger_behaviour &&
+				life_stock_item == rhs.life_stock_item && life_stock_max_health == rhs.life_stock_max_health &&
+				item_limit_exempt_room == rhs.item_limit_exempt_room &&
+				stagger_step == rhs.stagger_step && stagger_mask == rhs.stagger_mask &&
+				speeds == rhs.speeds && first_item_type == rhs.first_item_type && item_sprite == rhs.item_sprite &&
 				item_animation_mask == rhs.item_animation_mask && item_animation_shift == rhs.item_animation_shift &&
 				item_frame_mask == rhs.item_frame_mask && chest_sprite == rhs.chest_sprite &&
 				chest_opened_frame == rhs.chest_opened_frame && chest_opened_size == rhs.chest_opened_size &&
@@ -743,13 +777,21 @@ public:
 	//     SpriteGfx027: {animation: 6, frame: 0, flip_with_facing: false}
 	//     SpriteGfx028: {animation: 6, frame: 3, flip_with_facing: false}
 	//   item_drop_chances: [64, 128, 256, 512, 1024, 2048, 0, 1]
-	// An empty map if there are no rules.
-	std::string GetEntitySpawnRulesYaml() const;
+	//   behaviours:
+	//     item: 2
+	//     stagger: {behaviour: 1, step: 3, mask: 0xF}
+	//   life_stock_item: 62
+	//   life_stock_max_health: 0x62FF
+	//   item_limit_exempt_room: Room421
+	// An empty map if there are no rules. Rooms are named by room_names, indexed by room (as
+	// RoomData::GetRoomlist names them); SpriteData doesn't hold the rooms.
+	std::string GetEntitySpawnRulesYaml(const std::vector<std::string>& room_names) const;
 	// Replaces the rules with those in the YAML, which must give every key (or be empty, if
 	// there are no rules). Refuses (returns false, changing nothing, with the reason in error
-	// if given) YAML that does not parse, misses or adds a key, names an unknown sprite, or
-	// holds values CheckEntitySpawnRules rejects.
-	bool ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string* error = nullptr);
+	// if given) YAML that does not parse, misses or adds a key, names an unknown sprite or a
+	// room not in room_names, or holds values CheckEntitySpawnRules rejects.
+	bool ApplyEntitySpawnRulesYaml(const std::string& yaml, const std::vector<std::string>& room_names,
+		std::string* error = nullptr);
 
 	// The values the game's collision and gravity code keeps as instruction operands, a table
 	// inside the code, and build-time code variants (the disassembly's FIX_COLL_1 and FIX_COLL_2
@@ -820,15 +862,110 @@ public:
 	// CheckPhysicsRules rejects.
 	bool ApplyPhysicsRulesYaml(const std::string& yaml, std::string* error = nullptr);
 
+	// The equipment rules the game keeps as an instruction operand and small tables inside the
+	// code. Items are item ids (an item entity's type - FIRST_ITEM_ENTITY).
+	struct EquipmentRules
+	{
+		// UpdatePlayerDefence (inventorymenu.asm): equipped armour first_breastplate + n, for n
+		// below ARMOUR_DEFENCE_COUNT - 1, takes ArmourDefence entry n + 1; any other armour (none
+		// included) takes entry 0.
+		uint8_t first_breastplate = 0;
+		// ArmourDefence: the player's Player_Defence, which scales the damage the player takes
+		// (damage * value / 256). These are the damage constants LEATHER_BREAST_DEFENCE to
+		// HYPER_BREAST_DEFENCE (GetDamageConstants), which hold them.
+		std::array<uint16_t, ARMOUR_DEFENCE_COUNT> armour_defence = {};
+		// UpdateEquipPal (equipmentpaletteswap.asm) recolours the player's palette for the
+		// equipped armour (colours 11 and 12 of the player's palette line) and then sword
+		// (colours 13 and 14). The equipped item is looked up in its list: the first entry n
+		// holding it selects colour pair n of ArmourPalSwaps or SwordPalSwaps. The lookup has no
+		// bound: an item the list lacks reads past it. The empty slot holds item 0 (EkeEke),
+		// so entry 0, which holds it, gives the default colours.
+		std::array<uint8_t, EQUIP_PALETTE_ITEMS> sword_palette_items = {};
+		std::array<uint8_t, EQUIP_PALETTE_ITEMS> armour_palette_items = {};
+
+		bool operator==(const EquipmentRules& rhs) const = default;
+	};
+
+	// nullopt if UpdatePlayerDefence and UpdateEquipPal did not have the expected instructions
+	// when the project was loaded (a modified ROM or disassembly), or if a disassembly's
+	// ArmourDefence doesn't take its values from damage.inc's constants; GetEquipmentRulesError
+	// says which. Then nothing but nullopt is accepted, since there is nowhere to write rules.
+	// Otherwise nullopt is refused: the code always applies them.
+	std::optional<EquipmentRules> GetEquipmentRules() const;
+	// Why GetEquipmentRules() is nullopt (empty if it isn't).
+	const std::string& GetEquipmentRulesError() const;
+	// Why the rules could not be encoded into the code, or nullopt if they can: the
+	// breastplates must all be items, the lists must hold items, and an entry of a list past
+	// the colour pairs its palette has (the last entry of ArmourPalSwapIdx, whose palette has
+	// one pair fewer) must repeat an item listed before it, so that it is never selected.
+	std::optional<std::string> CheckEquipmentRules(const std::optional<EquipmentRules>& rules) const;
+	// Refuses (returns false, changing nothing) anything CheckEquipmentRules rejects. The
+	// armour defences are set as the damage constants that hold them.
+	bool SetEquipmentRules(const std::optional<EquipmentRules>& rules);
+	// The rules as YAML, e.g. for the US release:
+	//   armour_defence:
+	//     default: 0x100
+	//     items: {9: 0xE6, 10: 0xCC, 11: 0xB3, 12: 0x80}
+	//   sword_palette_items: [0, 1, 3, 2, 4, 5]
+	//   armour_palette_items: [0, 9, 10, 11, 12, 0]
+	// (with comments saying what each is). armour_defence.items is keyed by item, from
+	// first_breastplate on. An empty map if there are no rules.
+	std::string GetEquipmentRulesYaml() const;
+	// Replaces the rules with those in the YAML, which must give every key once (or be empty,
+	// if there are no rules), and items for consecutive item ids. Refuses (returns false,
+	// changing nothing, with the reason in error if given) YAML that does not, that does not
+	// parse, or that holds values CheckEquipmentRules rejects.
+	bool ApplyEquipmentRulesYaml(const std::string& yaml, std::string* error = nullptr);
+
+	// The entity types with enemy AI, in the order of EnemyTable (enemyaidispatch.asm), which
+	// DispatchEnemyAI searches for an initially hostile entity's type (UpdateEntities): the
+	// entity of the type at position n runs the nth pair of AI routines (EnemyAIHandlers) in
+	// place of its behaviour script, and that of a type the table lacks runs its script. The
+	// table is a list of words ending with $FFFF; a type is one byte (the word compared,
+	// Dialogue & $3FF, holds the entity's type alone). nullopt if DispatchEnemyAI, the table
+	// or its routine pairs did not have the expected shape when the project was loaded (a
+	// modified ROM or disassembly), and GetEnemyAiTypesError says why; then nothing but
+	// nullopt is accepted. Otherwise nullopt is refused: the code always searches the table.
+	const std::optional<std::vector<uint8_t>>& GetEnemyAiTypes() const;
+	const std::string& GetEnemyAiTypesError() const;
+	// Why the types could not be written into the table, or nullopt if they can: there must be
+	// as many as the table had (each pairs with a pair of routines in the code), each at most
+	// once (a later entry for a type is never reached).
+	std::optional<std::string> CheckEnemyAiTypes(const std::optional<std::vector<uint8_t>>& types) const;
+	// Refuses (returns false, changing nothing) anything CheckEnemyAiTypes rejects.
+	bool SetEnemyAiTypes(const std::optional<std::vector<uint8_t>>& types);
+	// The types as YAML, e.g. for the US release:
+	//   types: [4, 5, 6, 7, ...]
+	// with a comment naming each type. An empty map if there are none.
+	std::string GetEnemyAiTypesYaml() const;
+	// Replaces the types with those in the YAML, which must give the key (or be empty, if there
+	// are none). Refuses (returns false, changing nothing, with the reason in error if given)
+	// YAML that does not parse, adds a key, or holds types CheckEnemyAiTypes rejects.
+	bool ApplyEnemyAiTypesYaml(const std::string& yaml, std::string* error = nullptr);
+
+	// Behaviour scripts by id, each under its canonical name (Behaviours::GetScriptName); the
+	// display name is GetBehaviourDisplayName. None if they couldn't be read when the project was
+	// loaded (Behaviours::Unpack refused the tables: GetScriptsError says why); the rest of the
+	// sprite data still loads, but saving or injecting it is refused, as the scripts can't be
+	// written back.
 	std::map<int, std::string> GetScriptNames() const;
+	// Why the scripts couldn't be read, or empty if they were
+	const std::string& GetScriptsError() const;
+	// Throws std::out_of_range for an id with no script.
 	std::pair<std::string, std::vector<Behaviours::Command>> GetScript(int id) const;
-	void SetScript(int id, const std::string& name, const std::vector<Behaviours::Command>& cmds);
+	// Replaces script id (every id 0 .. Behaviours::MAX_SCRIPTS - 1 exists once loaded); throws
+	// std::out_of_range for any other id. Commands are validated when packed (Behaviours::Pack
+	// refuses invalid ones, and a PlaybackInput of a sequence the input playback table lacks),
+	// so an editor may hold a script mid-edit (e.g. a goto whose target was just deleted);
+	// Behaviours::Validate checks one beforehand.
 	void SetScript(int id, const std::vector<Behaviours::Command>& cmds);
 
 protected:
 	virtual void CommitAllChanges();
 private:
 	bool LoadAsmFilenames();
+	// Unpacks the scripts, or leaves none with the reason (GetScriptsError)
+	void LoadBehaviours(const ByteVector& offsets, const ByteVector& table);
 	void SetDefaultFilenames();
 	bool CreateDirectoryStructure(const std::filesystem::path& dir);
 	void InitCache();
@@ -934,6 +1071,17 @@ private:
 	// ";; BUILDOPTS = ... /e NAME=value;..." header. Throws, saying what was looked at, if
 	// neither gives both.
 	std::pair<bool, bool> AsmReadCollisionBuildOptions() const;
+	// Reads / writes the equipment rules from / to UpdatePlayerDefence and UpdateEquipPal
+	// (the armour defences are the damage constants, read and written with them). Each load
+	// sets m_equipment_rules_error when it finds no rules.
+	bool RomLoadEquipmentRules(const Rom& rom);
+	bool AsmLoadEquipmentRules();
+	bool AsmSaveEquipmentRules(const std::filesystem::path& dir);
+	bool RomPrepareInjectEquipmentRules(const Rom& rom);
+	bool RomLoadEnemyAiTypes(const Rom& rom);
+	bool AsmLoadEnemyAiTypes();
+	bool AsmSaveEnemyAiTypes(const std::filesystem::path& dir);
+	bool RomPrepareInjectEnemyAiTypes(const Rom& rom);
 
 	bool AsmSaveSpriteFrames(const std::filesystem::path& dir);
 	bool AsmSaveSpritePointers(const std::filesystem::path& dir);
@@ -1044,6 +1192,16 @@ private:
 	std::optional<PhysicsRules> m_physics_rules;
 	std::optional<PhysicsRules> m_physics_rules_orig;
 	std::string m_physics_rules_error;
+	// The equipment rules but for armour_defence (all 0), which m_damage_constants holds.
+	std::optional<EquipmentRules> m_equipment_rules;
+	std::optional<EquipmentRules> m_equipment_rules_orig;
+	std::string m_equipment_rules_error;
+	std::optional<std::vector<uint8_t>> m_enemy_ai_types;
+	std::optional<std::vector<uint8_t>> m_enemy_ai_types_orig;
+	std::string m_enemy_ai_types_error;
+	// The colour pairs of SwordPalSwaps and ArmourPalSwaps when the rules were read.
+	std::size_t m_sword_palette_pairs = 0;
+	std::size_t m_armour_palette_pairs = 0;
 	std::map<uint8_t, AnimationFlags> m_sprite_animation_flags;
 	std::map<uint8_t, AnimationFlags> m_sprite_animation_flags_orig;
 
@@ -1054,6 +1212,7 @@ private:
 
 	std::map<int, std::pair<std::string, std::vector<Behaviours::Command>>> m_sprite_behaviours;
 	std::map<int, std::pair<std::string, std::vector<Behaviours::Command>>> m_sprite_behaviours_orig;
+	std::string m_sprite_behaviours_error;
 };
 
 } // namespace Landstalker

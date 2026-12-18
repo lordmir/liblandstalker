@@ -202,6 +202,9 @@ namespace RomLabels
 		// which sit inside the opcode word the label names, and the speed table, which is the
 		// table itself.
 		extern const std::string SPAWN_SPEED_TABLE;
+		// The speed table's six bytes as a section, which the table is written back to (a
+		// label's write holds no more than a long word).
+		extern const std::string SPAWN_SPEED_TABLE_SECTION;
 		extern const std::string SPAWN_FIRST_ITEM_CHECK;
 		extern const std::string SPAWN_FIRST_ITEM_SUBTRACT;
 		extern const std::string SPAWN_ITEM_FRAME_MASK;
@@ -223,6 +226,16 @@ namespace RomLabels
 		extern const std::string SPAWN_WIDE_OFFSET_Y;
 		extern const std::string SPAWN_GHOST_SPRITE;
 		extern const std::string SPAWN_GHOST_ANIM;
+		// The behaviour the room's items load (move.w #BHVS_SHOP_ITEM,d2), and the phase stagger
+		// of the behaviour that is staggered (cmpi.w #behaviour,d0; addq.b #step and andi.b #mask
+		// on g_BehavPhaseStagger).
+		extern const std::string SPAWN_ITEM_BEHAVIOUR;
+		extern const std::string SPAWN_STAGGER_BEHAVIOUR;
+		extern const std::string SPAWN_STAGGER_STEP;
+		extern const std::string SPAWN_STAGGER_MASK;
+		// InitialiseSprites' Life Stock and item limit tests, cmpi.b #ITM_LIFESTOCK,d0 to
+		// _itemCounted (a code shape, from this address).
+		extern const std::string SPAWN_ITEM_LIMIT_CODE;
 		// The routines of loadroomsprites.asm holding those operands. A local (underscore)
 		// label belongs to the routine before it, so these are the global labels the
 		// operands fall under, not necessarily the routines that run them.
@@ -233,7 +246,18 @@ namespace RomLabels
 		// The enemies' item drop chances: a table of words in GetEnemyStats (in the same code
 		// file), which is its own (global) label, and the routine that reads it.
 		extern const std::string SPAWN_ITEM_DROP_CHANCES;
+		// Its eight words as a section, which they are written back to.
+		extern const std::string SPAWN_ITEM_DROP_CHANCES_SECTION;
 		extern const std::string SPAWN_ITEM_DROP_ROUTINE;
+
+		// The entity types with enemy AI (see SpriteData::GetEnemyAiTypes): EnemyTable, a table
+		// of words in DispatchEnemyAI's code ending with $FFFF, as an address and as a section
+		// (its entries and the terminator, which they are written back to), and the routines
+		// around it in the disassembly.
+		extern const std::string ENEMY_AI_TABLE;
+		extern const std::string ENEMY_AI_TABLE_SECTION;
+		extern const std::string ENEMY_AI_DISPATCH_ROUTINE;
+		extern const std::string ENEMY_AI_HANDLERS;
 
 		// The physics rules the collision and gravity code keeps as operands, a table inside
 		// the code and build-time code variants (see SpriteData::GetPhysicsRules).
@@ -268,6 +292,23 @@ namespace RomLabels
 		// ";; BUILDOPTS = ... /e NAME=value;..." comment heading its entry point.
 		extern const std::string PHYS_FIX_COLL_1;
 		extern const std::string PHYS_FIX_COLL_2;
+
+		// The equipment rules the code keeps as an operand and two small tables inside the code
+		// (see SpriteData::GetEquipmentRules). UpdatePlayerDefence: the immediate operand of
+		// subi.b #ITM_STEELBREAST,d0 (the first breastplate). UpdateEquipPal: the item lists it
+		// scans (sections of six bytes each), read with Graphics::SWORD_PAL_SWAPS and
+		// ARMOUR_PAL_SWAPS, the lea instructions of the colour pairs they select.
+		extern const std::string EQUIP_FIRST_BREASTPLATE;
+		extern const std::string EQUIP_SWORD_PAL_ITEMS_SECTION;
+		extern const std::string EQUIP_ARMOUR_PAL_ITEMS_SECTION;
+		// The same in the disassembly: the routines and tables, and their code files.
+		extern const std::string EQUIP_DEFENCE_ROUTINE;
+		extern const std::string EQUIP_PAL_ROUTINE;
+		extern const std::string EQUIP_PAL_SCAN_ROUTINE;
+		extern const std::string EQUIP_SWORD_PAL_ITEMS;
+		extern const std::string EQUIP_ARMOUR_PAL_ITEMS;
+		extern const std::string EQUIP_DEFENCE_FILE;
+		extern const std::string EQUIP_PAL_FILE;
 
 		extern const std::string PALETTE_DATA_FILE;
 		extern const std::string PALETTE_LUT_FILE;
@@ -305,6 +346,8 @@ namespace RomLabels
 		// constants (SpriteB_*) its operands name.
 		extern const std::string SPAWN_CODE_FILE;
 		extern const std::string SPRITE_CONSTANTS_FILE;
+		// The code file holding EnemyTable (an unlabelled include)
+		extern const std::string ENEMY_AI_FILE;
 		// The code files holding the physics rules (unlabelled includes, as the spawn code is),
 		// and the disassembly's build list, next to its entry points.
 		extern const std::string PHYS_PLAYER_FILE;
@@ -721,6 +764,41 @@ namespace RomLabels
 		extern const std::string TILE_ANIM_ROUTINE;
 		extern const std::string TILE_ANIM_FRAME_COUNT_ROOM_CHECK;
 		extern const std::string TILE_ANIM_FRAME_COUNT;
+		// HandleFloorWarpPad's room and track tests (see RoomData::GetRoomEffects and
+		// GetRoomMusic): the immediate operands of cmpi.w #ROOM_NOLE_WARP,(g_CurrentRoom).l and
+		// cmpi.b #SND_MusicTreeWarp,(g_BGM).l.
+		extern const std::string WARP_PAD_ROUTINE;
+		extern const std::string NOLE_WARP_ROOM_CHECK;
+		extern const std::string TREE_WARP_TRACK_CHECK;
+		// LoadRoomMusic: move.b RoomMusicLUT(pc,d0.w),d0 (the instruction), and the table it
+		// reads (a section).
+		extern const std::string ROOM_MUSIC_ROUTINE;
+		extern const std::string ROOM_MUSIC_TABLE;
+		extern const std::string ROOM_MUSIC_TABLE_LOAD;
+		extern const std::string ROOM_MUSIC_TABLE_SECTION;
+		// LoadRoomMusic from its entry to move.b d0,(g_BGM).l: the silence and the track swaps
+		// (a code shape, from this address).
+		extern const std::string ROOM_MUSIC_CODE;
+		// The game state's code (see RoomData::GetGameStateRules and GetNewGameRules), each the
+		// address of a code shape's first instruction: the save's RAM blocks (the table
+		// SaveGameRamPtrs); LoadGame's new game (tst.w (Player_X).l to bra.w LoadRoom_0);
+		// ClearGameData; LoadRoom_0's first five instructions; SetRoomVisited;
+		// CheckTempHealthRestore; GetItemInventoryQty and UpdateItemQtyInInventory; AddGold;
+		// IncrementSwordCharge's _applyRate; GetItem's Life Stock branch (from its entry); the
+		// end of CSA_0112 (move.w #$00FE,(g_ControllerPlayback).l, the item consumed); CSA_0113.
+		extern const std::string STATE_SAVE_RAM_PTRS;
+		extern const std::string STATE_LOAD_GAME_NEW;
+		extern const std::string STATE_CLEAR_GAME_DATA;
+		extern const std::string STATE_LOAD_ROOM;
+		extern const std::string STATE_SET_ROOM_VISITED;
+		extern const std::string STATE_TEMP_HEALTH_RESTORE;
+		extern const std::string STATE_GET_ITEM_QTY;
+		extern const std::string STATE_SET_ITEM_QTY;
+		extern const std::string STATE_ADD_GOLD;
+		extern const std::string STATE_SWORD_CHARGE;
+		extern const std::string STATE_GET_ITEM;
+		extern const std::string STATE_INTRO_CONSUME;
+		extern const std::string STATE_INTRO_END;
 
 		extern const std::string DOOR_OFFSET_TABLE_FILE;
 		extern const std::string DOOR_TABLE_FILE;
@@ -756,6 +834,13 @@ namespace RomLabels
 		// there is no label in the main asm to look them up by.
 		extern const std::string PALETTE_ANIM_CODE_FILE;
 		extern const std::string TILE_ANIM_CODE_FILE;
+		extern const std::string WARP_PAD_CODE_FILE;
+		extern const std::string ROOM_MUSIC_CODE_FILE;
+		// The code files holding the game state's code (mapload.asm is ROOM_MUSIC_CODE_FILE)
+		extern const std::string STATE_SAVE_CODE_FILE;
+		extern const std::string STATE_STATS_CODE_FILE;
+		extern const std::string STATE_ITEMS_CODE_FILE;
+		extern const std::string STATE_CUTSCENE_CODE_FILE;
 	}
 }
 

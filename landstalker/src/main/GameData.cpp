@@ -392,7 +392,8 @@ GameData::RoomReferences GameData::CountRoomReferences(uint16_t room) const
 	// Each room effect the room has is switched off when it is deleted.
 	const auto& effects = m_rd->GetRoomEffects();
 	refs.effects = (effects.palette_animation && effects.palette_animation->room == room ? 1u : 0u) +
-		(effects.tile_animation_frame_count && effects.tile_animation_frame_count->room == room ? 1u : 0u);
+		(effects.tile_animation_frame_count && effects.tile_animation_frame_count->room == room ? 1u : 0u) +
+		(effects.nole_warp_pad && effects.nole_warp_pad->room == room ? 1u : 0u);
 	return refs;
 }
 

@@ -1,4 +1,5 @@
 #include <landstalker/3d_maps/RoomToTmx.h>
+#include <landstalker/behaviours/Behaviours.h>
 #include <landstalker/3d_maps/MapToTmx.h>
 #include <landstalker/rooms/Room.h>
 #include <landstalker/rooms/Entity.h>
@@ -672,7 +673,7 @@ bool RoomToTmx::ExportToTmx(const std::string& fname, int roomnum, std::shared_p
 		add_property(entity_properties, "Z", entity.GetZDbl());
 		add_property(entity_properties, "Palette", entity.GetPalette());
 		add_property(entity_properties, "Behaviour", entity.GetBehaviour());
-		add_property(entity_properties, "BehaviourName", Labels::Get(Labels::C_BEHAVIOURS, entity.GetBehaviour()).value_or(L"(unknown)"));
+		add_property(entity_properties, "BehaviourName", Behaviours::GetDisplayName(entity.GetBehaviour()));
 		add_property(entity_properties, "Dialogue", entity.GetDialogue());
 		const auto dialogue_index = static_cast<std::size_t>(entity.GetDialogue());
 		if (dialogue_index < characters.size())

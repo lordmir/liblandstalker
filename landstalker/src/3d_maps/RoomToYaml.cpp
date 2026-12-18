@@ -1,4 +1,5 @@
 #include <landstalker/3d_maps/RoomToYaml.h>
+#include <landstalker/behaviours/Behaviours.h>
 #include <landstalker/main/GameData.h>
 #include <landstalker/misc/Utils.h>
 #include <landstalker/rooms/Room.h>
@@ -1352,7 +1353,7 @@ void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
             out << YAML::Key << "orientation" << YAML::Value << entity.GetOrientationName();
             out << YAML::Key << "palette" << YAML::Value << static_cast<int>(entity.GetPalette());
             out << YAML::Key << "speed" << YAML::Value << static_cast<int>(entity.GetSpeed());
-            out << YAML::Key << "behaviour" << YAML::Value << entity.GetBehaviour() << YAML::Comment(Landstalker::wstr_to_utf8(Labels::Get(Labels::C_BEHAVIOURS, entity.GetBehaviour()).value_or(L"(unknown)")));
+            out << YAML::Key << "behaviour" << YAML::Value << entity.GetBehaviour() << YAML::Comment(Landstalker::wstr_to_utf8(Behaviours::GetDisplayName(entity.GetBehaviour())));
             int char_index = entity.GetDialogue() < chars.size() ? chars.at(entity.GetDialogue()) : -1;
             auto char_name = std::to_string(char_index) + ": " + Landstalker::wstr_to_utf8(gd->GetStringData()->GetCharacterDisplayName(char_index));
             out << YAML::Key << "dialogue" << YAML::Value << static_cast<int>(entity.GetDialogue()) << YAML::Comment(char_index == -1 ? "" : char_name);

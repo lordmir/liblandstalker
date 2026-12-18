@@ -351,7 +351,9 @@ void ParseDefinesInto(const std::string& inc_file, const std::filesystem::path& 
 	}
 	std::ifstream ifs(inc_file);
 	std::string line;
-	static const std::regex def_re("^(\\w+):\\s+equ\\s+(\\S+)", std::regex_constants::ECMAScript | std::regex_constants::icase);
+	// A label in the first column, with or without its colon (damage.inc has none), as the
+	// assembler takes it.
+	static const std::regex def_re("^(\\w+):?\\s+equ\\s+(\\S+)", std::regex_constants::ECMAScript | std::regex_constants::icase);
 	static const std::regex inc_re("^\\s*include\\s+\"([^\"]+)\"", std::regex_constants::ECMAScript | std::regex_constants::icase);
 	std::smatch matches;
 	while (ifs.good() && std::getline(ifs, line))

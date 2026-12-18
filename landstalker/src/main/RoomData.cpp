@@ -7,6 +7,7 @@
 #include <sstream>
 #include <tuple>
 #include <fstream>
+#include <functional>
 
 #include <yaml-cpp/yaml.h>
 
@@ -16,6 +17,7 @@
 #include <landstalker/main/RomLabels.h>
 #include <landstalker/misc/Literals.h>
 #include <landstalker/misc/Labels.h>
+#include "CodeShape.h"
 
 
 namespace Landstalker {
@@ -208,6 +210,8 @@ RoomData::RoomData(const std::filesystem::path& asm_file)
         throw std::runtime_error(std::string("Unable to load miscellaneous room data from \'") + asm_file.string() + '\'');
     }
     AsmLoadRoomEffects();
+    AsmLoadGameState();
+    AsmLoadRoomMusic();
     CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
     ResetTilesetDefaultPalettes();
@@ -258,6 +262,8 @@ RoomData::RoomData(const Rom& rom)
         throw std::runtime_error(std::string("Unable to load miscellaneous room data from ROM"));
     }
     RomLoadRoomEffects(rom);
+    RomLoadGameState(rom);
+    RomLoadRoomMusic(rom);
     CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
     ResetTilesetDefaultPalettes();
@@ -337,7 +343,16 @@ bool RoomData::Save(const std::filesystem::path& dir)
     if (!AsmSaveRoomEffects(dir))
     {
         throw std::runtime_error(std::string("Unable to save room effects to \'") + m_palette_anim_code_filename.string() +
-            "\' and \'" + m_tile_anim_code_filename.string() + '\'');
+            "\', \'" + m_tile_anim_code_filename.string() + "\' and \'" + RomLabels::Rooms::WARP_PAD_CODE_FILE + '\'');
+    }
+    if (!AsmSaveRoomMusic(dir))
+    {
+        throw std::runtime_error(std::string("Unable to save room music to \'") + RomLabels::Rooms::ROOM_MUSIC_CODE_FILE +
+            "\' and \'" + RomLabels::Rooms::WARP_PAD_CODE_FILE + '\'');
+    }
+    if (!AsmSaveGameState(dir))
+    {
+        throw std::runtime_error(std::string("Unable to save the game state's rules to the code"));
     }
     CommitAllChanges();
     return true;
@@ -488,6 +503,14 @@ bool RoomData::HasBeenModified() const
     {
         return true;
     }
+    if (m_room_music != m_room_music_orig)
+    {
+        return true;
+    }
+    if (m_game_state_rules != m_game_state_rules_orig || m_new_game_rules != m_new_game_rules_orig)
+    {
+        return true;
+    }
     
     return false;
 }
@@ -538,6 +561,14 @@ void RoomData::RefreshPendingWrites(const Rom& rom)
     if (!RomPrepareInjectRoomEffects(rom))
     {
         throw std::runtime_error(std::string("Unable to prepare room effects for ROM injection"));
+    }
+    if (!RomPrepareInjectRoomMusic(rom))
+    {
+        throw std::runtime_error(std::string("Unable to prepare room music for ROM injection"));
+    }
+    if (!RomPrepareInjectGameState(rom))
+    {
+        throw std::runtime_error(std::string("Unable to prepare the game state's rules for ROM injection"));
     }
 }
 
@@ -957,6 +988,17 @@ void RoomData::RemapRooms(const RoomIndexMap& mapping)
     {
         constant.second = IsRoomDeleted(mapping, constant.second) ? 0 : RemapRoom(mapping, constant.second);
     }
+    // The new game's rooms are operands, reset the same way.
+    if (m_new_game_rules)
+    {
+        for (auto* room : { &m_new_game_rules->location.room, &m_new_game_rules->intro_end.location.room })
+        {
+            if (*room < mapping.size())
+            {
+                *room = IsRoomDeleted(mapping, *room) ? 0 : RemapRoom(mapping, *room);
+            }
+        }
+    }
     m_warps.RemapRooms(mapping);
     m_chests.RemapRooms(mapping);
     m_doors.RemapRooms(mapping);
@@ -997,6 +1039,17 @@ void RoomData::RemapRooms(const RoomIndexMap& mapping)
         else
         {
             t->room = RemapRoom(mapping, t->room);
+        }
+    }
+    if (auto& n = m_room_effects.nole_warp_pad)
+    {
+        if (IsRoomDeleted(mapping, n->room))
+        {
+            n.reset();
+        }
+        else
+        {
+            n->room = RemapRoom(mapping, n->room);
         }
     }
 }
@@ -2544,6 +2597,9 @@ void RoomData::CommitAllChanges()
     m_big_tree_list_orig = m_big_tree_list;
     m_lantern_flag_list_orig = m_lantern_flag_list;
     m_room_effects_orig = m_room_effects;
+    m_room_music_orig = m_room_music;
+    m_game_state_rules_orig = m_game_state_rules;
+    m_new_game_rules_orig = m_new_game_rules;
     m_pending_writes.clear();
 }
 
@@ -4329,6 +4385,325 @@ OperandValue HexOperand(int64_t value, int digits)
     return std::make_pair(value, StrPrintf("$%0*llX", digits, static_cast<unsigned long long>(value)));
 }
 
+const char* const WARP_PAD_KEY = "warp_pad";
+const char* const NOLE_WARP_VALUE = "nole_warp";
+const char* const ROOM_MUSIC_TRACKS_KEY = "tracks";
+const char* const ROOM_MUSIC_TREE_WARP_TRACK_KEY = "tree_warp_track";
+const char* const ROOM_MUSIC_SILENT_KEY = "silent_while_flag";
+const char* const ROOM_MUSIC_SWAPS_KEY = "swaps";
+const char* const ROOM_MUSIC_SWAP_TRACK_KEY = "track";
+const char* const ROOM_MUSIC_SWAP_FLAG_KEY = "flag";
+const char* const ROOM_MUSIC_SWAP_PLAYS_KEY = "plays";
+
+// LoadRoomMusic from its entry to move.b d0,(g_BGM).l: nothing while the intro's flag is set, then
+// the table's track, swapped twice. The table load's displacement is checked with the table
+// (CheckRomRoomMusicCode).
+const CodeShape::Shape& RoomMusicShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CodeShape::Shape shape{ L::ROOM_MUSIC_ROUTINE, L::ROOM_MUSIC_CODE_FILE, L::ROOM_MUSIC_CODE, {
+        { "0839 {silent:f}",   "testflag", { "{silent}" } },
+        { "663e",              "bne.s",    { "_musicDone" } },
+        { "1039 00ff 1140",    "move.b",   { "(g_RoomBGM).l", "d0" } },
+        { "4880",              "ext.w",    { "d0" } },
+        { "103b ????",         "move.b",   { "RoomMusicLUT(pc,d0.w)", "d0" } },
+        { "0c00 {track0:b}",   "cmpi.b",   { "#{track0}", "d0" } },
+        { "660e",              "bne.s",    { "_chkOverworld" } },
+        { "0839 {flag0:f}",    "testflag", { "{flag0}" } },
+        { "6704",              "beq.s",    { "_chkOverworld" } },
+        { "103c {plays0:b}",   "move.b",   { "#{plays0}", "d0" } },
+        { "0c00 {track1:b}",   "cmpi.b",   { "#{track1}", "d0" } },
+        { "660e",              "bne.s",    { "_playMusic" } },
+        { "0839 {flag1:f}",    "testflag", { "{flag1}" } },
+        { "6704",              "beq.s",    { "_playMusic" } },
+        { "103c {plays1:b}",   "move.b",   { "#{plays1}", "d0" } },
+        { "13c0 00ff 1156",    "move.b",   { "d0", "(g_BGM).l" } },
+    }, { { "silent", "FLAG_" }, { "flag0", "FLAG_" }, { "flag1", "FLAG_" }, { "track0", "SND_" }, { "plays0", "SND_" },
+         { "track1", "SND_" }, { "plays1", "SND_" } } };
+    return shape;
+}
+
+void ReadRoomMusicCode(const CodeShape::Values& values, RoomData::RoomMusic& music)
+{
+    music.silent_while_flag = static_cast<uint16_t>(values.at("silent"));
+    for (std::size_t i = 0; i < music.swaps.size(); ++i)
+    {
+        const std::string n = std::to_string(i);
+        music.swaps[i] = { static_cast<uint8_t>(values.at("track" + n)), static_cast<uint16_t>(values.at("flag" + n)),
+            static_cast<uint8_t>(values.at("plays" + n)) };
+    }
+}
+
+// Why the music's flags can't be written (a flag past those the operand can name, or the game's
+// flags, if known), or nullopt
+std::optional<std::string> RoomMusicFlagsProblem(const RoomData::RoomMusic& music, std::optional<uint16_t> flag_count)
+{
+    const int flags = flag_count ? *flag_count : static_cast<int>(CodeShape::FLAG_BYTES_ADDRESSABLE * 8);
+    std::vector<uint16_t> used = { music.silent_while_flag };
+    for (const auto& swap : music.swaps)
+    {
+        used.push_back(swap.flag);
+    }
+    for (const uint16_t flag : used)
+    {
+        if (flag >= flags)
+        {
+            return StrPrintf("The room music's flag 0x%03X is not one of the game's %d flags.", flag, flags);
+        }
+    }
+    return std::nullopt;
+}
+
+CodeShape::Values RoomMusicCodeValues(const RoomData::RoomMusic& music)
+{
+    CodeShape::Values values = { { "silent", music.silent_while_flag } };
+    for (std::size_t i = 0; i < music.swaps.size(); ++i)
+    {
+        const std::string n = std::to_string(i);
+        values["track" + n] = music.swaps[i].track;
+        values["flag" + n] = music.swaps[i].flag;
+        values["plays" + n] = music.swaps[i].plays;
+    }
+    return values;
+}
+
+// The code HandleFloorWarpPad and LoadRoomMusic are read from, as the stock routines have it.
+// HandleFloorWarpPad: cmpi.w #room,(g_CurrentRoom).l / bne.s _padWarp, then at _padWarp
+// cmpi.b #track,(g_BGM).l / beq.s _treeWarp. LoadRoomMusic: move.b (g_RoomBGM).l,d0 /
+// ext.w d0 / move.b RoomMusicLUT(pc,d0.w),d0, whose brief extension word indexes by d0.w
+// (high byte 0) and holds the table's 8-bit displacement.
+constexpr uint16_t OP_CMPI_B_ABS_L = 0x0C39;
+constexpr uint16_t OP_BNE_S = 0x6600;
+constexpr uint16_t OP_BEQ_S = 0x6700;
+constexpr uint16_t BRANCH_OPCODE_MASK = 0xFF00;
+constexpr uint32_t WARP_PAD_ROOM_TO_BRANCH = 6;
+constexpr uint32_t WARP_PAD_TRACK_TO_BRANCH = 6;
+constexpr uint16_t OP_MOVE_B_ABS_L_TO_D0 = 0x1039;
+constexpr uint16_t OP_EXT_W_D0 = 0x4880;
+constexpr uint16_t OP_MOVE_B_PC_INDEX_TO_D0 = 0x103B;
+constexpr uint16_t EXT_INDEX_D0_W = 0x0000;
+
+std::string RomAddressText(uint32_t address)
+{
+    return StrPrintf("$%06X", address);
+}
+
+// Throws, saying what is not as expected, unless HandleFloorWarpPad's room and track tests are
+// the stock code.
+void CheckRomWarpPadCode(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    if (!rom.address_exists(L::NOLE_WARP_ROOM_CHECK) || !rom.address_exists(L::TREE_WARP_TRACK_CHECK))
+    {
+        throw std::runtime_error("this library has no address for " + L::WARP_PAD_ROUTINE + "'s room and track tests");
+    }
+    const uint32_t room = rom.get_address(L::NOLE_WARP_ROOM_CHECK);
+    const uint32_t track = rom.get_address(L::TREE_WARP_TRACK_CHECK);
+    const uint16_t bne = rom.read<uint16_t>(room + WARP_PAD_ROOM_TO_BRANCH);
+    const auto bne_target = static_cast<uint32_t>(room + WARP_PAD_ROOM_TO_BRANCH + 2 + static_cast<int8_t>(bne & 0xFF));
+    if (rom.read<uint16_t>(room - 2) != OP_CMPI_W_ABS_L || (bne & BRANCH_OPCODE_MASK) != OP_BNE_S || bne_target != track - 2 ||
+        rom.read<uint16_t>(track - 2) != OP_CMPI_B_ABS_L || rom.read<uint16_t>(track) > 0xFF ||
+        (rom.read<uint16_t>(track + WARP_PAD_TRACK_TO_BRANCH) & BRANCH_OPCODE_MASK) != OP_BEQ_S)
+    {
+        throw std::runtime_error(L::WARP_PAD_ROUTINE + "'s room and track tests (" + L::WARP_PAD_CODE_FILE + ") at " +
+            RomAddressText(room - 2) + " aren't the code this library knows");
+    }
+}
+
+// The table LoadRoomMusic reads. Throws, saying what is not as expected, unless the load is the
+// stock code and reads the table's section.
+uint32_t CheckRomRoomMusicCode(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    if (!rom.address_exists(L::ROOM_MUSIC_TABLE_LOAD) || !rom.section_exists(L::ROOM_MUSIC_TABLE_SECTION))
+    {
+        throw std::runtime_error("this library has no address for " + L::ROOM_MUSIC_ROUTINE + "'s table");
+    }
+    const uint32_t load = rom.get_address(L::ROOM_MUSIC_TABLE_LOAD);
+    const auto section = rom.get_section(L::ROOM_MUSIC_TABLE_SECTION);
+    const uint16_t extension = rom.read<uint16_t>(load + 2);
+    const auto table = static_cast<uint32_t>(load + 2 + static_cast<int8_t>(extension & 0xFF));
+    if (rom.read<uint16_t>(load - 8) != OP_MOVE_B_ABS_L_TO_D0 || rom.read<uint16_t>(load - 2) != OP_EXT_W_D0 ||
+        rom.read<uint16_t>(load) != OP_MOVE_B_PC_INDEX_TO_D0 || (extension & 0xFF00) != EXT_INDEX_D0_W ||
+        table != section.begin || section.size() != RoomData::ROOM_MUSIC_TRACKS)
+    {
+        throw std::runtime_error(L::ROOM_MUSIC_ROUTINE + "'s " + L::ROOM_MUSIC_TABLE + " (" + L::ROOM_MUSIC_CODE_FILE + ") at " +
+            RomAddressText(load) + " isn't the code this library knows");
+    }
+    return table;
+}
+
+bool IsLabelLine(const std::string& text, std::string* label = nullptr)
+{
+    const std::size_t colon = text.find(':');
+    const bool is_label = !text.empty() && !std::isspace(static_cast<unsigned char>(text.front())) && text.front() != ';' &&
+        colon != std::string::npos && colon > 0 && text.find_first_of(" \t;") > colon;
+    if (is_label && label)
+    {
+        *label = text.substr(0, colon);
+    }
+    return is_label;
+}
+
+// The lines of HandleFloorWarpPad holding the room and track tests.
+struct WarpPadCodeLines
+{
+    CodeLine room;
+    CodeLine track;
+};
+
+// Throws, saying what is not as expected, unless HandleFloorWarpPad has the stock shape:
+// cmpi.w #room,(g_CurrentRoom).l / bne.s <label>, once, and <label> directly before
+// cmpi.b #track,(g_BGM).l / beq.s, once.
+WarpPadCodeLines FindWarpPadCode(const std::vector<std::string>& lines)
+{
+    namespace L = RomLabels::Rooms;
+    const auto code = FindRoutine(lines, L::WARP_PAD_ROUTINE);
+    const auto tests = [&](const std::string& mnemonic, const std::string& address, const std::string& branch)
+    {
+        std::vector<std::size_t> found;
+        for (std::size_t i = 0; i + 1 < code.size(); ++i)
+        {
+            if (code[i].mnemonic == mnemonic && code[i].operands.size() == 2 && IsImmediate(code[i]) &&
+                code[i].operands[1] == address && code[i + 1].mnemonic == branch && code[i + 1].operands.size() == 1)
+            {
+                found.push_back(i);
+            }
+        }
+        return found;
+    };
+    const auto rooms = tests("cmpi.w", "(g_CurrentRoom).l", "bne.s");
+    const auto tracks = tests("cmpi.b", "(g_BGM).l", "beq.s");
+    if (rooms.size() != 1 || tracks.size() != 1)
+    {
+        throw std::runtime_error(L::WARP_PAD_ROUTINE + " (" + L::WARP_PAD_CODE_FILE + ") doesn't test the room with "
+            "cmpi.w #room,(g_CurrentRoom).l / bne.s and the music with cmpi.b #track,(g_BGM).l / beq.s, once each");
+    }
+    // The room test branches to the track test: the label just before it, past blank and
+    // comment lines.
+    const auto& room = code[rooms.front()];
+    const auto& track = code[tracks.front()];
+    std::string label;
+    for (std::size_t i = track.line; i-- > 0;)
+    {
+        const std::string text = Trim(lines[i]);
+        if (text.empty() || text.front() == ';')
+        {
+            continue;
+        }
+        IsLabelLine(lines[i], &label);
+        break;
+    }
+    if (label != code[rooms.front() + 1].operands.front())
+    {
+        throw std::runtime_error(L::WARP_PAD_ROUTINE + " (" + L::WARP_PAD_CODE_FILE + ")'s room test doesn't branch to its "
+            "music test");
+    }
+    return { room, track };
+}
+
+// The dc.b lines of LoadRoomMusic's table, the first on the label's own line
+// ("RoomMusicLUT: dc.b ..."), parsed as if the label were blank so that operand positions hold
+// for the line as it is. Throws, saying what is not as expected, unless LoadRoomMusic reads the
+// table with move.b (g_RoomBGM).l,d0 / ext.w d0 / move.b RoomMusicLUT(pc,d0.w),d0, once, and the
+// table is ROOM_MUSIC_TRACKS bytes of dc.b.
+std::vector<CodeLine> FindRoomMusicTable(const std::vector<std::string>& lines)
+{
+    namespace L = RomLabels::Rooms;
+    const auto code = FindRoutine(lines, L::ROOM_MUSIC_ROUTINE);
+    const std::string load = L::ROOM_MUSIC_TABLE + "(pc,d0.w)";
+    int loads = 0;
+    for (std::size_t i = 2; i < code.size(); ++i)
+    {
+        const auto& line = code[i];
+        if (line.mnemonic == "move.b" && line.operands == std::vector<std::string>{ load, "d0" } &&
+            code[i - 1].mnemonic == "ext.w" && code[i - 1].operands == std::vector<std::string>{ "d0" } &&
+            code[i - 2].mnemonic == "move.b" && code[i - 2].operands == std::vector<std::string>{ "(g_RoomBGM).l", "d0" })
+        {
+            ++loads;
+        }
+    }
+    if (loads != 1)
+    {
+        throw std::runtime_error(L::ROOM_MUSIC_ROUTINE + " (" + L::ROOM_MUSIC_CODE_FILE + ") doesn't read move.b (g_RoomBGM).l,d0 / "
+            "ext.w d0 / move.b " + load + ",d0, once");
+    }
+    std::vector<CodeLine> table;
+    bool found = false;
+    std::size_t bytes = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i)
+    {
+        std::string label;
+        std::string text = lines[i];
+        if (IsLabelLine(text, &label))
+        {
+            if (found)
+            {
+                break;
+            }
+            if (label != L::ROOM_MUSIC_TABLE)
+            {
+                continue;
+            }
+            found = true;
+            text = std::string(label.size() + 1, ' ') + text.substr(label.size() + 1);
+        }
+        if (!found)
+        {
+            continue;
+        }
+        const auto line = AsmSource::ParseCodeLine(text, i);
+        if (!line)
+        {
+            continue;
+        }
+        if (line->mnemonic != "dc.b" || line->operands.empty() || bytes >= RoomData::ROOM_MUSIC_TRACKS)
+        {
+            break;
+        }
+        table.push_back(*line);
+        bytes += line->operands.size();
+    }
+    if (!found)
+    {
+        throw std::runtime_error(L::ROOM_MUSIC_CODE_FILE + " has no " + L::ROOM_MUSIC_TABLE + " label");
+    }
+    if (bytes != RoomData::ROOM_MUSIC_TRACKS)
+    {
+        throw std::runtime_error(L::ROOM_MUSIC_TABLE + " (" + L::ROOM_MUSIC_CODE_FILE + StrPrintf(") isn't %d bytes of dc.b",
+            static_cast<int>(RoomData::ROOM_MUSIC_TRACKS)));
+    }
+    return table;
+}
+
+// The name a constant of the disassembly gives value (the first, by name, of those starting
+// with prefix), or value in hex if none does.
+std::string ConstantOperand(const std::map<std::string, std::string>& defines, const std::string& prefix, int64_t value, int digits)
+{
+    for (const auto& define : defines)
+    {
+        if (define.first.compare(0, prefix.size(), prefix) == 0 && AsmFile::ParseValue(define.first, defines) == value)
+        {
+            return define.first;
+        }
+    }
+    return StrPrintf("$%0*llX", digits, static_cast<unsigned long long>(value));
+}
+
+bool WriteAsmLines(const std::filesystem::path& target, const std::vector<std::string>& lines)
+{
+    if (!CreateDirectoryTree(target))
+    {
+        return false;
+    }
+    std::ofstream ofs(target, std::ios::binary);
+    for (const auto& line : lines)
+    {
+        ofs << line << '\n';
+    }
+    return ofs.good();
+}
+
 } // namespace
 
 const RoomData::RoomEffects& RoomData::GetRoomEffects() const
@@ -4338,7 +4713,25 @@ const RoomData::RoomEffects& RoomData::GetRoomEffects() const
 
 bool RoomData::HasRoomEffectsCode() const
 {
-    return m_palette_anim_code && m_tile_anim_code;
+    return m_palette_anim_code && m_tile_anim_code && m_warp_pad_code;
+}
+
+std::vector<std::string> RoomData::GetUnrecognisedRoomEffectsRoutines() const
+{
+    std::vector<std::string> routines;
+    if (!m_palette_anim_code)
+    {
+        routines.push_back(RomLabels::Rooms::PALETTE_ANIM_ROUTINE);
+    }
+    if (!m_tile_anim_code)
+    {
+        routines.push_back(RomLabels::Rooms::TILE_ANIM_ROUTINE);
+    }
+    if (!m_warp_pad_code)
+    {
+        routines.push_back(RomLabels::Rooms::WARP_PAD_ROUTINE);
+    }
+    return routines;
 }
 
 std::optional<std::string> RoomData::CheckRoomEffects(const RoomEffects& effects) const
@@ -4380,6 +4773,17 @@ std::optional<std::string> RoomData::CheckRoomEffects(const RoomEffects& effects
             return std::string("Tile animation frame count must be at least 1.");
         }
     }
+    if (const auto& n = effects.nole_warp_pad)
+    {
+        if (!m_warp_pad_code)
+        {
+            return "The warp pad routine (" + RomLabels::Rooms::WARP_PAD_ROUTINE + ") was not recognised, so it cannot be changed.";
+        }
+        if (n->room >= m_roomlist.size())
+        {
+            return "Nole warp pad room " + std::to_string(n->room) + " does not exist.";
+        }
+    }
     return std::nullopt;
 }
 
@@ -4396,7 +4800,8 @@ bool RoomData::SetRoomEffects(const RoomEffects& effects)
 bool RoomData::HasRoomEffects(uint16_t room) const
 {
     return (m_room_effects.palette_animation && m_room_effects.palette_animation->room == room) ||
-        (m_room_effects.tile_animation_frame_count && m_room_effects.tile_animation_frame_count->room == room);
+        (m_room_effects.tile_animation_frame_count && m_room_effects.tile_animation_frame_count->room == room) ||
+        (m_room_effects.nole_warp_pad && m_room_effects.nole_warp_pad->room == room);
 }
 
 std::string RoomData::GetRoomEffectsYaml() const
@@ -4409,6 +4814,10 @@ std::string RoomData::GetRoomEffectsYaml() const
     if (m_room_effects.tile_animation_frame_count)
     {
         rooms.insert(m_room_effects.tile_animation_frame_count->room);
+    }
+    if (m_room_effects.nole_warp_pad)
+    {
+        rooms.insert(m_room_effects.nole_warp_pad->room);
     }
     YAML::Emitter out;
     out << YAML::BeginMap;
@@ -4433,6 +4842,11 @@ std::string RoomData::GetRoomEffectsYaml() const
         if (t && t->room == room)
         {
             out << YAML::Key << TILE_ANIMATION_FRAME_COUNT_KEY << YAML::Value << static_cast<int>(t->frame_count);
+        }
+        const auto& n = m_room_effects.nole_warp_pad;
+        if (n && n->room == room)
+        {
+            out << YAML::Key << WARP_PAD_KEY << YAML::Value << NOLE_WARP_VALUE;
         }
         out << YAML::EndMap;
     }
@@ -4539,6 +4953,18 @@ bool RoomData::ApplyRoomEffectsYaml(const std::string& yaml, std::string* error)
                     t.frame_count = static_cast<uint8_t>(read_int(effect.second, where, 1, 0xFF));
                     effects.tile_animation_frame_count = t;
                 }
+                else if (key == WARP_PAD_KEY)
+                {
+                    if (effects.nole_warp_pad)
+                    {
+                        return fail(std::string("Only one room can have a ") + WARP_PAD_KEY + " of " + NOLE_WARP_VALUE + '.');
+                    }
+                    if (!effect.second.IsScalar() || effect.second.as<std::string>() != NOLE_WARP_VALUE)
+                    {
+                        return fail(where + " must be " + NOLE_WARP_VALUE + ", the only warp pad transition a room can choose.");
+                    }
+                    effects.nole_warp_pad = NoleWarpPadEffect{ room->index };
+                }
                 else
                 {
                     return fail("Room '" + name + "' has an unknown effect '" + key + "'.");
@@ -4564,6 +4990,7 @@ bool RoomData::RomLoadRoomEffects(const Rom& rom)
     m_room_effects = RoomEffects();
     m_palette_anim_code = false;
     m_tile_anim_code = false;
+    m_warp_pad_code = false;
     // The labels name each immediate operand, which follows its instruction's opcode
     // word - except the phase shift, which is a count inside the opcode word it names.
     const auto has = [&](const std::string& label) { return rom.address_exists(label); };
@@ -4605,6 +5032,19 @@ bool RoomData::RomLoadRoomEffects(const Rom& rom)
             m_room_effects.tile_animation_frame_count = TileAnimationFrameCountEffect{ room, frame_count };
         }
     }
+    try
+    {
+        CheckRomWarpPadCode(rom);
+        m_warp_pad_code = true;
+        const uint16_t room = operand16(NOLE_WARP_ROOM_CHECK);
+        if (room < m_roomlist.size())
+        {
+            m_room_effects.nole_warp_pad = NoleWarpPadEffect{ room };
+        }
+    }
+    catch (const std::exception&)
+    {
+    }
     m_room_effects_orig = m_room_effects;
     return true;
 }
@@ -4641,10 +5081,15 @@ bool RoomData::RomPrepareInjectRoomEffects(const Rom& /*rom*/)
             m_pending_writes.push_back({ TILE_ANIM_FRAME_COUNT, OperandBytes(t->frame_count) });
         }
     }
+    if (m_warp_pad_code)
+    {
+        const auto& n = m_room_effects.nole_warp_pad;
+        m_pending_writes.push_back({ NOLE_WARP_ROOM_CHECK, OperandBytes(n ? n->room : NO_ROOM) });
+    }
     return true;
 }
 
-int64_t RoomData::ParseRoomEffectOperand(const std::string& operand) const
+int64_t RoomData::ParseRoomEffectOperand(const std::string& operand, const std::map<std::string, std::string>& defines) const
 {
     const std::string text = Trim(operand.substr(!operand.empty() && operand.front() == '#' ? 1 : 0));
     const auto constant = m_room_constants.find(text);
@@ -4652,7 +5097,21 @@ int64_t RoomData::ParseRoomEffectOperand(const std::string& operand) const
     {
         return constant->second;
     }
-    return AsmFile::ParseValue(text, {});
+    return AsmFile::ParseValue(text, defines);
+}
+
+std::map<std::string, std::string> RoomData::LoadRoomEffectDefines() const
+{
+    try
+    {
+        return AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+    }
+    catch (const std::exception&)
+    {
+        // An operand naming a constant of the disassembly's then isn't understood, and its
+        // routine isn't recognised (HasRoomEffectsCode)
+        return {};
+    }
 }
 
 bool RoomData::AsmLoadRoomEffects()
@@ -4660,6 +5119,7 @@ bool RoomData::AsmLoadRoomEffects()
     m_room_effects = RoomEffects();
     m_palette_anim_code = false;
     m_tile_anim_code = false;
+    m_warp_pad_code = false;
     if (m_palette_anim_code_filename.empty())
     {
         m_palette_anim_code_filename = RomLabels::Rooms::PALETTE_ANIM_CODE_FILE;
@@ -4669,6 +5129,8 @@ bool RoomData::AsmLoadRoomEffects()
         m_tile_anim_code_filename = RomLabels::Rooms::TILE_ANIM_CODE_FILE;
     }
     const auto room_exists = [&](int64_t room) { return room >= 0 && room < static_cast<int64_t>(m_roomlist.size()); };
+    const auto defines = LoadRoomEffectDefines();
+    const auto operand_value = [&](const std::string& operand) { return ParseRoomEffectOperand(operand, defines); };
     // A project whose code differs from the stock routines simply has no room effects:
     // nothing here fails the load.
     try
@@ -4677,12 +5139,12 @@ bool RoomData::AsmLoadRoomEffects()
             RomLabels::Rooms::PALETTE_ANIM_ROUTINE), PALETTE_ANIMATION_INSTRUCTIONS);
         if (!code.empty())
         {
-            const int64_t room = ParseRoomEffectOperand(code[0].operands[0]);
-            const int64_t step_mask = ParseRoomEffectOperand(code[1].operands[0]);
-            const int64_t phase_mask = ParseRoomEffectOperand(code[2].operands[0]);
-            const int64_t shift = ParseRoomEffectOperand(code[3].operands[0]);
-            const int64_t cram1 = ParseRoomEffectOperand(code[4].operands[0]);
-            const int64_t cram2 = ParseRoomEffectOperand(code[5].operands[0]);
+            const int64_t room = operand_value(code[0].operands[0]);
+            const int64_t step_mask = operand_value(code[1].operands[0]);
+            const int64_t phase_mask = operand_value(code[2].operands[0]);
+            const int64_t shift = operand_value(code[3].operands[0]);
+            const int64_t cram1 = operand_value(code[4].operands[0]);
+            const int64_t cram2 = operand_value(code[5].operands[0]);
             std::optional<uint16_t> frame_delay;
             if (step_mask >= 0 && step_mask <= 0xFF && phase_mask >= 0 && phase_mask <= 0xFFFF && shift >= 1 && shift <= 8)
             {
@@ -4714,8 +5176,8 @@ bool RoomData::AsmLoadRoomEffects()
             RomLabels::Rooms::TILE_ANIM_ROUTINE), TILE_ANIMATION_INSTRUCTIONS);
         if (!code.empty())
         {
-            const int64_t room = ParseRoomEffectOperand(code[0].operands[0]);
-            const int64_t frame_count = ParseRoomEffectOperand(code[1].operands[0]);
+            const int64_t room = operand_value(code[0].operands[0]);
+            const int64_t frame_count = operand_value(code[1].operands[0]);
             if (room >= 0 && room <= 0xFFFF && frame_count >= 0 && frame_count <= 0xFF)
             {
                 m_tile_anim_code = true;
@@ -4724,6 +5186,22 @@ bool RoomData::AsmLoadRoomEffects()
                     m_room_effects.tile_animation_frame_count = TileAnimationFrameCountEffect{
                         static_cast<uint16_t>(room), static_cast<uint8_t>(frame_count) };
                 }
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+    }
+    try
+    {
+        const auto code = FindWarpPadCode(ReadLines(GetBasePath() / RomLabels::Rooms::WARP_PAD_CODE_FILE));
+        const int64_t room = operand_value(code.room.operands[0]);
+        if (room >= 0 && room <= 0xFFFF)
+        {
+            m_warp_pad_code = true;
+            if (room_exists(room))
+            {
+                m_room_effects.nole_warp_pad = NoleWarpPadEffect{ static_cast<uint16_t>(room) };
             }
         }
     }
@@ -4740,6 +5218,8 @@ bool RoomData::AsmSaveRoomEffects(const std::filesystem::path& dir)
     // exactly as it was - formatting, comments and constant names included. A rewritten
     // line's comment may describe the old value, so it is replaced by the one given for
     // that operand, or removed if none is.
+    const auto defines = LoadRoomEffectDefines();
+    const auto operand_value = [&](const std::string& operand) { return ParseRoomEffectOperand(operand, defines); };
     const auto patch = [&](const std::filesystem::path& filename, const std::string& routine,
         const std::vector<std::string>& mnemonics, const std::vector<OperandValue>& operands,
         const std::vector<std::string>& comments)
@@ -4755,7 +5235,7 @@ bool RoomData::AsmSaveRoomEffects(const std::filesystem::path& dir)
         bool changed = false;
         for (std::size_t i = 0; i < code.size() && i < operands.size(); ++i)
         {
-            if (!operands[i] || ParseRoomEffectOperand(code[i].operands[0]) == operands[i]->first)
+            if (!operands[i] || operand_value(code[i].operands[0]) == operands[i]->first)
             {
                 continue;
             }
@@ -4839,7 +5319,1750 @@ bool RoomData::AsmSaveRoomEffects(const std::filesystem::path& dir)
                 return false;
             }
         }
+        if (m_warp_pad_code)
+        {
+            const auto& n = m_room_effects.nole_warp_pad;
+            const auto operand = n ? room_operand(n->room) : HexOperand(NO_ROOM, 4);
+            const auto target = dir / RomLabels::Rooms::WARP_PAD_CODE_FILE;
+            const bool in_place = std::filesystem::exists(target);
+            auto lines = ReadLines(in_place ? target : GetBasePath() / RomLabels::Rooms::WARP_PAD_CODE_FILE);
+            const auto code = FindWarpPadCode(lines);
+            if (operand_value(code.room.operands[0]) != operand->first)
+            {
+                AsmSource::ReplaceOperand(lines, code.room, '#' + operand->second);
+                AsmSource::SetComment(lines, code.room.line, room_comment(n));
+            }
+            else if (in_place)
+            {
+                return true;
+            }
+            if (!WriteAsmLines(target, lines))
+            {
+                return false;
+            }
+        }
         return true;
+    }
+    catch (const std::exception&)
+    {
+    }
+    return false;
+}
+
+const std::optional<RoomData::RoomMusic>& RoomData::GetRoomMusic() const
+{
+    return m_room_music;
+}
+
+const std::string& RoomData::GetRoomMusicError() const
+{
+    return m_room_music_error;
+}
+
+std::optional<std::string> RoomData::CheckRoomMusic(const std::optional<RoomMusic>& music) const
+{
+    if (!music)
+    {
+        if (m_room_music_orig)
+        {
+            return std::string("The room music cannot be removed: the code always plays it.");
+        }
+        return std::nullopt;
+    }
+    if (!m_room_music_orig)
+    {
+        return "The room music code was not recognised (" + m_room_music_error + "), so its music cannot be set.";
+    }
+    return RoomMusicFlagsProblem(*music, GetFlagCount());
+}
+
+bool RoomData::SetRoomMusic(const std::optional<RoomMusic>& music)
+{
+    if (CheckRoomMusic(music))
+    {
+        return false;
+    }
+    m_room_music = music;
+    return true;
+}
+
+std::string RoomData::GetRoomMusicYaml() const
+{
+    const auto hex = [](uint8_t value) { return StrPrintf("0x%02X", value); };
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    if (m_room_music)
+    {
+        out << YAML::Key << ROOM_MUSIC_TRACKS_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
+        for (const auto track : m_room_music->tracks)
+        {
+            out << hex(track);
+        }
+        out << YAML::EndSeq;
+        out << YAML::Comment("the sound command for each room music index");
+        out << YAML::Key << ROOM_MUSIC_TREE_WARP_TRACK_KEY << YAML::Value << hex(m_room_music->tree_warp_track);
+        out << YAML::Comment("warp pads play the tree warp while this plays");
+        out << YAML::Key << ROOM_MUSIC_SILENT_KEY << YAML::Value << StrPrintf("0x%03X", m_room_music->silent_while_flag);
+        out << YAML::Comment("nothing plays while this flag is set");
+        out << YAML::Key << ROOM_MUSIC_SWAPS_KEY << YAML::Value << YAML::BeginSeq;
+        for (const auto& swap : m_room_music->swaps)
+        {
+            out << YAML::Flow << YAML::BeginMap;
+            out << YAML::Key << ROOM_MUSIC_SWAP_TRACK_KEY << YAML::Value << hex(swap.track);
+            out << YAML::Key << ROOM_MUSIC_SWAP_FLAG_KEY << YAML::Value << StrPrintf("0x%03X", swap.flag);
+            out << YAML::Key << ROOM_MUSIC_SWAP_PLAYS_KEY << YAML::Value << hex(swap.plays);
+            out << YAML::EndMap;
+            const auto name = Labels::Get(Labels::C_FLAGS, swap.flag);
+            out << YAML::Comment("then: this track plays that once the flag is set" +
+                (name ? " (" + wstr_to_utf8(*name) + ")" : std::string()));
+        }
+        out << YAML::EndSeq;
+    }
+    out << YAML::EndMap;
+    return std::string(out.c_str()) + "\n";
+}
+
+bool RoomData::ApplyRoomMusicYaml(const std::string& yaml, std::string* error)
+{
+    const auto fail = [&](const std::string& reason)
+    {
+        if (error)
+        {
+            *error = reason;
+        }
+        Debug("Room music not applied: " + reason);
+        return false;
+    };
+    const auto read_byte = [](const YAML::Node& node, const std::string& what)
+    {
+        int value = 0;
+        if (!node || !node.IsScalar() || !YAML::convert<int>::decode(node, value) || value < 0 || value > 0xFF)
+        {
+            throw std::runtime_error(what + " must be a number between 0 and 255.");
+        }
+        return static_cast<uint8_t>(value);
+    };
+    std::optional<RoomMusic> music;
+    try
+    {
+        const YAML::Node root = YAML::Load(yaml);
+        if (!root.IsNull() && !root.IsMap())
+        {
+            return fail("The room music must be a map.");
+        }
+        if (root.size() > 0)
+        {
+            // Every key once: yaml-cpp keeps a repeated key, and node[key] would quietly give its
+            // first value.
+            const std::vector<std::string> keys = { ROOM_MUSIC_TRACKS_KEY, ROOM_MUSIC_TREE_WARP_TRACK_KEY, ROOM_MUSIC_SILENT_KEY,
+                ROOM_MUSIC_SWAPS_KEY };
+            std::set<std::string> seen;
+            for (const auto& entry : root)
+            {
+                const auto key = entry.first.as<std::string>();
+                if (std::find(keys.cbegin(), keys.cend(), key) == keys.cend())
+                {
+                    return fail("The room music has an unknown key '" + key + "'.");
+                }
+                if (!seen.insert(key).second)
+                {
+                    return fail("The room music has '" + key + "' twice.");
+                }
+            }
+            for (const auto& key : keys)
+            {
+                if (!root[key])
+                {
+                    return fail("The room music lacks '" + key + "'.");
+                }
+            }
+            RoomMusic m;
+            const auto& tracks = root[ROOM_MUSIC_TRACKS_KEY];
+            if (!tracks.IsSequence() || tracks.size() != m.tracks.size())
+            {
+                return fail(StrPrintf("%s must list %d tracks.", ROOM_MUSIC_TRACKS_KEY, static_cast<int>(m.tracks.size())));
+            }
+            for (std::size_t i = 0; i < m.tracks.size(); ++i)
+            {
+                m.tracks[i] = read_byte(tracks[i], ROOM_MUSIC_TRACKS_KEY);
+            }
+            m.tree_warp_track = read_byte(root[ROOM_MUSIC_TREE_WARP_TRACK_KEY], ROOM_MUSIC_TREE_WARP_TRACK_KEY);
+            const auto read_flag = [](const YAML::Node& node, const std::string& what)
+            {
+                int value = 0;
+                if (!node || !node.IsScalar() || !YAML::convert<int>::decode(node, value) || value < 0 || value > 0xFFFF)
+                {
+                    throw std::runtime_error(what + " must be a flag, a number between 0 and 65535.");
+                }
+                return static_cast<uint16_t>(value);
+            };
+            m.silent_while_flag = read_flag(root[ROOM_MUSIC_SILENT_KEY], ROOM_MUSIC_SILENT_KEY);
+            const auto& swaps = root[ROOM_MUSIC_SWAPS_KEY];
+            if (!swaps.IsSequence() || swaps.size() != m.swaps.size())
+            {
+                return fail(StrPrintf("%s must list %d swaps: the code has that many.", ROOM_MUSIC_SWAPS_KEY, static_cast<int>(m.swaps.size())));
+            }
+            for (std::size_t i = 0; i < m.swaps.size(); ++i)
+            {
+                const auto& swap = swaps[i];
+                const std::string where = StrPrintf("%s[%d]", ROOM_MUSIC_SWAPS_KEY, static_cast<int>(i));
+                const std::vector<std::string> swap_keys = { ROOM_MUSIC_SWAP_TRACK_KEY, ROOM_MUSIC_SWAP_FLAG_KEY, ROOM_MUSIC_SWAP_PLAYS_KEY };
+                if (!swap.IsMap())
+                {
+                    return fail(where + " must be a map.");
+                }
+                std::set<std::string> swap_seen;
+                for (const auto& entry : swap)
+                {
+                    const auto key = entry.first.as<std::string>();
+                    if (std::find(swap_keys.cbegin(), swap_keys.cend(), key) == swap_keys.cend() || !swap_seen.insert(key).second)
+                    {
+                        return fail(where + " has an unknown or repeated key '" + key + "'.");
+                    }
+                }
+                if (swap_seen.size() != swap_keys.size())
+                {
+                    return fail(where + " must give track, flag and plays.");
+                }
+                m.swaps[i].track = read_byte(swap[ROOM_MUSIC_SWAP_TRACK_KEY], where + ".track");
+                m.swaps[i].flag = read_flag(swap[ROOM_MUSIC_SWAP_FLAG_KEY], where + ".flag");
+                m.swaps[i].plays = read_byte(swap[ROOM_MUSIC_SWAP_PLAYS_KEY], where + ".plays");
+            }
+            music = m;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        return fail(e.what());
+    }
+    if (const auto reason = CheckRoomMusic(music))
+    {
+        return fail(*reason);
+    }
+    m_room_music = music;
+    return true;
+}
+
+bool RoomData::RomLoadRoomMusic(const Rom& rom)
+{
+    // Code that differs from the stock routines (a modified ROM) simply has no music: nothing
+    // here fails the load.
+    m_room_music.reset();
+    m_room_music_error.clear();
+    try
+    {
+        RoomMusic m;
+        const uint32_t table = CheckRomRoomMusicCode(rom);
+        CheckRomWarpPadCode(rom);
+        for (std::size_t i = 0; i < m.tracks.size(); ++i)
+        {
+            m.tracks[i] = rom.read<uint8_t>(static_cast<uint32_t>(table + i));
+        }
+        m.tree_warp_track = static_cast<uint8_t>(rom.read<uint16_t>(rom.get_address(RomLabels::Rooms::TREE_WARP_TRACK_CHECK)));
+        if (rom.get_address(RomLabels::Rooms::ROOM_MUSIC_TABLE_LOAD) != rom.get_section(RomLabels::Rooms::ROOM_MUSIC_CODE).begin + 0x12)
+        {
+            throw std::runtime_error("this library's addresses for " + RomLabels::Rooms::ROOM_MUSIC_ROUTINE + " disagree");
+        }
+        ReadRoomMusicCode(CodeShape::ReadRom(rom, RoomMusicShape()), m);
+        m_room_music = m;
+        if (const auto problem = RoomMusicFlagsProblem(m, GetFlagCount()))
+        {
+            throw std::runtime_error(*problem);
+        }
+    }
+    catch (const std::exception& e)
+    {
+        m_room_music.reset();
+        m_room_music_error = e.what();
+    }
+    m_room_music_orig = m_room_music;
+    return true;
+}
+
+bool RoomData::RomPrepareInjectRoomMusic(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    if (!m_room_music_orig || !m_room_music)
+    {
+        return !m_room_music;
+    }
+    // Only into the code the music was read from.
+    try
+    {
+        CheckRomRoomMusicCode(rom);
+        CheckRomWarpPadCode(rom);
+        const auto& m = *m_room_music;
+        m_pending_writes.push_back({ L::ROOM_MUSIC_CODE, CodeShape::EncodeRom(rom, RoomMusicShape(), RoomMusicCodeValues(m)) });
+        m_pending_writes.push_back({ L::ROOM_MUSIC_TABLE_SECTION, std::make_shared<ByteVector>(m.tracks.cbegin(), m.tracks.cend()) });
+        m_pending_writes.push_back({ L::TREE_WARP_TRACK_CHECK, OperandBytes(m.tree_warp_track) });
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+    return true;
+}
+
+bool RoomData::AsmLoadRoomMusic()
+{
+    namespace L = RomLabels::Rooms;
+    // A project whose code differs from the stock routines simply has no music: nothing here
+    // fails the load.
+    m_room_music.reset();
+    m_room_music_error.clear();
+    try
+    {
+        // The tracks are SND_* constants (sounds.inc), among the disassembly's defines.
+        const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        const auto byte = [&](const std::string& operand, const std::string& what)
+        {
+            const std::string text = Trim(operand.substr(!operand.empty() && operand.front() == '#' ? 1 : 0));
+            const int64_t value = AsmFile::ParseValue(text, defines);
+            if (value < 0 || value > 0xFF)
+            {
+                throw std::runtime_error(what + " (" + operand + ") isn't a number from 0 to 255");
+            }
+            return static_cast<uint8_t>(value);
+        };
+        RoomMusic m;
+        std::size_t i = 0;
+        for (const auto& line : FindRoomMusicTable(ReadLines(GetBasePath() / L::ROOM_MUSIC_CODE_FILE)))
+        {
+            for (const auto& operand : line.operands)
+            {
+                m.tracks[i++] = byte(operand, L::ROOM_MUSIC_TABLE + "'s tracks");
+            }
+        }
+        const auto warp_pad = FindWarpPadCode(ReadLines(GetBasePath() / L::WARP_PAD_CODE_FILE));
+        m.tree_warp_track = byte(warp_pad.track.operands[0], L::WARP_PAD_ROUTINE + "'s tree warp track");
+        ReadRoomMusicCode(CodeShape::ReadAsm(ReadLines(GetBasePath() / L::ROOM_MUSIC_CODE_FILE), RoomMusicShape(), defines), m);
+        m_room_music = m;
+        if (const auto problem = RoomMusicFlagsProblem(m, GetFlagCount()))
+        {
+            throw std::runtime_error(*problem);
+        }
+    }
+    catch (const std::exception& e)
+    {
+        m_room_music.reset();
+        m_room_music_error = e.what();
+    }
+    m_room_music_orig = m_room_music;
+    return true;
+}
+
+bool RoomData::AsmSaveRoomMusic(const std::filesystem::path& dir)
+{
+    namespace L = RomLabels::Rooms;
+    if (!m_room_music_orig || !m_room_music)
+    {
+        return !m_room_music;
+    }
+    // Rewrites only the operands whose value changes, so unchanged code is left exactly as it
+    // was. A rewritten line loses its comment, which may describe the old value. A value is
+    // written as the SND_* constant naming it, if there is one.
+    try
+    {
+        const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        const auto value = [&](const std::string& operand)
+        {
+            return AsmFile::ParseValue(Trim(operand.substr(!operand.empty() && operand.front() == '#' ? 1 : 0)), defines);
+        };
+        const auto name = [&](uint8_t track) { return ConstantOperand(defines, "SND_", track, 2); };
+        const auto& m = *m_room_music;
+        const auto patch = [&](const std::string& file, const std::function<bool(std::vector<std::string>&)>& change)
+        {
+            const auto target = dir / file;
+            const bool in_place = std::filesystem::exists(target);
+            const auto source = in_place ? target : GetBasePath() / file;
+            if (!std::filesystem::exists(source))
+            {
+                // A project without the code (one loaded from a ROM) has nowhere to write the
+                // music, which is only a problem if it changed.
+                return m_room_music == m_room_music_orig;
+            }
+            auto lines = ReadLines(source);
+            if (!change(lines) && in_place)
+            {
+                return true;
+            }
+            return WriteAsmLines(target, lines);
+        };
+        const bool table = patch(L::ROOM_MUSIC_CODE_FILE, [&](std::vector<std::string>& lines)
+        {
+            bool changed = false;
+            std::size_t i = 0;
+            for (const auto& line : FindRoomMusicTable(lines))
+            {
+                bool line_changed = false;
+                std::string field;
+                for (const auto& operand : line.operands)
+                {
+                    const uint8_t track = m.tracks.at(i++);
+                    line_changed = line_changed || value(operand) != track;
+                    field += (field.empty() ? "" : ",") + name(track);
+                }
+                if (line_changed)
+                {
+                    AsmSource::ReplaceOperand(lines, line, field, true);
+                    AsmSource::SetComment(lines, line.line, "");
+                    changed = true;
+                }
+            }
+            return CodeShape::WriteAsm(lines, RoomMusicShape(), RoomMusicCodeValues(m), defines) || changed;
+        });
+        const bool warp_pad = patch(L::WARP_PAD_CODE_FILE, [&](std::vector<std::string>& lines)
+        {
+            const auto code = FindWarpPadCode(lines);
+            if (value(code.track.operands[0]) == m.tree_warp_track)
+            {
+                return false;
+            }
+            AsmSource::ReplaceOperand(lines, code.track, '#' + name(m.tree_warp_track));
+            AsmSource::SetComment(lines, code.track.line, "");
+            return true;
+        });
+        return table && warp_pad;
+    }
+    catch (const std::exception&)
+    {
+    }
+    return false;
+}
+
+
+namespace CodeShape {
+
+std::optional<std::set<std::string>> ReadBuildDefines(const std::filesystem::path& main_asm, const std::filesystem::path& base)
+{
+    const std::string source = main_asm.filename().string();
+    const auto list = base / RomLabels::Sprites::BUILD_LIST_FILE;
+    if (std::filesystem::exists(list))
+    {
+        try
+        {
+            const YAML::Node builds = YAML::LoadFile(list.string())["Builds"];
+            if (builds && builds.IsMap())
+            {
+                for (const auto& build : builds)
+                {
+                    const auto& entry = build.second;
+                    if (!entry.IsMap() || !entry["Source"] || entry["Source"].as<std::string>() != source)
+                    {
+                        continue;
+                    }
+                    std::set<std::string> names;
+                    if (entry["Defines"] && entry["Defines"].IsMap())
+                    {
+                        for (const auto& define : entry["Defines"])
+                        {
+                            names.insert(define.first.as<std::string>());
+                        }
+                    }
+                    return names;
+                }
+            }
+        }
+        catch (const std::exception&)
+        {
+        }
+    }
+    for (const auto& line : AsmSource::ReadLines(main_asm))
+    {
+        const auto text = Trim(line);
+        if (text.empty())
+        {
+            continue;
+        }
+        if (text.front() != ';')
+        {
+            break;
+        }
+        const std::size_t key = text.find("BUILDOPTS");
+        const std::size_t options = key == std::string::npos ? key : text.find("/e", key);
+        if (options == std::string::npos)
+        {
+            continue;
+        }
+        const std::size_t begin = text.find_first_not_of(" \t", options + 2);
+        const std::string defines = begin == std::string::npos ? std::string() : text.substr(begin, text.find_first_of(" \t", begin) - begin);
+        std::set<std::string> names;
+        std::size_t pos = 0;
+        while (pos < defines.size())
+        {
+            const std::size_t end = std::min(defines.find(';', pos), defines.size());
+            const std::string define = defines.substr(pos, end - pos);
+            if (!define.empty())
+            {
+                names.insert(define.substr(0, define.find('=')));
+            }
+            pos = end + 1;
+        }
+        return names;
+    }
+    return std::nullopt;
+}
+
+} // namespace CodeShape
+
+namespace {
+
+namespace CS = CodeShape;
+
+// The game state's code, as the stock routines have it (every release the same but for the
+// addresses, and the calls marked ????, whose targets differ by release). RAM addresses are the
+// layout of ram.inc.
+
+// LoadGame, for a blank save: tst.w (Player_X).l / bne.s _lgHaveSave, the intro's flag, the flag
+// byte, then ClearGameData and LoadRoom_0. The intro's flag is set unless built with DISABLE_INTRO,
+// whose code this isn't.
+const CS::Shape& LoadGameNewShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "LoadGame", L::ROOM_MUSIC_CODE_FILE, L::STATE_LOAD_GAME_NEW, {
+        { "4a79 00ff 5400",                         "tst.w",   { "(Player_X).l" } },
+        { "661a",                                   "bne.s",   { "_lgHaveSave" } },
+        { "",                                       "if",      { "~def(DISABLE_INTRO)" } },
+        { "08f9 {intro_flag:f}",                    "setflag", { "{intro_flag}" } },
+        { "",                                       "endif",   {} },
+        { "13fc {byte_value:b} {byte:a}",           "move.b",  { "#{byte_value}", "(g_Flags+{byte}).l" } },
+        { "6100 00a0",                              "bsr.w",   { "ClearGameData" } },
+        { "4200",                                   "clr.b",   { "d0" } },
+        { "6000 010c",                              "bra.w",   { "LoadRoom_0" } },
+    }, { { "intro_flag", "FLAG_" }, { "byte", "FLAGBYTE_" } } };
+    return shape;
+}
+
+// ClearGameData, whole. The defence it sets is any: UpdatePlayerDefence replaces it at the first
+// room load (LoadRoom_0), so it is no part of the state.
+const CS::Shape& ClearGameDataShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "ClearGameData", L::ROOM_MUSIC_CODE_FILE, L::STATE_CLEAR_GAME_DATA, {
+        { "33fc {health:w} 00ff 543e",              "move.w", { "#{health}", "(Player_CurrentHealth).l" } },
+        { "33fc {max_health:w} 00ff 547e",          "move.w", { "#{max_health}", "(Player_MaxHealth).l" } },
+        { "33fc ???? 00ff 547c",                    "move.w", { "*", "(Player_Defence).l" } },
+        { "4279 00ff 1bf0",                         "clr.w",  { "(g_CurrentEquippedItems).l" } },
+        { "4279 00ff 0fde",                         "clr.w",  { "(g_FrameCount).l" } },
+        { "4279 00ff 0fe0",                         "clr.w",  { "(g_MinuteCount).l" } },
+        { "4279 00ff 0fe2",                         "clr.w",  { "(g_HourCount).l" } },
+        { "41f9 {chests_ram:l}",                    "lea",    { "({chests_ram}).l", "a0" } },
+        { "3e3c {chests_clear:w}",                  "move.w", { "#{chests_clear}", "d7" } },
+        { "4218",                                   "clr.b",  { "(a0)+" } },
+        { "51cf fffc",                              "dbf",    { "d7", "_clrChestLoop" } },
+        { "33fc {room:w} 00ff 1204",                "move.w", { "#{room}", "(g_CurrentRoom).l" } },
+        { "13fc {x:b} 00ff 5400",                   "move.b", { "#{x}", "(Player_X).l" } },
+        { "13fc {y:b} 00ff 5401",                   "move.b", { "#{y}", "(Player_Y).l" } },
+        { "13fc {floor:b} 00ff 5439",               "move.b", { "#{floor}", "(Player_FloorHeight).l" } },
+        { "33fc {z:w} 00ff 5412",                   "move.w", { "#{z}", "(Player_Z).l" } },
+        { "",                                       "if",     { "~def(DISABLE_INTRO)" } },
+        { "33fc 00fe 00ff 12de",                    "move.w", { "#$00FE", "(g_ControllerPlayback).l" } },
+        { "",                                       "endif",  {} },
+        { "4e75",                                   "rts",    {} },
+    }, {} };
+    return shape;
+}
+
+// LoadRoom_0's first five instructions: the scratch flag byte cleared, then CheckTempHealthRestore
+const CS::Shape& LoadRoomShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "LoadRoom_0", L::ROOM_MUSIC_CODE_FILE, L::STATE_LOAD_ROOM, {
+        { "4241",                                   "clr.w",   { "d1" } },
+        { "1239 00ff 1131",                         "move.b",  { "(g_RoomMaxHeight).l", "d1" } },
+        { "48a7 c000",                              "movem.w", { "d0-d1", "-(sp)" } },
+        { "4239 {scratch:a}",                       "clr.b",   { "(g_Flags+{scratch}).l" } },
+        { "6100 0126",                              "bsr.w",   { "CheckTempHealthRestore" } },
+    }, { { "scratch", "FLAGBYTE_" } } };
+    return shape;
+}
+
+// SetRoomVisited, whole: the room's bit of the rooms visited
+const CS::Shape& SetRoomVisitedShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "SetRoomVisited", L::ROOM_MUSIC_CODE_FILE, L::STATE_SET_ROOM_VISITED, {
+        { "3200",                                   "move.w", { "d0", "d1" } },
+        { "d241",                                   "add.w",  { "d1", "d1" } },
+        { "41f9 ???? ????",                         "lea",    { "(RoomVisitedFlagLookup).l", "a0" } },
+        { "3230 1000",                              "move.w", { "(a0,d1.w)", "d1" } },
+        { "3401",                                   "move.w", { "d1", "d2" } },
+        { "0201 0007",                              "andi.b", { "#$07", "d1" } },
+        { "e64a",                                   "lsr.w",  { "#$03", "d2" } },
+        { "41f9 {visited_ram:l}",                   "lea",    { "({visited_ram}).l", "a0" } },
+        { "03f0 2000",                              "bset",   { "d1", "(a0,d2.w)" } },
+        { "4e75",                                   "rts",    {} },
+    }, {} };
+    return shape;
+}
+
+// CheckTempHealthRestore, whole. Its other two bit numbers are the engine's STATUS_NOHEAL (4) and
+// LPA_NO_MENU (2).
+const CS::Shape& TempHealthRestoreShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "CheckTempHealthRestore", L::ROOM_MUSIC_CODE_FILE, L::STATE_TEMP_HEALTH_RESTORE, {
+        { "08b9 {duel_flag:f}",                     "clearflag", { "{duel_flag}" } },
+        { "672c",                                   "beq.s",     { "_thrDone" } },
+        { "08b9 0004 00ff 1146",                    "bclr",      { "#STATUS_NOHEAL", "(g_PlayerStatus).l" } },
+        { "08b9 0002 00ff 1153",                    "bclr",      { "#LPA_NO_MENU", "(g_LockPlayerActions).l" } },
+        { "33f9 00ff 5458 00ff 543e",               "move.w",    { "(Player_TempHealth).l", "(Player_CurrentHealth).l" } },
+        { "4eb9 0001 03aa",                         "jsr",       { "(j_RefreshCurrentHealthHUD).l" } },
+        { "4eb9 0001 036c",                         "jsr",       { "(j_MarkHUDForUpdate).l" } },
+        { "4eb9 0001 0340",                         "jsr",       { "(j_RefreshHUD).l" } },
+        { "4e75",                                   "rts",       {} },
+    }, { { "duel_flag", "FLAG_" } } };
+    return shape;
+}
+
+// GetItemInventoryQty and UpdateItemQtyInInventory: an item's nibble, the item id masked
+const CS::Shape& GetItemQtyShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "GetItemInventoryQty", L::STATE_ITEMS_CODE_FILE, L::STATE_GET_ITEM_QTY, {
+        { "48e7 8080",                              "movem.l", { "d0/a0", "-(sp)" } },
+        { "41f9 {inventory_ram:l}",                 "lea",     { "({inventory_ram}).l", "a0" } },
+        { "0240 {item_mask:w}",                     "andi.w",  { "#{item_mask}", "d0" } },
+        { "e240",                                   "asr.w",   { "#$01", "d0" } },
+        { "6408",                                   "bcc.s",   { "_giqEven" } },
+        { "1230 0000",                              "move.b",  { "(a0,d0.w)", "d1" } },
+        { "e809",                                   "lsr.b",   { "#$04", "d1" } },
+        { "6004",                                   "bra.s",   { "_giqDone" } },
+        { "1230 0000",                              "move.b",  { "(a0,d0.w)", "d1" } },
+        { "0241 000f",                              "andi.w",  { "#$000F", "d1" } },
+    }, {} };
+    return shape;
+}
+
+const CS::Shape& SetItemQtyShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "UpdateItemQtyInInventory", L::STATE_ITEMS_CODE_FILE, L::STATE_SET_ITEM_QTY, {
+        { "48e7 c080",                              "movem.l", { "d0-d1/a0", "-(sp)" } },
+        { "41f9 {inventory_ram:l}",                 "lea",     { "({inventory_ram}).l", "a0" } },
+        { "0240 {item_mask:w}",                     "andi.w",  { "#{item_mask}", "d0" } },
+        { "e240",                                   "asr.w",   { "#$01", "d0" } },
+        { "640a",                                   "bcc.s",   { "_uiqEven" } },
+        { "0230 000f 0000",                         "andi.b",  { "#$0F", "(a0,d0.w)" } },
+        { "e909",                                   "lsl.b",   { "#$04", "d1" } },
+        { "600a",                                   "bra.s",   { "_uiqStore" } },
+        { "0230 00f0 0000",                         "andi.b",  { "#$F0", "(a0,d0.w)" } },
+        { "0201 000f",                              "andi.b",  { "#$0F", "d1" } },
+        { "8330 0000",                              "or.b",    { "d1", "(a0,d0.w)" } },
+    }, {} };
+    return shape;
+}
+
+// AddGold, to its saturation
+const CS::Shape& AddGoldShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "AddGold", L::STATE_STATS_CODE_FILE, L::STATE_ADD_GOLD, {
+        { "d179 00ff 120e",                         "add.w",  { "d0", "(g_Gold).l" } },
+        { "6408",                                   "bcc.s",  { "_goldHUD" } },
+        { "33fc {gold_limit:w} 00ff 120e",          "move.w", { "#{gold_limit}", "(g_Gold).l" } },
+    }, {} };
+    return shape;
+}
+
+// IncrementSwordCharge's _applyRate: the full charge, three operands
+const CS::Shape& SwordChargeShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "IncrementSwordCharge", L::STATE_STATS_CODE_FILE, L::STATE_SWORD_CHARGE, {
+        { "0c79 {full:w} 00ff 120a",                "cmpi.w", { "#{full}", "(g_SwordChargeMeter).l" } },
+        { "641c",                                   "bcc.s",  { "_incDone" } },
+        { "d179 00ff 120a",                         "add.w",  { "d0", "(g_SwordChargeMeter).l" } },
+        { "0c79 {full:w} 00ff 120a",                "cmpi.w", { "#{full}", "(g_SwordChargeMeter).l" } },
+        { "6308",                                   "bls.s",  { "_chargeHUD" } },
+        { "33fc {full:w} 00ff 120a",                "move.w", { "#{full}", "(g_SwordChargeMeter).l" } },
+    }, {} };
+    return shape;
+}
+
+// GetItem, from its entry through its Life Stock branch
+const CS::Shape& GetItemShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "GetItem", L::STATE_ITEMS_CODE_FILE, L::STATE_GET_ITEM, {
+        { "48e7 fffe",                              "movem.l", { "d0-a6", "-(sp)" } },
+        { "0c00 {item:b}",                          "cmpi.b",  { "#{item}", "d0" } },
+        { "6622",                                   "bne.s",   { "_giNormal" } },
+        { "303c {max_health_gain:w}",               "move.w",  { "#{max_health_gain}", "d0" } },
+        { "4bf9 00ff 5400",                         "lea",     { "(Player_X).l", "a5" } },
+        { "4eb9 0001 0370",                         "jsr",     { "(j_AddToMaxHealth).l" } },
+        { "303c {health_gain:w}",                   "move.w",  { "#{health_gain}", "d0" } },
+        { "4eb9 0001 0338",                         "jsr",     { "(j_AddHealth).l" } },
+        { "4eb9 0000 049a",                         "jsr",     { "(j_SetLifestockSoldFlag).l" } },
+        { "6010",                                   "bra.s",   { "_giHUD" } },
+    }, { { "item", "ITM_" } } };
+    return shape;
+}
+
+// The end of CSA_0112 (the intro, Friday's story): the controller playback, and the item consumed
+const CS::Shape& IntroConsumeShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "CSA_0112", L::STATE_CUTSCENE_CODE_FILE, L::STATE_INTRO_CONSUME, {
+        { "33fc 00fe 00ff 12de",                    "move.w", { "#$00FE", "(g_ControllerPlayback).l" } },
+        { "103c {item:b}",                          "move.b", { "#{item}", "d0" } },
+        { "4eb9 ???? ????",                         "jsr",    { "(j_CheckAndConsumeItem).l" } },
+    }, { { "item", "ITM_" } } };
+    return shape;
+}
+
+// CSA_0113 (the game proper starts): the room, the cell, the sub-position, the facing, the intro's
+// flag cleared, the height
+const CS::Shape& IntroEndShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "CSA_0113", L::STATE_CUTSCENE_CODE_FILE, L::STATE_INTRO_END, {
+        { "33fc {room:w} 00ff 1204",                "move.w",    { "#{room}", "(g_CurrentRoom).l" } },
+        { "33fc {xy:w} 00ff 5400",                  "move.w",    { "#{xy}", "(Player_X).l" } },
+        { "33fc {sub:w} 00ff 5402",                 "move.w",    { "#{sub}", "(Player_SubX).l" } },
+        { "0239 003f 00ff 5404",                    "andi.b",    { "#($FF-DIR_MASK)", "(Player_RotationAndSize).l" } },
+        { "0039 {facing:b} 00ff 5404",              "ori.b",     { "#{facing}", "(Player_RotationAndSize).l" } },
+        { "08b9 {flag:f}",                          "clearflag", { "{flag}" } },
+        { "33fc {z:w} 00ff 5412",                   "move.w",    { "#{z}", "(Player_Z).l" } },
+    }, { { "facing", "DIR_NE,DIR_SE,DIR_SW,DIR_NW" }, { "flag", "FLAG_" } } };
+    return shape;
+}
+
+// (A room operand changed is written as a number, not as a ROOM_ constant: after a room is moved,
+// the constants the disassembly holds on disk name the rooms as they were.)
+
+// The code shapes the state rules and the new game rules are read from, in the order read
+const std::vector<const CS::Shape*>& StateRulesShapes()
+{
+    static const std::vector<const CS::Shape*> shapes = { &ClearGameDataShape(), &SetRoomVisitedShape(), &GetItemQtyShape(),
+        &SetItemQtyShape(), &LoadRoomShape(), &TempHealthRestoreShape(), &AddGoldShape(), &SwordChargeShape(), &GetItemShape() };
+    return shapes;
+}
+
+const std::vector<const CS::Shape*>& NewGameShapes()
+{
+    static const std::vector<const CS::Shape*> shapes = { &LoadGameNewShape(), &ClearGameDataShape(), &IntroConsumeShape(),
+        &IntroEndShape() };
+    return shapes;
+}
+
+using ShapeValues = std::map<const CS::Shape*, CS::Values>;
+
+// SaveGameRamPtrs: the RAM blocks the save holds, as {address, bytes}, in order
+struct RamBlock
+{
+    uint32_t address = 0;
+    uint32_t bytes = 0;
+};
+// The table is a list of {dc.l address, dc.w bytes - 1}, ended by dc.l 0: no more than this many
+constexpr std::size_t MAX_SAVE_BLOCKS = 64;
+constexpr uint32_t RAM_BEGIN = 0xFF0000;
+// The facing is RotationAndSize's top two bits
+constexpr int FACING_SHIFT = 6;
+constexpr int64_t FACING_BITS = 0xC0;
+
+std::vector<RamBlock> ReadRomSaveBlocks(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    if (!rom.address_exists(L::STATE_SAVE_RAM_PTRS))
+    {
+        throw std::runtime_error("this library has no address for SaveGameRamPtrs");
+    }
+    const uint32_t table = rom.get_address(L::STATE_SAVE_RAM_PTRS);
+    std::vector<RamBlock> blocks;
+    for (uint32_t at = table; blocks.size() <= MAX_SAVE_BLOCKS; at += 6)
+    {
+        const uint32_t address = rom.read<uint32_t>(at);
+        if (address == 0)
+        {
+            return blocks;
+        }
+        if (address < RAM_BEGIN)
+        {
+            break;
+        }
+        blocks.push_back({ address, rom.read<uint16_t>(at + 4) + 1u });
+    }
+    throw std::runtime_error(StrPrintf("SaveGameRamPtrs (%s) at $%06X isn't the table this library knows",
+        RomLabels::Rooms::STATE_SAVE_CODE_FILE.c_str(), table));
+}
+
+std::vector<RamBlock> ReadAsmSaveBlocks(const std::vector<std::string>& lines, const CS::Defines& defines)
+{
+    const std::string label = "SaveGameRamPtrs";
+    const auto fail = [&]()
+    {
+        return std::runtime_error(label + " (" + RomLabels::Rooms::STATE_SAVE_CODE_FILE + ") isn't the table this library knows");
+    };
+    std::vector<AsmSource::CodeLine> code;
+    bool found = false;
+    for (std::size_t i = 0; i < lines.size(); ++i)
+    {
+        std::string name;
+        std::string text = lines[i];
+        if (IsLabelLine(text, &name))
+        {
+            if (found)
+            {
+                break;
+            }
+            if (name != label)
+            {
+                continue;
+            }
+            found = true;
+            text = std::string(name.size() + 1, ' ') + text.substr(name.size() + 1);
+        }
+        if (found)
+        {
+            if (const auto line = AsmSource::ParseCodeLine(text, i))
+            {
+                code.push_back(*line);
+            }
+        }
+    }
+    std::vector<RamBlock> blocks;
+    for (std::size_t i = 0; i < code.size() && blocks.size() <= MAX_SAVE_BLOCKS; i += 2)
+    {
+        if (code[i].mnemonic != "dc.l" || code[i].operands.size() != 1)
+        {
+            break;
+        }
+        const int64_t address = CS::Evaluate(code[i].operands[0], defines);
+        if (address == 0)
+        {
+            return blocks;
+        }
+        if (address < RAM_BEGIN || i + 1 >= code.size() || code[i + 1].mnemonic != "dc.w" || code[i + 1].operands.size() != 1)
+        {
+            break;
+        }
+        const int64_t length = CS::Evaluate(code[i + 1].operands[0], defines);
+        if (length < 0 || length > 0xFFFF)
+        {
+            break;
+        }
+        blocks.push_back({ static_cast<uint32_t>(address), static_cast<uint32_t>(length) + 1 });
+    }
+    throw fail();
+}
+
+const RamBlock& SaveBlock(const std::vector<RamBlock>& blocks, int64_t address, const std::string& what)
+{
+    const auto it = std::find_if(blocks.cbegin(), blocks.cend(), [&](const RamBlock& block) { return block.address == address; });
+    if (it == blocks.cend())
+    {
+        throw std::runtime_error(StrPrintf("SaveGameRamPtrs saves no block at $%06X, ", static_cast<unsigned>(address)) + what);
+    }
+    return *it;
+}
+
+// The rules the code and the save's blocks give. Throws, saying why, if they don't fit together.
+RoomData::GameStateRules MakeGameStateRules(const std::vector<RamBlock>& blocks, ShapeValues& v)
+{
+    RoomData::GameStateRules r;
+    const auto& flags = SaveBlock(blocks, CS::FLAGS_RAM, "the flags (g_Flags)");
+    const auto& more_flags = SaveBlock(blocks, CS::FLAGS_RAM + flags.bytes, "the flags after g_Flags (g_AdditionalFlags)");
+    const uint32_t flag_bytes = flags.bytes + more_flags.bytes;
+    if (flag_bytes > CS::FLAG_BYTES_ADDRESSABLE)
+    {
+        throw std::runtime_error(StrPrintf("the flags (g_Flags) are $%X bytes, more than a flag operand can address", flag_bytes));
+    }
+    r.flags = static_cast<uint16_t>(flag_bytes * 8);
+    const auto& clear = v[&ClearGameDataShape()];
+    const auto& chests = SaveBlock(blocks, clear.at("chests_ram"), "the chests ClearGameData clears");
+    if (chests.bytes != clear.at("chests_clear") + 1 || chests.bytes * 8 > 0xFFFF)
+    {
+        throw std::runtime_error("ClearGameData doesn't clear the chests' block (g_ChestOpenFlags) SaveGameRamPtrs saves");
+    }
+    r.chests = static_cast<uint16_t>(chests.bytes * 8);
+    const auto& visited = SaveBlock(blocks, v[&SetRoomVisitedShape()].at("visited_ram"), "the rooms visited SetRoomVisited sets");
+    if (visited.bytes * 8 > 0xFFFF)
+    {
+        throw std::runtime_error("the rooms visited (g_RoomVisitedFlags) are too many");
+    }
+    r.rooms_visited = static_cast<uint16_t>(visited.bytes * 8);
+    const auto& get = v[&GetItemQtyShape()];
+    if (get != v[&SetItemQtyShape()])
+    {
+        throw std::runtime_error("GetItemInventoryQty and UpdateItemQtyInInventory don't read the same inventory");
+    }
+    const int64_t items = get.at("item_mask") + 1;
+    const auto& inventory = SaveBlock(blocks, get.at("inventory_ram"), "the inventory (g_Inventory)");
+    if ((items & (items - 1)) != 0 || items > 0x100 || static_cast<uint32_t>(items / 2) > inventory.bytes)
+    {
+        throw std::runtime_error(StrPrintf("the inventory's item mask ($%04X) isn't one less than a power of two whose items "
+            "the saved inventory holds, a nibble each", static_cast<unsigned>(get.at("item_mask"))));
+    }
+    r.inventory_items = static_cast<uint16_t>(items);
+    r.scratch_flag_byte = static_cast<uint8_t>(v[&LoadRoomShape()].at("scratch"));
+    r.duel_flag = static_cast<uint16_t>(v[&TempHealthRestoreShape()].at("duel_flag"));
+    r.gold_limit = static_cast<uint16_t>(v[&AddGoldShape()].at("gold_limit"));
+    r.sword_charge_full = static_cast<uint16_t>(v[&SwordChargeShape()].at("full"));
+    const auto& item = v[&GetItemShape()];
+    r.life_stock_item = static_cast<uint8_t>(item.at("item"));
+    r.life_stock_max_health_gain = static_cast<uint16_t>(item.at("max_health_gain"));
+    r.life_stock_health_gain = static_cast<uint16_t>(item.at("health_gain"));
+    return r;
+}
+
+RoomData::NewGameRules MakeNewGameRules(ShapeValues& v)
+{
+    RoomData::NewGameRules r;
+    const auto& load = v[&LoadGameNewShape()];
+    const auto& clear = v[&ClearGameDataShape()];
+    const auto& end = v[&IntroEndShape()];
+    r.location.room = static_cast<uint16_t>(clear.at("room"));
+    r.location.x = static_cast<uint8_t>(clear.at("x"));
+    r.location.y = static_cast<uint8_t>(clear.at("y"));
+    r.location.z = static_cast<uint16_t>(clear.at("z"));
+    r.location.floor = static_cast<uint8_t>(clear.at("floor"));
+    r.health = static_cast<uint16_t>(clear.at("health"));
+    r.max_health = static_cast<uint16_t>(clear.at("max_health"));
+    r.flags_set = { static_cast<uint16_t>(load.at("intro_flag")) };
+    r.flag_bytes = { { static_cast<uint8_t>(load.at("byte")), static_cast<uint8_t>(load.at("byte_value")) } };
+    r.intro_end.consume_item = static_cast<uint8_t>(v[&IntroConsumeShape()].at("item"));
+    auto& l = r.intro_end.location;
+    l.room = static_cast<uint16_t>(end.at("room"));
+    l.x = static_cast<uint8_t>(end.at("xy") >> 8);
+    l.y = static_cast<uint8_t>(end.at("xy") & 0xFF);
+    l.sub_x = static_cast<uint8_t>(end.at("sub") >> 8);
+    l.sub_y = static_cast<uint8_t>(end.at("sub") & 0xFF);
+    if ((end.at("facing") & ~FACING_BITS) != 0)
+    {
+        throw std::runtime_error("CSA_0113's facing ($" + StrPrintf("%02X", static_cast<unsigned>(end.at("facing"))) +
+            ") isn't a direction (DIR_*)");
+    }
+    l.facing = static_cast<uint8_t>(end.at("facing") >> FACING_SHIFT);
+    l.z = static_cast<uint16_t>(end.at("z"));
+    r.intro_end.flags_cleared = { static_cast<uint16_t>(end.at("flag")) };
+    return r;
+}
+
+// The operands each code shape is written with: the values read from it, with the rules' in place
+void PutGameStateRules(const RoomData::GameStateRules& r, ShapeValues& v)
+{
+    v[&LoadRoomShape()]["scratch"] = r.scratch_flag_byte;
+    v[&TempHealthRestoreShape()]["duel_flag"] = r.duel_flag;
+    v[&SwordChargeShape()]["full"] = r.sword_charge_full;
+    auto& item = v[&GetItemShape()];
+    item["item"] = r.life_stock_item;
+    item["max_health_gain"] = r.life_stock_max_health_gain;
+    item["health_gain"] = r.life_stock_health_gain;
+}
+
+void PutNewGameRules(const RoomData::NewGameRules& r, ShapeValues& v)
+{
+    auto& load = v[&LoadGameNewShape()];
+    load["intro_flag"] = r.flags_set.at(0);
+    load["byte"] = r.flag_bytes.begin()->first;
+    load["byte_value"] = r.flag_bytes.begin()->second;
+    auto& clear = v[&ClearGameDataShape()];
+    clear["room"] = r.location.room;
+    clear["x"] = r.location.x;
+    clear["y"] = r.location.y;
+    clear["z"] = r.location.z;
+    clear["floor"] = r.location.floor;
+    clear["health"] = r.health;
+    clear["max_health"] = r.max_health;
+    v[&IntroConsumeShape()]["item"] = r.intro_end.consume_item;
+    auto& end = v[&IntroEndShape()];
+    const auto& l = r.intro_end.location;
+    end["room"] = l.room;
+    end["xy"] = (l.x << 8) | l.y;
+    end["sub"] = (l.sub_x << 8) | l.sub_y;
+    end["facing"] = l.facing << FACING_SHIFT;
+    end["z"] = l.z;
+    end["flag"] = r.intro_end.flags_cleared.at(0);
+}
+
+// Why the state rules can't be held by the code, beside what is read only, or nullopt
+std::optional<std::string> GameStateRulesProblem(const RoomData::GameStateRules& r)
+{
+    if (r.scratch_flag_byte >= r.flags / 8)
+    {
+        return StrPrintf("The scratch flag byte 0x%02X is not one of the game's %d flag bytes.", r.scratch_flag_byte, r.flags / 8);
+    }
+    if (r.duel_flag >= r.flags)
+    {
+        return StrPrintf("The duel flag 0x%03X is not one of the game's %d flags.", r.duel_flag, r.flags);
+    }
+    if (r.life_stock_item >= r.inventory_items)
+    {
+        return StrPrintf("The Life Stock item %d is not one of the game's %d items.", r.life_stock_item, r.inventory_items);
+    }
+    return std::nullopt;
+}
+
+// Why the new game can't be held by the code, or nullopt. flags and items: the game's, or
+// nullopt if they aren't known.
+std::optional<std::string> NewGameRulesProblem(const RoomData::NewGameRules& r, std::optional<uint16_t> flag_count,
+    std::optional<uint16_t> item_count, std::size_t rooms)
+{
+    const int flags = flag_count ? *flag_count : static_cast<int>(CS::FLAG_BYTES_ADDRESSABLE * 8);
+    const int items = item_count ? *item_count : 0x100;
+    if (r.flags_set.size() != 1 || r.flag_bytes.size() != 1 || r.intro_end.flags_cleared.size() != 1)
+    {
+        return std::string("The new game sets one flag and one flag byte, and its intro's end clears one flag: the code has that many.");
+    }
+    for (const uint16_t flag : { r.flags_set.front(), r.intro_end.flags_cleared.front() })
+    {
+        if (flag >= flags)
+        {
+            return StrPrintf("The new game's flag 0x%03X is not one of the game's %d flags.", flag, flags);
+        }
+    }
+    if (r.flag_bytes.begin()->first >= flags / 8)
+    {
+        return StrPrintf("The new game's flag byte 0x%02X is not one of the game's %d flag bytes.", r.flag_bytes.begin()->first, flags / 8);
+    }
+    for (const uint16_t room : { r.location.room, r.intro_end.location.room })
+    {
+        if (room >= rooms)
+        {
+            return StrPrintf("The new game's room %d doesn't exist.", room);
+        }
+    }
+    if (r.intro_end.consume_item >= items)
+    {
+        return StrPrintf("The item %d the intro consumes is not one of the game's %d items.", r.intro_end.consume_item, items);
+    }
+    if (r.location.sub_x != 0 || r.location.sub_y != 0 || r.location.facing != 0)
+    {
+        return std::string("The new game's location gives no sub-position or facing: ClearGameData doesn't set them.");
+    }
+    if (r.intro_end.location.floor != 0)
+    {
+        return std::string("The intro end's location gives no floor height: CSA_0113 doesn't set it.");
+    }
+    if (r.intro_end.location.facing > 3)
+    {
+        return std::string("The intro end's facing must be one of the four directions.");
+    }
+    return std::nullopt;
+}
+
+// Throws unless the build is one whose new game this library knows: one with the intro.
+void CheckIntroBuilt(const std::filesystem::path& main_asm, const std::filesystem::path& base)
+{
+    const auto defines = CS::ReadBuildDefines(main_asm, base);
+    if (!defines)
+    {
+        throw std::runtime_error(main_asm.filename().string() + " doesn't say which build it is (neither " +
+            RomLabels::Sprites::BUILD_LIST_FILE + " nor its \";; BUILDOPTS\" header), so whether it has the intro (DISABLE_INTRO) is unknown");
+    }
+    if (defines->count("DISABLE_INTRO") > 0)
+    {
+        throw std::runtime_error(main_asm.filename().string() + " is built with DISABLE_INTRO, whose new game this library doesn't read");
+    }
+}
+
+// YAML
+
+const char* const STATE_FLAGS_KEY = "flags";
+const char* const STATE_INVENTORY_ITEMS_KEY = "inventory_items";
+const char* const STATE_CHESTS_KEY = "chests";
+const char* const STATE_ROOMS_VISITED_KEY = "rooms_visited";
+const char* const STATE_ROOM_LOAD_KEY = "room_load";
+const char* const STATE_SCRATCH_KEY = "scratch_flags";
+const char* const STATE_DUEL_FLAG_KEY = "duel_flag";
+const char* const STATE_GOLD_LIMIT_KEY = "gold_limit";
+const char* const STATE_SWORD_CHARGE_KEY = "sword_charge_full";
+const char* const STATE_LIFE_STOCK_KEY = "life_stock";
+const char* const STATE_ITEM_KEY = "item";
+const char* const STATE_MAX_HEALTH_GAIN_KEY = "max_health_gain";
+const char* const STATE_HEALTH_GAIN_KEY = "health_gain";
+const char* const NEW_LOCATION_KEY = "location";
+const char* const NEW_HEALTH_KEY = "health";
+const char* const NEW_MAX_HEALTH_KEY = "max_health";
+const char* const NEW_FLAGS_SET_KEY = "flags_set";
+const char* const NEW_FLAG_BYTES_KEY = "flag_bytes";
+const char* const NEW_INTRO_END_KEY = "intro_end";
+const char* const NEW_CONSUME_ITEM_KEY = "consume_item";
+const char* const NEW_FLAGS_CLEARED_KEY = "flags_cleared";
+const char* const LOCATION_ROOM_KEY = "room";
+const char* const LOCATION_X_KEY = "x";
+const char* const LOCATION_Y_KEY = "y";
+const char* const LOCATION_SUB_X_KEY = "sub_x";
+const char* const LOCATION_SUB_Y_KEY = "sub_y";
+const char* const LOCATION_Z_KEY = "z";
+const char* const LOCATION_FLOOR_KEY = "floor";
+const char* const LOCATION_FACING_KEY = "facing";
+const std::array<const char*, 4> FACING_NAMES = { "NE", "SE", "SW", "NW" };
+
+std::string FlagHex(uint16_t flag)
+{
+    return StrPrintf("0x%03X", flag);
+}
+
+std::string ByteHex(uint8_t value)
+{
+    return StrPrintf("0x%02X", value);
+}
+
+std::string WordHex(uint16_t value)
+{
+    return StrPrintf("0x%X", value);
+}
+
+// The flag's name in the flags labels, for a comment
+std::string FlagComment(uint16_t flag)
+{
+    const auto name = Labels::Get(Labels::C_FLAGS, flag);
+    return name ? wstr_to_utf8(*name) : std::string();
+}
+
+// node, which must be a map with exactly these keys, each once (yaml-cpp keeps a repeated key, and
+// node[key] would quietly give its first value)
+void RequireStateKeys(const YAML::Node& node, const std::string& where, const std::vector<std::string>& keys)
+{
+    if (!node || !node.IsMap())
+    {
+        throw std::runtime_error(where + " must be a map.");
+    }
+    std::set<std::string> seen;
+    for (const auto& entry : node)
+    {
+        const auto key = entry.first.as<std::string>();
+        if (std::find(keys.cbegin(), keys.cend(), key) == keys.cend())
+        {
+            throw std::runtime_error(where + " has an unknown key '" + key + "'.");
+        }
+        if (!seen.insert(key).second)
+        {
+            throw std::runtime_error(where + " has '" + key + "' twice.");
+        }
+    }
+    for (const auto& key : keys)
+    {
+        if (!node[key])
+        {
+            throw std::runtime_error(where + " lacks '" + key + "'.");
+        }
+    }
+}
+
+int64_t ReadStateNumber(const YAML::Node& node, const std::string& what, int64_t max)
+{
+    int64_t value = 0;
+    if (!node || !node.IsScalar() || !YAML::convert<int64_t>::decode(node, value) || value < 0 || value > max)
+    {
+        throw std::runtime_error(what + StrPrintf(" must be a number between 0 and %lld.", static_cast<long long>(max)));
+    }
+    return value;
+}
+
+std::vector<uint16_t> ReadStateFlagList(const YAML::Node& node, const std::string& what)
+{
+    if (!node || !node.IsSequence())
+    {
+        throw std::runtime_error(what + " must be a list of flags.");
+    }
+    std::vector<uint16_t> flags;
+    for (std::size_t i = 0; i < node.size(); ++i)
+    {
+        flags.push_back(static_cast<uint16_t>(ReadStateNumber(node[i], what, 0xFFFF)));
+    }
+    return flags;
+}
+
+} // namespace
+
+std::optional<uint16_t> RoomData::GetFlagCount() const
+{
+    if (m_game_state_rules)
+    {
+        return m_game_state_rules->flags;
+    }
+    return std::nullopt;
+}
+
+const std::optional<RoomData::GameStateRules>& RoomData::GetGameStateRules() const
+{
+    return m_game_state_rules;
+}
+
+const std::string& RoomData::GetGameStateRulesError() const
+{
+    return m_game_state_rules_error;
+}
+
+std::optional<std::string> RoomData::CheckGameStateRules(const std::optional<GameStateRules>& rules) const
+{
+    if (!rules)
+    {
+        if (m_game_state_rules_orig)
+        {
+            return std::string("The game state's rules cannot be removed: the code always applies them.");
+        }
+        return std::nullopt;
+    }
+    if (!m_game_state_rules_orig)
+    {
+        return "The game state's code was not recognised (" + m_game_state_rules_error + "), so its rules cannot be set.";
+    }
+    const auto& o = *m_game_state_rules_orig;
+    if (rules->flags != o.flags || rules->inventory_items != o.inventory_items || rules->chests != o.chests ||
+        rules->rooms_visited != o.rooms_visited)
+    {
+        return std::string("The game state's sizes (flags, inventory_items, chests, rooms_visited) are the RAM's layout, "
+            "and cannot be changed.");
+    }
+    if (rules->gold_limit != o.gold_limit)
+    {
+        return std::string("The gold limit cannot be changed: AddGold saturates on the 16-bit word's carry.");
+    }
+    return GameStateRulesProblem(*rules);
+}
+
+bool RoomData::SetGameStateRules(const std::optional<GameStateRules>& rules)
+{
+    if (CheckGameStateRules(rules))
+    {
+        return false;
+    }
+    m_game_state_rules = rules;
+    return true;
+}
+
+std::string RoomData::GetGameStateRulesYaml() const
+{
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    if (m_game_state_rules)
+    {
+        const auto& r = *m_game_state_rules;
+        out << YAML::Key << STATE_FLAGS_KEY << YAML::Value << r.flags;
+        out << YAML::Comment("the story flags, bits (g_Flags and g_AdditionalFlags: SaveGameRamPtrs)");
+        out << YAML::Key << STATE_INVENTORY_ITEMS_KEY << YAML::Value << r.inventory_items;
+        out << YAML::Comment("items, a nibble each holding count + 1 (GetItemInventoryQty)");
+        out << YAML::Key << STATE_CHESTS_KEY << YAML::Value << r.chests;
+        out << YAML::Comment("the chests opened, bits (g_ChestOpenFlags)");
+        out << YAML::Key << STATE_ROOMS_VISITED_KEY << YAML::Value << r.rooms_visited;
+        out << YAML::Comment("the rooms visited, bits (g_RoomVisitedFlags)");
+        out << YAML::Key << STATE_ROOM_LOAD_KEY << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << STATE_SCRATCH_KEY << YAML::Value << ByteHex(r.scratch_flag_byte);
+        out << YAML::Comment("LoadRoom_0 clears this flag byte");
+        out << YAML::Key << STATE_DUEL_FLAG_KEY << YAML::Value << FlagHex(r.duel_flag);
+        out << YAML::Comment("CheckTempHealthRestore: if set, cleared and the health restored" +
+            (FlagComment(r.duel_flag).empty() ? std::string() : " (" + FlagComment(r.duel_flag) + ")"));
+        out << YAML::EndMap;
+        out << YAML::Key << STATE_GOLD_LIMIT_KEY << YAML::Value << WordHex(r.gold_limit);
+        out << YAML::Comment("AddGold saturates here");
+        out << YAML::Key << STATE_SWORD_CHARGE_KEY << YAML::Value << WordHex(r.sword_charge_full);
+        out << YAML::Comment("IncrementSwordCharge fills the charge to this");
+        out << YAML::Key << STATE_LIFE_STOCK_KEY << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << STATE_ITEM_KEY << YAML::Value << static_cast<int>(r.life_stock_item);
+        out << YAML::Comment("GetItem: this item is a Life Stock, not stored");
+        out << YAML::Key << STATE_MAX_HEALTH_GAIN_KEY << YAML::Value << WordHex(r.life_stock_max_health_gain);
+        out << YAML::Comment("added to the maximum health");
+        out << YAML::Key << STATE_HEALTH_GAIN_KEY << YAML::Value << WordHex(r.life_stock_health_gain);
+        out << YAML::Comment("added to the health");
+        out << YAML::EndMap;
+    }
+    out << YAML::EndMap;
+    return std::string(out.c_str()) + "\n";
+}
+
+bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* error)
+{
+    const auto fail = [&](const std::string& reason)
+    {
+        if (error)
+        {
+            *error = reason;
+        }
+        Debug("Game state rules not applied: " + reason);
+        return false;
+    };
+    std::optional<GameStateRules> rules;
+    try
+    {
+        const YAML::Node root = YAML::Load(yaml);
+        if (!root.IsNull() && !root.IsMap())
+        {
+            return fail("The game state's rules must be a map.");
+        }
+        if (root.size() > 0)
+        {
+            RequireStateKeys(root, "The game state's rules", { STATE_FLAGS_KEY, STATE_INVENTORY_ITEMS_KEY, STATE_CHESTS_KEY,
+                STATE_ROOMS_VISITED_KEY, STATE_ROOM_LOAD_KEY, STATE_GOLD_LIMIT_KEY, STATE_SWORD_CHARGE_KEY, STATE_LIFE_STOCK_KEY });
+            const auto& load = root[STATE_ROOM_LOAD_KEY];
+            RequireStateKeys(load, STATE_ROOM_LOAD_KEY, { STATE_SCRATCH_KEY, STATE_DUEL_FLAG_KEY });
+            const auto& life = root[STATE_LIFE_STOCK_KEY];
+            RequireStateKeys(life, STATE_LIFE_STOCK_KEY, { STATE_ITEM_KEY, STATE_MAX_HEALTH_GAIN_KEY, STATE_HEALTH_GAIN_KEY });
+            GameStateRules r;
+            r.flags = static_cast<uint16_t>(ReadStateNumber(root[STATE_FLAGS_KEY], STATE_FLAGS_KEY, 0xFFFF));
+            r.inventory_items = static_cast<uint16_t>(ReadStateNumber(root[STATE_INVENTORY_ITEMS_KEY], STATE_INVENTORY_ITEMS_KEY, 0xFFFF));
+            r.chests = static_cast<uint16_t>(ReadStateNumber(root[STATE_CHESTS_KEY], STATE_CHESTS_KEY, 0xFFFF));
+            r.rooms_visited = static_cast<uint16_t>(ReadStateNumber(root[STATE_ROOMS_VISITED_KEY], STATE_ROOMS_VISITED_KEY, 0xFFFF));
+            r.scratch_flag_byte = static_cast<uint8_t>(ReadStateNumber(load[STATE_SCRATCH_KEY], STATE_SCRATCH_KEY, 0xFF));
+            r.duel_flag = static_cast<uint16_t>(ReadStateNumber(load[STATE_DUEL_FLAG_KEY], STATE_DUEL_FLAG_KEY, 0xFFFF));
+            r.gold_limit = static_cast<uint16_t>(ReadStateNumber(root[STATE_GOLD_LIMIT_KEY], STATE_GOLD_LIMIT_KEY, 0xFFFF));
+            r.sword_charge_full = static_cast<uint16_t>(ReadStateNumber(root[STATE_SWORD_CHARGE_KEY], STATE_SWORD_CHARGE_KEY, 0xFFFF));
+            r.life_stock_item = static_cast<uint8_t>(ReadStateNumber(life[STATE_ITEM_KEY], "life_stock.item", 0xFF));
+            r.life_stock_max_health_gain = static_cast<uint16_t>(ReadStateNumber(life[STATE_MAX_HEALTH_GAIN_KEY],
+                "life_stock.max_health_gain", 0xFFFF));
+            r.life_stock_health_gain = static_cast<uint16_t>(ReadStateNumber(life[STATE_HEALTH_GAIN_KEY], "life_stock.health_gain", 0xFFFF));
+            rules = r;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        return fail(e.what());
+    }
+    if (const auto reason = CheckGameStateRules(rules))
+    {
+        return fail(*reason);
+    }
+    m_game_state_rules = rules;
+    return true;
+}
+
+const std::optional<RoomData::NewGameRules>& RoomData::GetNewGameRules() const
+{
+    return m_new_game_rules;
+}
+
+const std::string& RoomData::GetNewGameRulesError() const
+{
+    return m_new_game_rules_error;
+}
+
+std::optional<std::string> RoomData::CheckNewGameRules(const std::optional<NewGameRules>& rules) const
+{
+    if (!rules)
+    {
+        if (m_new_game_rules_orig)
+        {
+            return std::string("The new game's rules cannot be removed: the code always applies them.");
+        }
+        return std::nullopt;
+    }
+    if (!m_new_game_rules_orig)
+    {
+        return "The new game's code was not recognised (" + m_new_game_rules_error + "), so its rules cannot be set.";
+    }
+    return NewGameRulesProblem(*rules, GetFlagCount(),
+        m_game_state_rules ? std::optional<uint16_t>(m_game_state_rules->inventory_items) : std::nullopt, m_roomlist.size());
+}
+
+bool RoomData::SetNewGameRules(const std::optional<NewGameRules>& rules)
+{
+    if (CheckNewGameRules(rules))
+    {
+        return false;
+    }
+    m_new_game_rules = rules;
+    return true;
+}
+
+std::string RoomData::GetNewGameRulesYaml() const
+{
+    YAML::Emitter out;
+    const auto room_name = [this](uint16_t room)
+    {
+        return room < m_roomlist.size() ? m_roomlist[room]->name : std::to_string(room);
+    };
+    // The keys each location's code sets
+    const auto location = [&](const NewGameRules::Location& l, bool clear_game_data)
+    {
+        out << YAML::Flow << YAML::BeginMap;
+        out << YAML::Key << LOCATION_ROOM_KEY << YAML::Value << room_name(l.room);
+        out << YAML::Key << LOCATION_X_KEY << YAML::Value << ByteHex(l.x);
+        out << YAML::Key << LOCATION_Y_KEY << YAML::Value << ByteHex(l.y);
+        if (!clear_game_data)
+        {
+            out << YAML::Key << LOCATION_SUB_X_KEY << YAML::Value << ByteHex(l.sub_x);
+            out << YAML::Key << LOCATION_SUB_Y_KEY << YAML::Value << ByteHex(l.sub_y);
+        }
+        out << YAML::Key << LOCATION_Z_KEY << YAML::Value << WordHex(l.z);
+        if (clear_game_data)
+        {
+            out << YAML::Key << LOCATION_FLOOR_KEY << YAML::Value << ByteHex(l.floor);
+        }
+        else
+        {
+            out << YAML::Key << LOCATION_FACING_KEY << YAML::Value << FACING_NAMES.at(l.facing & 3);
+        }
+        out << YAML::EndMap;
+    };
+    const auto flag_list = [&](const std::vector<uint16_t>& flags)
+    {
+        out << YAML::Flow << YAML::BeginSeq;
+        std::string names;
+        for (const uint16_t flag : flags)
+        {
+            out << FlagHex(flag);
+            const auto name = FlagComment(flag);
+            names += (names.empty() ? "" : ", ") + (name.empty() ? FlagHex(flag) : name);
+        }
+        out << YAML::EndSeq;
+        return names;
+    };
+    out << YAML::BeginMap;
+    if (m_new_game_rules)
+    {
+        const auto& r = *m_new_game_rules;
+        out << YAML::Key << NEW_LOCATION_KEY << YAML::Value;
+        location(r.location, true);
+        out << YAML::Comment("ClearGameData: where the new game starts (the intro)");
+        out << YAML::Key << NEW_HEALTH_KEY << YAML::Value << WordHex(r.health);
+        out << YAML::Comment("ClearGameData: the health ($100 a heart)");
+        out << YAML::Key << NEW_MAX_HEALTH_KEY << YAML::Value << WordHex(r.max_health);
+        out << YAML::Key << NEW_FLAGS_SET_KEY << YAML::Value;
+        out << YAML::Comment("LoadGame sets these flags (" + flag_list(r.flags_set) + ")");
+        out << YAML::Key << NEW_FLAG_BYTES_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+        for (const auto& [byte, value] : r.flag_bytes)
+        {
+            out << YAML::Key << ByteHex(byte) << YAML::Value << ByteHex(value);
+        }
+        out << YAML::EndMap;
+        out << YAML::Comment("LoadGame sets these flag bytes");
+        out << YAML::Key << NEW_INTRO_END_KEY << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << NEW_CONSUME_ITEM_KEY << YAML::Value << static_cast<int>(r.intro_end.consume_item);
+        out << YAML::Comment("CSA_0112 consumes this item");
+        out << YAML::Key << NEW_LOCATION_KEY << YAML::Value;
+        location(r.intro_end.location, false);
+        out << YAML::Comment("CSA_0113: where the game proper starts");
+        out << YAML::Key << NEW_FLAGS_CLEARED_KEY << YAML::Value;
+        out << YAML::Comment("CSA_0113 clears these flags (" + flag_list(r.intro_end.flags_cleared) + ")");
+        out << YAML::EndMap;
+    }
+    out << YAML::EndMap;
+    return std::string(out.c_str()) + "\n";
+}
+
+bool RoomData::ApplyNewGameRulesYaml(const std::string& yaml, std::string* error)
+{
+    const auto fail = [&](const std::string& reason)
+    {
+        if (error)
+        {
+            *error = reason;
+        }
+        Debug("New game rules not applied: " + reason);
+        return false;
+    };
+    const auto room = [this](const YAML::Node& node, const std::string& where)
+    {
+        const auto r = node && node.IsScalar() ? GetRoom(node.as<std::string>()) : nullptr;
+        if (!r)
+        {
+            throw std::runtime_error(where + " must name a room.");
+        }
+        return r->index;
+    };
+    const auto location = [&](const YAML::Node& node, const std::string& where, bool clear_game_data)
+    {
+        if (clear_game_data)
+        {
+            RequireStateKeys(node, where, { LOCATION_ROOM_KEY, LOCATION_X_KEY, LOCATION_Y_KEY, LOCATION_Z_KEY, LOCATION_FLOOR_KEY });
+        }
+        else
+        {
+            RequireStateKeys(node, where, { LOCATION_ROOM_KEY, LOCATION_X_KEY, LOCATION_Y_KEY, LOCATION_SUB_X_KEY, LOCATION_SUB_Y_KEY,
+                LOCATION_Z_KEY, LOCATION_FACING_KEY });
+        }
+        NewGameRules::Location l;
+        l.room = room(node[LOCATION_ROOM_KEY], where + ".room");
+        l.x = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_X_KEY], where + ".x", 0xFF));
+        l.y = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_Y_KEY], where + ".y", 0xFF));
+        l.z = static_cast<uint16_t>(ReadStateNumber(node[LOCATION_Z_KEY], where + ".z", 0xFFFF));
+        if (clear_game_data)
+        {
+            l.floor = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_FLOOR_KEY], where + ".floor", 0xFF));
+        }
+        else
+        {
+            l.sub_x = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_SUB_X_KEY], where + ".sub_x", 0xFF));
+            l.sub_y = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_SUB_Y_KEY], where + ".sub_y", 0xFF));
+            const auto& facing = node[LOCATION_FACING_KEY];
+            const std::string name = facing.IsScalar() ? facing.as<std::string>() : std::string();
+            const auto it = std::find(FACING_NAMES.cbegin(), FACING_NAMES.cend(), name);
+            if (it == FACING_NAMES.cend())
+            {
+                throw std::runtime_error(where + ".facing must be NE, SE, SW or NW.");
+            }
+            l.facing = static_cast<uint8_t>(it - FACING_NAMES.cbegin());
+        }
+        return l;
+    };
+    std::optional<NewGameRules> rules;
+    try
+    {
+        const YAML::Node root = YAML::Load(yaml);
+        if (!root.IsNull() && !root.IsMap())
+        {
+            return fail("The new game's rules must be a map.");
+        }
+        if (root.size() > 0)
+        {
+            RequireStateKeys(root, "The new game's rules", { NEW_LOCATION_KEY, NEW_HEALTH_KEY, NEW_MAX_HEALTH_KEY, NEW_FLAGS_SET_KEY,
+                NEW_FLAG_BYTES_KEY, NEW_INTRO_END_KEY });
+            NewGameRules r;
+            r.location = location(root[NEW_LOCATION_KEY], NEW_LOCATION_KEY, true);
+            r.health = static_cast<uint16_t>(ReadStateNumber(root[NEW_HEALTH_KEY], NEW_HEALTH_KEY, 0xFFFF));
+            r.max_health = static_cast<uint16_t>(ReadStateNumber(root[NEW_MAX_HEALTH_KEY], NEW_MAX_HEALTH_KEY, 0xFFFF));
+            r.flags_set = ReadStateFlagList(root[NEW_FLAGS_SET_KEY], NEW_FLAGS_SET_KEY);
+            const auto& bytes = root[NEW_FLAG_BYTES_KEY];
+            if (!bytes.IsMap())
+            {
+                return fail(std::string(NEW_FLAG_BYTES_KEY) + " must be a map of flag byte to value.");
+            }
+            for (const auto& entry : bytes)
+            {
+                const auto byte = static_cast<uint8_t>(ReadStateNumber(entry.first, NEW_FLAG_BYTES_KEY, 0xFF));
+                if (!r.flag_bytes.emplace(byte, static_cast<uint8_t>(ReadStateNumber(entry.second, NEW_FLAG_BYTES_KEY, 0xFF))).second)
+                {
+                    return fail(std::string(NEW_FLAG_BYTES_KEY) + " gives a flag byte twice.");
+                }
+            }
+            const auto& end = root[NEW_INTRO_END_KEY];
+            RequireStateKeys(end, NEW_INTRO_END_KEY, { NEW_CONSUME_ITEM_KEY, NEW_LOCATION_KEY, NEW_FLAGS_CLEARED_KEY });
+            r.intro_end.consume_item = static_cast<uint8_t>(ReadStateNumber(end[NEW_CONSUME_ITEM_KEY], "intro_end.consume_item", 0xFF));
+            r.intro_end.location = location(end[NEW_LOCATION_KEY], "intro_end.location", false);
+            r.intro_end.flags_cleared = ReadStateFlagList(end[NEW_FLAGS_CLEARED_KEY], "intro_end.flags_cleared");
+            rules = r;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        return fail(e.what());
+    }
+    if (const auto reason = CheckNewGameRules(rules))
+    {
+        return fail(*reason);
+    }
+    m_new_game_rules = rules;
+    return true;
+}
+
+bool RoomData::RomLoadGameState(const Rom& rom)
+{
+    // Code that differs from the stock routines (a modified ROM) simply has no rules: nothing here
+    // fails the load.
+    m_game_state_rules.reset();
+    m_game_state_rules_error.clear();
+    m_new_game_rules.reset();
+    m_new_game_rules_error.clear();
+    ShapeValues values;
+    try
+    {
+        for (const auto* shape : StateRulesShapes())
+        {
+            values[shape] = CS::ReadRom(rom, *shape);
+        }
+        auto rules = MakeGameStateRules(ReadRomSaveBlocks(rom), values);
+        if (const auto problem = GameStateRulesProblem(rules))
+        {
+            throw std::runtime_error(*problem);
+        }
+        m_game_state_rules = rules;
+    }
+    catch (const std::exception& e)
+    {
+        m_game_state_rules_error = e.what();
+    }
+    try
+    {
+        for (const auto* shape : NewGameShapes())
+        {
+            values[shape] = CS::ReadRom(rom, *shape);
+        }
+        auto rules = MakeNewGameRules(values);
+        if (const auto problem = NewGameRulesProblem(rules, GetFlagCount(),
+            m_game_state_rules ? std::optional<uint16_t>(m_game_state_rules->inventory_items) : std::nullopt, m_roomlist.size()))
+        {
+            throw std::runtime_error(*problem);
+        }
+        m_new_game_rules = rules;
+    }
+    catch (const std::exception& e)
+    {
+        m_new_game_rules_error = e.what();
+    }
+    m_game_state_rules_orig = m_game_state_rules;
+    m_new_game_rules_orig = m_new_game_rules;
+    return true;
+}
+
+bool RoomData::RomPrepareInjectGameState(const Rom& rom)
+{
+    if ((!m_game_state_rules_orig || !m_game_state_rules) && m_game_state_rules)
+    {
+        return false;
+    }
+    if ((!m_new_game_rules_orig || !m_new_game_rules) && m_new_game_rules)
+    {
+        return false;
+    }
+    // Only into the code the rules were read from: each shape is read again, and written with the
+    // rules' values in place of its own.
+    try
+    {
+        ShapeValues values;
+        std::set<const CS::Shape*> written;
+        if (m_game_state_rules)
+        {
+            for (const auto* shape : StateRulesShapes())
+            {
+                values[shape] = CS::ReadRom(rom, *shape);
+                written.insert(shape);
+            }
+            ReadRomSaveBlocks(rom);
+            PutGameStateRules(*m_game_state_rules, values);
+        }
+        if (m_new_game_rules)
+        {
+            for (const auto* shape : NewGameShapes())
+            {
+                values[shape] = CS::ReadRom(rom, *shape);
+                written.insert(shape);
+            }
+            PutNewGameRules(*m_new_game_rules, values);
+        }
+        for (const auto* shape : written)
+        {
+            m_pending_writes.push_back({ shape->address, CS::EncodeRom(rom, *shape, values.at(shape)) });
+        }
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+    return true;
+}
+
+bool RoomData::AsmLoadGameState()
+{
+    namespace L = RomLabels::Rooms;
+    // A project whose code differs from the stock routines simply has no rules: nothing here fails
+    // the load.
+    m_game_state_rules.reset();
+    m_game_state_rules_error.clear();
+    m_new_game_rules.reset();
+    m_new_game_rules_error.clear();
+    std::map<std::string, std::vector<std::string>> files;
+    const auto lines = [&](const std::string& file) -> const std::vector<std::string>&
+    {
+        auto it = files.find(file);
+        if (it == files.end())
+        {
+            it = files.emplace(file, AsmSource::ReadLines(GetBasePath() / file)).first;
+        }
+        return it->second;
+    };
+    CS::Defines defines;
+    ShapeValues values;
+    try
+    {
+        defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        CheckIntroBuilt(GetAsmFilename(), GetBasePath());
+        for (const auto* shape : StateRulesShapes())
+        {
+            values[shape] = CS::ReadAsm(lines(shape->file), *shape, defines);
+        }
+        auto rules = MakeGameStateRules(ReadAsmSaveBlocks(lines(L::STATE_SAVE_CODE_FILE), defines), values);
+        if (const auto problem = GameStateRulesProblem(rules))
+        {
+            throw std::runtime_error(*problem);
+        }
+        m_game_state_rules = rules;
+    }
+    catch (const std::exception& e)
+    {
+        m_game_state_rules_error = e.what();
+    }
+    try
+    {
+        if (defines.empty())
+        {
+            defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        }
+        CheckIntroBuilt(GetAsmFilename(), GetBasePath());
+        for (const auto* shape : NewGameShapes())
+        {
+            values[shape] = CS::ReadAsm(lines(shape->file), *shape, defines);
+        }
+        auto rules = MakeNewGameRules(values);
+        if (const auto problem = NewGameRulesProblem(rules, GetFlagCount(),
+            m_game_state_rules ? std::optional<uint16_t>(m_game_state_rules->inventory_items) : std::nullopt, m_roomlist.size()))
+        {
+            throw std::runtime_error(*problem);
+        }
+        m_new_game_rules = rules;
+    }
+    catch (const std::exception& e)
+    {
+        m_new_game_rules_error = e.what();
+    }
+    m_game_state_rules_orig = m_game_state_rules;
+    m_new_game_rules_orig = m_new_game_rules;
+    return true;
+}
+
+bool RoomData::AsmSaveGameState(const std::filesystem::path& dir)
+{
+    const bool state = m_game_state_rules_orig && m_game_state_rules;
+    const bool new_game = m_new_game_rules_orig && m_new_game_rules;
+    if ((!state && m_game_state_rules) || (!new_game && m_new_game_rules))
+    {
+        return false;
+    }
+    if (!state && !new_game)
+    {
+        return true;
+    }
+    // Rewrites only the operands whose value changes, so unchanged code is left exactly as it was.
+    // A rewritten line loses its comment, which may describe the old value. A value is written as
+    // the disassembly's constant naming it, if there is one.
+    try
+    {
+        const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        const bool unchanged = m_game_state_rules == m_game_state_rules_orig && m_new_game_rules == m_new_game_rules_orig;
+        std::map<std::string, std::vector<const CS::Shape*>> by_file;
+        std::set<const CS::Shape*> shapes;
+        if (state)
+        {
+            shapes.insert(StateRulesShapes().cbegin(), StateRulesShapes().cend());
+        }
+        if (new_game)
+        {
+            shapes.insert(NewGameShapes().cbegin(), NewGameShapes().cend());
+        }
+        for (const auto* shape : shapes)
+        {
+            by_file[shape->file].push_back(shape);
+        }
+        bool ok = true;
+        for (const auto& [file, file_shapes] : by_file)
+        {
+            ok = CS::PatchAsmFile(dir, GetBasePath(), file, unchanged, [&](std::vector<std::string>& lines)
+            {
+                ShapeValues values;
+                for (const auto* shape : file_shapes)
+                {
+                    values[shape] = CS::ReadAsm(lines, *shape, defines);
+                }
+                if (state)
+                {
+                    PutGameStateRules(*m_game_state_rules, values);
+                }
+                if (new_game)
+                {
+                    PutNewGameRules(*m_new_game_rules, values);
+                }
+                bool changed = false;
+                for (const auto* shape : file_shapes)
+                {
+                    // Only the shapes in this file: the rules put values in the others too
+                    changed = CS::WriteAsm(lines, *shape, values.at(shape), defines) || changed;
+                }
+                return changed;
+            }) && ok;
+        }
+        return ok;
     }
     catch (const std::exception&)
     {

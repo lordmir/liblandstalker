@@ -317,10 +317,11 @@ public:
 
     // Room effects the game keeps as instruction operands rather than in a table.
     // CheckAndDoLavaPaletteFx steps two colours of one room's palette through the
-    // LavaPaletteRotation table (GetMiscPalette(MiscPaletteType::LAVA)), and LoadAnimTiles
-    // overrides the frame count of every tile animation in one room. Each routine tests
-    // a single room number, so each effect applies to one room at most, and only values
-    // the routine's instructions can encode are accepted.
+    // LavaPaletteRotation table (GetMiscPalette(MiscPaletteType::LAVA)), LoadAnimTiles
+    // overrides the frame count of every tile animation in one room, and HandleFloorWarpPad
+    // gives one room's warp pads the Nole warp. Each routine tests a single room number, so
+    // each effect applies to one room at most, and only values the routine's instructions
+    // can encode are accepted.
     struct PaletteAnimationEffect
     {
         uint16_t room = 0;
@@ -350,17 +351,30 @@ public:
         }
         bool operator!=(const TileAnimationFrameCountEffect& rhs) const { return !(*this == rhs); }
     };
+    // HandleFloorWarpPad (floortypes.asm): a warp pad in this room plays the Nole warp
+    // (VFX_NOLE_WARP_OUT, then VFX_NOLE_WARP_IN after the room change) in place of the
+    // warp pad or tree warp transition. The routine tests the room before the music (see
+    // RoomMusic::tree_warp_track).
+    struct NoleWarpPadEffect
+    {
+        uint16_t room = 0;
+
+        bool operator==(const NoleWarpPadEffect& rhs) const { return room == rhs.room; }
+        bool operator!=(const NoleWarpPadEffect& rhs) const { return !(*this == rhs); }
+    };
     struct RoomEffects
     {
         // nullopt when the effect is switched off: the routine is left testing a room
         // number that never occurs.
         std::optional<PaletteAnimationEffect> palette_animation;
         std::optional<TileAnimationFrameCountEffect> tile_animation_frame_count;
+        std::optional<NoleWarpPadEffect> nole_warp_pad;
 
         bool operator==(const RoomEffects& rhs) const
         {
             return palette_animation == rhs.palette_animation &&
-                tile_animation_frame_count == rhs.tile_animation_frame_count;
+                tile_animation_frame_count == rhs.tile_animation_frame_count &&
+                nole_warp_pad == rhs.nole_warp_pad;
         }
         bool operator!=(const RoomEffects& rhs) const { return !(*this == rhs); }
     };
@@ -368,12 +382,18 @@ public:
     static constexpr std::size_t PALETTE_ANIMATION_STEPS = 8;
     // CRAM holds four lines of sixteen colours.
     static constexpr std::size_t CRAM_COLOURS = 64;
+    // The entries in LoadRoomMusic's table (RoomMusicLUT), a fixed run of bytes in the code.
+    static constexpr std::size_t ROOM_MUSIC_TRACKS = 20;
+    // The track swaps LoadRoomMusic makes as the story goes on: two tests in its code.
+    static constexpr std::size_t ROOM_MUSIC_SWAPS = 2;
 
     const RoomEffects& GetRoomEffects() const;
     // False if the routines did not have the expected instructions when the project was
     // loaded (a modified ROM or disassembly). The effects are then empty, and nothing
     // but empty effects is accepted, since there is nowhere to write them.
     bool HasRoomEffectsCode() const;
+    // The routines whose instructions were not the expected ones (empty if HasRoomEffectsCode).
+    std::vector<std::string> GetUnrecognisedRoomEffectsRoutines() const;
     // Why the effects could not be encoded into the routines, or nullopt if they can.
     std::optional<std::string> CheckRoomEffects(const RoomEffects& effects) const;
     // Refuses (returns false, changing nothing) anything CheckRoomEffects rejects.
@@ -387,6 +407,8 @@ public:
     //       frame_delay: 16
     //   Room493:
     //     tile_animation_frame_count: 2
+    //   Room170:
+    //     warp_pad: nole_warp
     // An effect that is switched off is left out.
     std::string GetRoomEffectsYaml() const;
     // Replaces the effects with those in the YAML; an effect it leaves out is switched
@@ -394,6 +416,210 @@ public:
     // YAML that does not parse, names an unknown room, palette or key, or holds values
     // the routines cannot encode.
     bool ApplyRoomEffectsYaml(const std::string& yaml, std::string* error = nullptr);
+
+    // The room music the game keeps in its code: LoadRoomMusic's table (RoomMusicLUT,
+    // mapload.asm) and the track HandleFloorWarpPad (floortypes.asm) tests.
+    struct RoomMusic
+    {
+        // The sound command LoadRoomMusic plays for each room music index (Room::bgm): a
+        // track, or a driver command (SND_FadeOut, $FF). The index is not bounds-checked:
+        // a room whose index is past the table plays the code bytes after it.
+        std::array<uint8_t, ROOM_MUSIC_TRACKS> tracks = {};
+        // While this track plays (g_BGM, the command LoadRoomMusic last played), a warp pad
+        // plays the tree warp (VFX_TREE_WARP_OUT, then VFX_TREE_WARP_IN) in place of the warp
+        // pad transition, unless the room has the Nole warp (RoomEffects::nole_warp_pad).
+        uint8_t tree_warp_track = 0;
+        // While this story flag is set (TestFlag FLAG_INTRO_IN_PROGRESS), LoadRoomMusic plays
+        // nothing and leaves g_BGM as it was.
+        uint16_t silent_while_flag = 0;
+        // Then, in order, each swap applies to the track the one before it left: a track equal
+        // to `track` plays `plays` instead once `flag` is set (cmpi.b #track,d0 / bne.s /
+        // TestFlag flag / beq.s / move.b #plays,d0). The code has these two, the village and
+        // overworld themes, in fixed places.
+        struct Swap
+        {
+            uint8_t track = 0;
+            uint16_t flag = 0;
+            uint8_t plays = 0;
+
+            bool operator==(const Swap& rhs) const = default;
+        };
+        std::array<Swap, ROOM_MUSIC_SWAPS> swaps = {};
+
+        bool operator==(const RoomMusic& rhs) const = default;
+    };
+
+    // nullopt if LoadRoomMusic or HandleFloorWarpPad did not have the expected instructions
+    // when the project was loaded (a modified ROM or disassembly); GetRoomMusicError says why.
+    // Then nothing but nullopt is accepted, since there is nowhere to write the music.
+    // Otherwise nullopt is refused: the code always plays it.
+    const std::optional<RoomMusic>& GetRoomMusic() const;
+    // Why GetRoomMusic() is nullopt (empty if it isn't).
+    const std::string& GetRoomMusicError() const;
+    // Why the music could not be encoded into the code, or nullopt if it can. Every track can
+    // be; a flag must be one the flag operand can name, and one of the game's flags
+    // (GameStateRules::flags) when those are known. A missing or removed table is refused.
+    std::optional<std::string> CheckRoomMusic(const std::optional<RoomMusic>& music) const;
+    // Refuses (returns false, changing nothing) anything CheckRoomMusic rejects.
+    bool SetRoomMusic(const std::optional<RoomMusic>& music);
+    // The music as YAML, e.g. for the US release:
+    //   tracks: [0x25, 0x03, 0x13, 0x01, 0x02, 0x21, 0x23, 0x1D, 0x13, 0x26, 0x27, 0x0A, 0x14, 0x2B, 0x2A, 0x22, 0x15, 0x29, 0xFD, 0xFF]
+    //   tree_warp_track: 0x1D
+    //   silent_while_flag: 0x13B
+    //   swaps:
+    //     - {track: 0x23, flag: 0x015, plays: 0x24}
+    //     - {track: 0x13, flag: 0x144, plays: 0x12}
+    // (each with a comment saying what it is). An empty map if there is no music.
+    std::string GetRoomMusicYaml() const;
+    // Replaces the music with that in the YAML, which must give every key (or be empty, if
+    // there is no music), and exactly ROOM_MUSIC_SWAPS swaps. Refuses (returns false, changing
+    // nothing, with the reason in error if given) YAML that does not parse, misses or adds a
+    // key, gives one twice, or holds values CheckRoomMusic rejects.
+    bool ApplyRoomMusicYaml(const std::string& yaml, std::string* error = nullptr);
+
+    // The game's saved state as its code lays it out and keeps values for, the code's operands
+    // and the save's RAM blocks (SaveGameRamPtrs, savegame.asm). Flags are ids, bit id & 7 of
+    // byte id >> 3 of the flag RAM (g_Flags); items are item ids (an item entity's type -
+    // FIRST_ITEM_ENTITY).
+    struct GameStateRules
+    {
+        // The RAM layout, read only: the story flags (g_Flags and g_AdditionalFlags, saved as
+        // two blocks one after the other), the inventory's items (one nibble each:
+        // GetItemInventoryQty and UpdateItemQtyInInventory mask the id with andi.w #$003F), the
+        // chests (g_ChestOpenFlags, cleared by ClearGameData) and the rooms visited
+        // (g_RoomVisitedFlags, set by SetRoomVisited), in bits. Each block is saved
+        // (SaveGameRamPtrs) at the address the code uses.
+        uint16_t flags = 0;
+        uint16_t inventory_items = 0;
+        uint16_t chests = 0;
+        uint16_t rooms_visited = 0;
+        // LoadRoom_0 clears this flag byte at every room load (clr.b (g_Flags+FLAGBYTE_SCRATCH).l).
+        uint8_t scratch_flag_byte = 0;
+        // CheckTempHealthRestore, at every room load: if this flag is set (ClearFlag
+        // FLAG_FAHL_DUEL_ACTIVE / beq.s), it is cleared, STATUS_NOHEAL and LPA_NO_MENU are
+        // cleared, and the health is restored from Player_TempHealth.
+        uint16_t duel_flag = 0;
+        // AddGold saturates the gold here (add.w / bcc.s / move.w #$FFFF): read only, the
+        // carry is the 16-bit word's.
+        uint16_t gold_limit = 0;
+        // IncrementSwordCharge fills the sword's charge to this (cmpi.w and move.w #$3200,
+        // three operands holding one value).
+        uint16_t sword_charge_full = 0;
+        // GetItem: this item is a Life Stock, which adds life_stock_max_health_gain to the
+        // maximum health (AddToMaxHealth) and life_stock_health_gain to the health (AddHealth),
+        // marks the room's shop sold out of it (SetLifestockSoldFlag), and is not stored.
+        uint8_t life_stock_item = 0;
+        uint16_t life_stock_max_health_gain = 0;
+        uint16_t life_stock_health_gain = 0;
+
+        bool operator==(const GameStateRules&) const = default;
+    };
+    // What a new game starts with: LoadGame (mapload.asm) for a blank save (Player_X 0) sets
+    // the intro's flag (SetFlag FLAG_INTRO_IN_PROGRESS, unless built with DISABLE_INTRO, which
+    // this library doesn't read) and a flag byte (move.b #$03,(g_Flags+
+    // FLAGBYTE_CHICKEN_TOSS_BEST).l), then ClearGameData sets the health and the location (its
+    // sub-position and facing not: 0 here). Everything else saved starts at 0 (an empty save
+    // slot). The intro's end is where the game proper starts: CSA_0112 consumes an item (the
+    // Statue of Jypta), and CSA_0113 puts the player in the cave, facing a direction, clears the
+    // intro's flag and sets the height (not the floor's: 0 here).
+    struct NewGameRules
+    {
+        // Where the player is put: the room (g_CurrentRoom), the cell (Player_X, Player_Y), the
+        // position in it (Player_SubX, Player_SubY), the height (Player_Z), the floor's height
+        // (Player_FloorHeight) and the facing (RotationAndSize bits 6-7: DIR_* >> 6, 0 NE, 1 SE,
+        // 2 SW, 3 NW). A value the code doesn't set is 0.
+        struct Location
+        {
+            uint16_t room = 0;
+            uint8_t x = 0;
+            uint8_t y = 0;
+            uint8_t sub_x = 0;
+            uint8_t sub_y = 0;
+            uint16_t z = 0;
+            uint8_t floor = 0;
+            uint8_t facing = 0;
+
+            bool operator==(const Location&) const = default;
+        };
+        Location location;
+        uint16_t health = 0;
+        uint16_t max_health = 0;
+        // The SetFlag operands: one
+        std::vector<uint16_t> flags_set;
+        // Flag byte -> value, the move.b operands: one
+        std::map<uint8_t, uint8_t> flag_bytes;
+        struct IntroEnd
+        {
+            uint8_t consume_item = 0;
+            Location location;
+            // The ClearFlag operands: one
+            std::vector<uint16_t> flags_cleared;
+
+            bool operator==(const IntroEnd&) const = default;
+        } intro_end;
+
+        bool operator==(const NewGameRules&) const = default;
+    };
+
+    // nullopt if the code the rules are read from did not have the expected instructions (or the
+    // save's blocks the expected layout) when the project was loaded (a modified ROM or
+    // disassembly); GetGameStateRulesError says why. Then nothing but nullopt is accepted, since
+    // there is nowhere to write rules. Otherwise nullopt is refused: the code always applies them.
+    const std::optional<GameStateRules>& GetGameStateRules() const;
+    // Why GetGameStateRules() is nullopt (empty if it isn't).
+    const std::string& GetGameStateRulesError() const;
+    // Why the rules could not be encoded into the code, or nullopt if they can. The RAM layout
+    // (flags, inventory_items, chests, rooms_visited) and gold_limit are read only; the flag
+    // byte and the flag must be within flags, the item within inventory_items, and each value
+    // within its operand.
+    std::optional<std::string> CheckGameStateRules(const std::optional<GameStateRules>& rules) const;
+    // Refuses (returns false, changing nothing) anything CheckGameStateRules rejects.
+    bool SetGameStateRules(const std::optional<GameStateRules>& rules);
+    // The rules as YAML, e.g. for the US release:
+    //   flags: 512
+    //   inventory_items: 64
+    //   chests: 512
+    //   rooms_visited: 800
+    //   room_load:
+    //     scratch_flags: 0x01
+    //     duel_flag: 0x02F
+    //   gold_limit: 0xFFFF
+    //   sword_charge_full: 0x3200
+    //   life_stock:
+    //     item: 62
+    //     max_health_gain: 0x100
+    //     health_gain: 0x100
+    // (with comments saying what each is). An empty map if there are no rules.
+    std::string GetGameStateRulesYaml() const;
+    // Replaces the rules with those in the YAML, which must give every key once (or be empty, if
+    // there are no rules). Refuses (returns false, changing nothing, with the reason in error if
+    // given) YAML that does not parse, misses or adds a key, or holds values
+    // CheckGameStateRules rejects.
+    bool ApplyGameStateRulesYaml(const std::string& yaml, std::string* error = nullptr);
+
+    // As GetGameStateRules, for the new game's code.
+    const std::optional<NewGameRules>& GetNewGameRules() const;
+    const std::string& GetNewGameRulesError() const;
+    // Why the rules could not be encoded into the code, or nullopt if they can: exactly one flag
+    // set, one flag byte and one flag cleared; rooms that exist; flags within
+    // GameStateRules::flags and items within its inventory_items, when those are known; the
+    // values the code doesn't set 0; each value within its operand.
+    std::optional<std::string> CheckNewGameRules(const std::optional<NewGameRules>& rules) const;
+    bool SetNewGameRules(const std::optional<NewGameRules>& rules);
+    // The rules as YAML, e.g. for the US release:
+    //   location: {room: Room139, x: 0x3E, y: 0x18, z: 0x90, floor: 0x90}
+    //   health: 0x3FF
+    //   max_health: 0x3FF
+    //   flags_set: [0x13B]
+    //   flag_bytes: {0x3B: 0x03}
+    //   intro_end:
+    //     consume_item: 29
+    //     location: {room: Room148, x: 0x20, y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing: SW}
+    //     flags_cleared: [0x13B]
+    // (with comments saying what each is): each location gives the values its code sets. An
+    // empty map if there are no rules.
+    std::string GetNewGameRulesYaml() const;
+    bool ApplyNewGameRulesYaml(const std::string& yaml, std::string* error = nullptr);
 
 
 protected:
@@ -418,6 +644,8 @@ private:
     bool AsmLoadGfxSwapData();
     bool AsmLoadMiscData();
     bool AsmLoadRoomEffects();
+    bool AsmLoadRoomMusic();
+    bool AsmLoadGameState();
 
     bool RomLoadRoomData(const Rom& rom);
     bool RomLoadRoomPalettes(const Rom& rom);
@@ -431,6 +659,8 @@ private:
     bool RomLoadGfxSwapData(const Rom& rom);
     bool RomLoadMiscData(const Rom& rom);
     bool RomLoadRoomEffects(const Rom& rom);
+    bool RomLoadRoomMusic(const Rom& rom);
+    bool RomLoadGameState(const Rom& rom);
 
     bool AsmSaveMaps(const std::filesystem::path& dir);
     bool AsmSaveRoomData(const std::filesystem::path& dir);
@@ -448,6 +678,8 @@ private:
     bool AsmSaveGfxSwapData(const std::filesystem::path& dir);
     bool AsmSaveMiscData(const std::filesystem::path& dir);
     bool AsmSaveRoomEffects(const std::filesystem::path& dir);
+    bool AsmSaveRoomMusic(const std::filesystem::path& dir);
+    bool AsmSaveGameState(const std::filesystem::path& dir);
 
     bool RomPrepareInjectMiscWarp(const Rom& rom);
     bool RomPrepareInjectRoomData(const Rom& rom);
@@ -460,9 +692,16 @@ private:
     bool RomPrepareInjectGfxSwapData(const Rom& rom);
     bool RomPrepareInjectMiscData(const Rom& rom);
     bool RomPrepareInjectRoomEffects(const Rom& rom);
-    // An immediate operand of one of the room effect routines: a rooms.inc constant or a
-    // number. -1 if it is neither.
-    int64_t ParseRoomEffectOperand(const std::string& operand) const;
+    bool RomPrepareInjectRoomMusic(const Rom& rom);
+    bool RomPrepareInjectGameState(const Rom& rom);
+    // The flag count values are checked against: the game's, if the state rules are known
+    std::optional<uint16_t> GetFlagCount() const;
+    // An immediate operand of one of the room effect routines: a rooms.inc constant, or a
+    // value the disassembly's defines give (a number, or a constant of its own). -1 (or an
+    // exception) if it is neither.
+    int64_t ParseRoomEffectOperand(const std::string& operand, const std::map<std::string, std::string>& defines) const;
+    // The disassembly's defines, for ParseRoomEffectOperand (none if they cannot be read).
+    std::map<std::string, std::string> LoadRoomEffectDefines() const;
 
     // Throws if a room names a room palette that does not exist.
     void CheckRoomPalettes() const;
@@ -574,6 +813,16 @@ private:
     // Whether each routine holding a room effect was recognised when the project loaded.
     bool m_palette_anim_code = false;
     bool m_tile_anim_code = false;
+    bool m_warp_pad_code = false;
+    std::optional<RoomMusic> m_room_music;
+    std::optional<RoomMusic> m_room_music_orig;
+    std::string m_room_music_error;
+    std::optional<GameStateRules> m_game_state_rules;
+    std::optional<GameStateRules> m_game_state_rules_orig;
+    std::string m_game_state_rules_error;
+    std::optional<NewGameRules> m_new_game_rules;
+    std::optional<NewGameRules> m_new_game_rules_orig;
+    std::string m_new_game_rules_error;
 
     Chests m_chests;
     Chests m_chests_orig;

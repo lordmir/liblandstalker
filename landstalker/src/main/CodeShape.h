@@ -1,0 +1,604 @@
+#ifndef _CODE_SHAPE_H_
+#define _CODE_SHAPE_H_
+
+// Values the game keeps as the operands of a run of its code, read and written through the code's
+// shape: each instruction as the ROM holds it (its bytes, some of them operands) and as the
+// disassembly writes it (its mnemonic and operands, some of them the same operands). Reading checks
+// every byte but the operands (or every line but the operands' values), so that only the code this
+// library knows is read; writing changes only the operands. Internal to the library's sources.
+
+#include <landstalker/main/AsmFile.h>
+#include <landstalker/main/AsmUtils.h>
+#include <landstalker/main/Rom.h>
+#include <landstalker/misc/Utils.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace Landstalker {
+namespace CodeShape {
+
+// g_Flags (ram.inc), where the story flags start in RAM: flag id n is bit n & 7 of byte
+// g_Flags + (n >> 3), as the SetFlag, ClearFlag and TestFlag macros (macros.inc) address it. The
+// operands of those macros are read and written against it; GameStateRules checks that it is the
+// save's first block (SaveGameRamPtrs).
+constexpr uint32_t FLAGS_RAM = 0xFF1000;
+// The highest flag a bit operand can name: (g_Flags + $3FF) bit 7, the ids' 13 bits
+constexpr uint32_t FLAG_BYTES_ADDRESSABLE = 0x400;
+
+// One instruction (or a line the assembler emits nothing for, such as if and endif). rom: its
+// bytes as hex words, "??" for a byte that may hold anything (a call whose address differs by
+// release), "{name:k}" for an operand: k is b (an immediate byte, the low byte of a word), w (a
+// word), l (a long), f (a flag: the bit number word and g_Flags address long of bset, bclr, btst
+// and bchg) or a (a flag byte: the g_Flags address long, as (g_Flags+n).l); empty for an
+// assembler-only line. mnemonic is lower case, as AsmSource reads it. Each operand as the
+// disassembly writes it, "{name}" standing for an operand's value (e.g. "#{health}",
+// "(g_Flags+{byte}).l"), or "*" for any text.
+struct Line
+{
+	std::string rom;
+	std::string mnemonic;
+	std::vector<std::string> operands;
+};
+
+struct Shape
+{
+	std::string routine; // The disassembly's label the lines fall under (a global label)
+	std::string file;    // The code file holding it
+	std::string address; // RomOffsets label: the address of the first line's bytes
+	std::vector<Line> lines;
+	// How a changed operand is written in the disassembly, by name: the prefix of the constants
+	// naming its value (e.g. "ROOM_"), or a comma-separated list of the names to choose from. An
+	// operand with no constant of its value, or without an entry, is written in hex.
+	std::map<std::string, std::string> constants;
+};
+
+using Values = std::map<std::string, int64_t>;
+using Defines = std::map<std::string, std::string>;
+
+namespace Detail {
+
+struct Token
+{
+	// A run of bytes: each 0-255, or -1 for any
+	std::vector<int> bytes;
+	// Or an operand
+	std::string name;
+	char kind = 0;
+};
+
+inline int FieldSize(char kind)
+{
+	switch (kind)
+	{
+	case 'b': case 'w': return 2;
+	case 'l': case 'a': return 4;
+	case 'f': return 6;
+	default: throw std::logic_error(std::string("unknown code shape operand kind ") + kind);
+	}
+}
+
+inline std::vector<Token> Tokens(const std::string& rom)
+{
+	std::vector<Token> tokens;
+	std::size_t pos = 0;
+	while ((pos = rom.find_first_not_of(' ', pos)) != std::string::npos)
+	{
+		const std::size_t end = std::min(rom.find(' ', pos), rom.size());
+		const std::string text = rom.substr(pos, end - pos);
+		Token token;
+		if (text.front() == '{')
+		{
+			const std::size_t colon = text.find(':');
+			if (colon == std::string::npos || text.back() != '}' || colon + 3 != text.size())
+			{
+				throw std::logic_error("bad code shape operand " + text);
+			}
+			token.name = text.substr(1, colon - 1);
+			token.kind = text[colon + 1];
+			FieldSize(token.kind);
+		}
+		else
+		{
+			if (text.size() % 2 != 0)
+			{
+				throw std::logic_error("bad code shape bytes " + text);
+			}
+			for (std::size_t i = 0; i < text.size(); i += 2)
+			{
+				const std::string byte = text.substr(i, 2);
+				token.bytes.push_back(byte == "??" ? -1 : std::stoi(byte, nullptr, 16));
+			}
+		}
+		tokens.push_back(token);
+		pos = end;
+	}
+	return tokens;
+}
+
+// The operands' kinds, by name (each name one kind)
+inline std::map<std::string, char> Kinds(const Shape& shape)
+{
+	std::map<std::string, char> kinds;
+	for (const auto& line : shape.lines)
+	{
+		for (const auto& token : Tokens(line.rom))
+		{
+			if (!token.name.empty() && !kinds.emplace(token.name, token.kind).second && kinds[token.name] != token.kind)
+			{
+				throw std::logic_error("code shape operand " + token.name + " has two kinds");
+			}
+		}
+	}
+	return kinds;
+}
+
+inline uint32_t Big(const std::vector<uint8_t>& bytes, std::size_t at, int size)
+{
+	uint32_t value = 0;
+	for (int i = 0; i < size; ++i)
+	{
+		value = (value << 8) | bytes.at(at + i);
+	}
+	return value;
+}
+
+inline void PutBig(std::vector<uint8_t>& bytes, std::size_t at, uint32_t value, int size)
+{
+	for (int i = size - 1; i >= 0; --i)
+	{
+		bytes.at(at + i) = static_cast<uint8_t>(value & 0xFF);
+		value >>= 8;
+	}
+}
+
+// The operand's value from its bytes, or nullopt if they can't hold one of its kind
+inline std::optional<int64_t> Decode(char kind, const std::vector<uint8_t>& bytes, std::size_t at)
+{
+	switch (kind)
+	{
+	case 'b':
+		return bytes.at(at) == 0 ? std::optional<int64_t>(bytes.at(at + 1)) : std::nullopt;
+	case 'w':
+		return Big(bytes, at, 2);
+	case 'l':
+		return Big(bytes, at, 4);
+	case 'f':
+	{
+		const uint32_t bit = Big(bytes, at, 2);
+		const uint32_t address = Big(bytes, at + 2, 4);
+		if (bit > 7 || address < FLAGS_RAM || address >= FLAGS_RAM + FLAG_BYTES_ADDRESSABLE)
+		{
+			return std::nullopt;
+		}
+		return static_cast<int64_t>((address - FLAGS_RAM) * 8 + bit);
+	}
+	case 'a':
+	{
+		const uint32_t address = Big(bytes, at, 4);
+		if (address < FLAGS_RAM || address >= FLAGS_RAM + FLAG_BYTES_ADDRESSABLE)
+		{
+			return std::nullopt;
+		}
+		return static_cast<int64_t>(address - FLAGS_RAM);
+	}
+	default:
+		return std::nullopt;
+	}
+}
+
+// Writes the value; false if the operand can't hold it
+inline bool Encode(char kind, int64_t value, std::vector<uint8_t>& bytes, std::size_t at)
+{
+	switch (kind)
+	{
+	case 'b':
+		if (value < 0 || value > 0xFF) return false;
+		PutBig(bytes, at, static_cast<uint32_t>(value), 2);
+		return true;
+	case 'w':
+		if (value < 0 || value > 0xFFFF) return false;
+		PutBig(bytes, at, static_cast<uint32_t>(value), 2);
+		return true;
+	case 'l':
+		if (value < 0 || value > 0xFFFFFFFFLL) return false;
+		PutBig(bytes, at, static_cast<uint32_t>(value), 4);
+		return true;
+	case 'f':
+		if (value < 0 || value >= FLAG_BYTES_ADDRESSABLE * 8) return false;
+		PutBig(bytes, at, static_cast<uint32_t>(value & 7), 2);
+		PutBig(bytes, at + 2, FLAGS_RAM + static_cast<uint32_t>(value >> 3), 4);
+		return true;
+	case 'a':
+		if (value < 0 || value >= FLAG_BYTES_ADDRESSABLE) return false;
+		PutBig(bytes, at, FLAGS_RAM + static_cast<uint32_t>(value), 4);
+		return true;
+	default:
+		return false;
+	}
+}
+
+inline std::size_t Size(const Shape& shape)
+{
+	std::size_t size = 0;
+	for (const auto& line : shape.lines)
+	{
+		for (const auto& token : Tokens(line.rom))
+		{
+			size += token.name.empty() ? token.bytes.size() : FieldSize(token.kind);
+		}
+	}
+	return size;
+}
+
+inline std::string Hex(uint32_t address)
+{
+	return StrPrintf("$%06X", address);
+}
+
+// The code's start: its label is a section of RomOffsets, whose size is the shape's (so that
+// DataManager::WillFitInRom and InjectIntoRom take the code's bytes as one write)
+inline uint32_t Address(const Rom& rom, const Shape& shape)
+{
+	if (!rom.section_exists(shape.address))
+	{
+		throw std::runtime_error("this library has no address for " + shape.routine + "'s code");
+	}
+	const auto section = rom.get_section(shape.address);
+	if (section.size() != Size(shape))
+	{
+		throw std::logic_error("this library's section for " + shape.routine + "'s code isn't the code's size");
+	}
+	return section.begin;
+}
+
+inline std::runtime_error NotKnown(const Shape& shape, uint32_t address)
+{
+	return std::runtime_error(shape.routine + " (" + shape.file + ") at " + Hex(address) + " isn't the code this library knows");
+}
+
+inline std::vector<uint8_t> RomBytes(const Rom& rom, const Shape& shape, uint32_t address)
+{
+	const std::size_t size = Size(shape);
+	std::vector<uint8_t> bytes(size);
+	for (std::size_t i = 0; i < size; ++i)
+	{
+		bytes[i] = rom.read<uint8_t>(static_cast<uint32_t>(address + i));
+	}
+	return bytes;
+}
+
+// Splits an operand pattern around its "{name}": nullopt if it has none
+struct Pattern
+{
+	std::string prefix;
+	std::string name;
+	std::string suffix;
+};
+
+inline std::optional<Pattern> Split(const std::string& operand)
+{
+	const std::size_t open = operand.find('{');
+	if (open == std::string::npos)
+	{
+		return std::nullopt;
+	}
+	const std::size_t close = operand.find('}', open);
+	if (close == std::string::npos)
+	{
+		throw std::logic_error("bad code shape operand pattern " + operand);
+	}
+	return Pattern{ operand.substr(0, open), operand.substr(open + 1, close - open - 1), operand.substr(close + 1) };
+}
+
+} // namespace Detail
+
+// The value of an operand's text in the disassembly (a number, or its constants, as far as
+// AsmFile::ParseValue goes, and a << b, as directions.inc writes the DIR_ constants), or -1 if it
+// isn't one this reads.
+inline int64_t Evaluate(std::string text, const Defines& defines)
+{
+	text = Trim(text);
+	try
+	{
+		const int64_t value = AsmFile::ParseValue(text, defines);
+		if (value >= 0)
+		{
+			return value;
+		}
+	}
+	catch (const std::exception&)
+	{
+	}
+	std::set<std::string> seen;
+	while (defines.count(text) > 0 && seen.insert(text).second)
+	{
+		text = Trim(defines.at(text));
+	}
+	const std::size_t shift = text.find("<<");
+	if (shift != std::string::npos)
+	{
+		const int64_t value = Evaluate(text.substr(0, shift), defines);
+		const int64_t by = Evaluate(text.substr(shift + 2), defines);
+		if (value >= 0 && by >= 0 && by < 32)
+		{
+			return value << by;
+		}
+	}
+	return -1;
+}
+
+// The operands' values in the ROM's code. Throws, saying where, unless every byte but the operands
+// is the shape's (and an operand given twice holds one value).
+inline Values ReadRom(const Rom& rom, const Shape& shape)
+{
+	const uint32_t address = Detail::Address(rom, shape);
+	const auto bytes = Detail::RomBytes(rom, shape, address);
+	Values values;
+	std::size_t at = 0;
+	for (const auto& line : shape.lines)
+	{
+		for (const auto& token : Detail::Tokens(line.rom))
+		{
+			if (token.name.empty())
+			{
+				for (const int byte : token.bytes)
+				{
+					if (byte >= 0 && bytes[at] != byte)
+					{
+						throw Detail::NotKnown(shape, address);
+					}
+					++at;
+				}
+				continue;
+			}
+			const auto value = Detail::Decode(token.kind, bytes, at);
+			if (!value || (values.count(token.name) > 0 && values[token.name] != *value))
+			{
+				throw Detail::NotKnown(shape, address);
+			}
+			values[token.name] = *value;
+			at += Detail::FieldSize(token.kind);
+		}
+	}
+	return values;
+}
+
+// The ROM's code with the operands holding values (each operand of the shape given): the bytes to
+// write at the shape's address. Throws unless the code is the shape's, or if an operand can't hold
+// its value.
+inline ByteVectorPtr EncodeRom(const Rom& rom, const Shape& shape, const Values& values)
+{
+	ReadRom(rom, shape);
+	const uint32_t address = Detail::Address(rom, shape);
+	auto bytes = Detail::RomBytes(rom, shape, address);
+	std::size_t at = 0;
+	for (const auto& line : shape.lines)
+	{
+		for (const auto& token : Detail::Tokens(line.rom))
+		{
+			if (token.name.empty())
+			{
+				at += token.bytes.size();
+				continue;
+			}
+			if (!Detail::Encode(token.kind, values.at(token.name), bytes, at))
+			{
+				throw std::runtime_error(shape.routine + "'s " + token.name + StrPrintf(" can't hold %lld",
+					static_cast<long long>(values.at(token.name))));
+			}
+			at += Detail::FieldSize(token.kind);
+		}
+	}
+	return std::make_shared<ByteVector>(bytes.cbegin(), bytes.cend());
+}
+
+// The lines of the routine holding the shape, and the operands' values. Throws, saying which,
+// unless the routine holds the shape's lines once, one after another.
+inline std::vector<AsmSource::CodeLine> FindAsm(const std::vector<std::string>& lines, const Shape& shape,
+	const Defines& defines, Values* values = nullptr)
+{
+	const auto code = AsmSource::FindRoutine(lines, shape.routine);
+	const auto match = [&](std::size_t start, Values& found)
+	{
+		for (std::size_t i = 0; i < shape.lines.size(); ++i)
+		{
+			const auto& want = shape.lines[i];
+			const auto& have = code[start + i];
+			if (have.mnemonic != want.mnemonic || have.operands.size() != want.operands.size())
+			{
+				return false;
+			}
+			for (std::size_t k = 0; k < want.operands.size(); ++k)
+			{
+				const auto& pattern = want.operands[k];
+				const auto& text = have.operands[k];
+				if (pattern == "*")
+				{
+					continue;
+				}
+				const auto split = Detail::Split(pattern);
+				if (!split)
+				{
+					if (text != pattern)
+					{
+						return false;
+					}
+					continue;
+				}
+				if (text.size() < split->prefix.size() + split->suffix.size() || text.compare(0, split->prefix.size(), split->prefix) != 0 ||
+					text.compare(text.size() - split->suffix.size(), split->suffix.size(), split->suffix) != 0)
+				{
+					return false;
+				}
+				const int64_t value = Evaluate(text.substr(split->prefix.size(), text.size() - split->prefix.size() - split->suffix.size()), defines);
+				if (value < 0 || (found.count(split->name) > 0 && found[split->name] != value))
+				{
+					return false;
+				}
+				found[split->name] = value;
+			}
+		}
+		return true;
+	};
+	std::optional<std::size_t> at;
+	Values found;
+	int matches = 0;
+	for (std::size_t start = 0; start + shape.lines.size() <= code.size(); ++start)
+	{
+		Values candidate;
+		if (match(start, candidate))
+		{
+			at = start;
+			found = candidate;
+			++matches;
+		}
+	}
+	if (matches != 1)
+	{
+		throw std::runtime_error(shape.routine + " (" + shape.file + ") isn't the code this library knows" +
+			(matches > 1 ? " (it holds it more than once)" : ""));
+	}
+	if (values)
+	{
+		*values = found;
+	}
+	return std::vector<AsmSource::CodeLine>(code.cbegin() + *at, code.cbegin() + *at + shape.lines.size());
+}
+
+inline Values ReadAsm(const std::vector<std::string>& lines, const Shape& shape, const Defines& defines)
+{
+	Values values;
+	FindAsm(lines, shape, defines, &values);
+	return values;
+}
+
+// How value is written for the operand name: as the shape's constant for it, if the disassembly
+// has one of the value, or in hex.
+inline std::string AsmText(const Shape& shape, const std::string& name, int64_t value, const Defines& defines)
+{
+	const auto constant = shape.constants.find(name);
+	if (constant != shape.constants.cend())
+	{
+		const std::string& spec = constant->second;
+		if (spec.find(',') != std::string::npos)
+		{
+			std::size_t pos = 0;
+			while (pos <= spec.size())
+			{
+				const std::size_t end = std::min(spec.find(',', pos), spec.size());
+				const std::string candidate = spec.substr(pos, end - pos);
+				if (defines.count(candidate) > 0 && Evaluate(candidate, defines) == value)
+				{
+					return candidate;
+				}
+				pos = end + 1;
+			}
+		}
+		else
+		{
+			for (const auto& define : defines)
+			{
+				if (define.first.compare(0, spec.size(), spec) == 0 && Evaluate(define.first, defines) == value)
+				{
+					return define.first;
+				}
+			}
+		}
+	}
+	int digits = 2;
+	switch (Detail::Kinds(shape).at(name))
+	{
+	case 'w': digits = 4; break;
+	case 'l': digits = 8; break;
+	case 'f': digits = 3; break;
+	default: break;
+	}
+	return StrPrintf("$%0*llX", digits, static_cast<unsigned long long>(value));
+}
+
+// Rewrites the operands whose values change (each operand of the shape given), as AsmText writes
+// them, clearing the comments of the lines rewritten (which may describe the old values). True if
+// a line changed. Throws as FindAsm does.
+inline bool WriteAsm(std::vector<std::string>& lines, const Shape& shape, const Values& values, const Defines& defines)
+{
+	Values current;
+	const auto code = FindAsm(lines, shape, defines, &current);
+	bool changed = false;
+	for (std::size_t i = 0; i < shape.lines.size(); ++i)
+	{
+		auto operands = code[i].operands;
+		bool line_changed = false;
+		for (std::size_t k = 0; k < operands.size(); ++k)
+		{
+			const auto split = shape.lines[i].operands[k] == "*" ? std::nullopt : Detail::Split(shape.lines[i].operands[k]);
+			if (!split || values.at(split->name) == current.at(split->name))
+			{
+				continue;
+			}
+			operands[k] = split->prefix + AsmText(shape, split->name, values.at(split->name), defines) + split->suffix;
+			line_changed = true;
+		}
+		if (line_changed)
+		{
+			std::string field;
+			for (const auto& operand : operands)
+			{
+				field += (field.empty() ? "" : ",") + operand;
+			}
+			AsmSource::ReplaceOperand(lines, code[i], field, true);
+			AsmSource::SetComment(lines, code[i].line, "");
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+// Applies change to the code file (in dir, if it is there already, or else the project's, at
+// base), writing it to dir if anything changed. A project without the file (one loaded from a ROM)
+// has nowhere to write: true only if nothing needed writing (unchanged).
+inline bool PatchAsmFile(const std::filesystem::path& dir, const std::filesystem::path& base, const std::string& file,
+	bool unchanged, const std::function<bool(std::vector<std::string>&)>& change)
+{
+	const auto target = dir / file;
+	const bool in_place = std::filesystem::exists(target);
+	const auto source = in_place ? target : base / file;
+	if (!std::filesystem::exists(source))
+	{
+		return unchanged;
+	}
+	auto lines = AsmSource::ReadLines(source);
+	if (!change(lines) && in_place)
+	{
+		return true;
+	}
+	if (!CreateDirectoryTree(target))
+	{
+		return false;
+	}
+	std::ofstream ofs(target, std::ios::binary);
+	for (const auto& line : lines)
+	{
+		ofs << line << '\n';
+	}
+	return ofs.good();
+}
+
+// The names the build defines (its -e / Defines list): from the disassembly's build list
+// (build.yaml: Builds: <name>: { Source: <entry point>, Defines: { NAME: value } }) for the build
+// whose Source is the entry point, or the entry point's header (";; BUILDOPTS = ... /e
+// NAME=value;..."). nullopt if neither says.
+std::optional<std::set<std::string>> ReadBuildDefines(const std::filesystem::path& main_asm, const std::filesystem::path& base);
+
+} // namespace CodeShape
+} // namespace Landstalker
+
+#endif // _CODE_SHAPE_H_

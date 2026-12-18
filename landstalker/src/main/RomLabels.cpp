@@ -175,6 +175,7 @@ namespace RomLabels
 		const std::string SPRITE_ANIM_FLAGS_LOOKUP_SECTION("SpriteAnimFlagsSection");
 
 		const std::string SPAWN_SPEED_TABLE("SpeedLUT");
+		const std::string SPAWN_SPEED_TABLE_SECTION("SpeedLUTSection");
 		const std::string SPAWN_FIRST_ITEM_CHECK("SpawnFirstItemCheck");
 		const std::string SPAWN_FIRST_ITEM_SUBTRACT("SpawnFirstItemSubtract");
 		const std::string SPAWN_ITEM_FRAME_MASK("SpawnItemFrameMask");
@@ -196,12 +197,22 @@ namespace RomLabels
 		const std::string SPAWN_WIDE_OFFSET_Y("SpawnWideOffsetY");
 		const std::string SPAWN_GHOST_SPRITE("SpawnGhostSprite");
 		const std::string SPAWN_GHOST_ANIM("SpawnGhostAnim");
+		const std::string SPAWN_ITEM_BEHAVIOUR("SpawnItemBehaviour");
+		const std::string SPAWN_STAGGER_BEHAVIOUR("SpawnStaggerBehaviour");
+		const std::string SPAWN_STAGGER_STEP("SpawnStaggerStep");
+		const std::string SPAWN_STAGGER_MASK("SpawnStaggerMask");
+		const std::string SPAWN_ITEM_LIMIT_CODE("SpawnItemLimitCode");
 		const std::string SPAWN_SPEED_ROUTINE("SpeedLUT");
 		const std::string SPAWN_CHEST_ROUTINE("LookupSpriteGfxIndex");
 		const std::string SPAWN_POSE_ROUTINE("SetSpriteRotationAnimFlags");
 		const std::string SPAWN_DIMENSIONS_ROUTINE("GetSpriteDims");
 		const std::string SPAWN_ITEM_DROP_CHANCES("ItemDropProbabilityLookup");
+		const std::string SPAWN_ITEM_DROP_CHANCES_SECTION("ItemDropProbabilityLookupSection");
 		const std::string SPAWN_ITEM_DROP_ROUTINE("GetEnemyStats");
+		const std::string ENEMY_AI_TABLE("EnemyTable");
+		const std::string ENEMY_AI_TABLE_SECTION("EnemyTableSection");
+		const std::string ENEMY_AI_DISPATCH_ROUTINE("DispatchEnemyAI");
+		const std::string ENEMY_AI_HANDLERS("EnemyAIHandlers");
 
 		const std::string PHYS_PLAYER_SIZE("PhysPlayerSize");
 		const std::string PHYS_PLAYER_HEIGHT("PhysPlayerHeight");
@@ -223,6 +234,14 @@ namespace RomLabels
 		const std::string PHYS_COMMIT_LABEL("_%sCommit");
 		const std::string PHYS_FIX_COLL_1("FIX_COLL_1");
 		const std::string PHYS_FIX_COLL_2("FIX_COLL_2");
+		const std::string EQUIP_FIRST_BREASTPLATE("EquipFirstBreastplate");
+		const std::string EQUIP_SWORD_PAL_ITEMS_SECTION("SwordPalSwapIdxSection");
+		const std::string EQUIP_ARMOUR_PAL_ITEMS_SECTION("ArmourPalSwapIdxSection");
+		const std::string EQUIP_DEFENCE_ROUTINE("UpdatePlayerDefence");
+		const std::string EQUIP_PAL_ROUTINE("UpdateEquipPal");
+		const std::string EQUIP_PAL_SCAN_ROUTINE("UpdateEquipPalEntries");
+		const std::string EQUIP_SWORD_PAL_ITEMS("SwordPalSwapIdx");
+		const std::string EQUIP_ARMOUR_PAL_ITEMS("ArmourPalSwapIdx");
 
 		const std::string PALETTE_DATA_FILE("code/sprites/spritepalettes.asm");
 		const std::string PALETTE_LUT_FILE("assets_packed/spritedata/spritepallookup.bin");
@@ -258,12 +277,15 @@ namespace RomLabels
 		const std::string DAMAGE_CONSTANTS_FILE("code/include/constants/damage.inc");
 		const std::string SPAWN_CODE_FILE("code/maps/loadroomsprites.asm");
 		const std::string SPRITE_CONSTANTS_FILE("code/include/constants/sprites.inc");
+		const std::string ENEMY_AI_FILE("code/gamelogic/ai/enemyaidispatch.asm");
 		const std::string PHYS_PLAYER_FILE("code/maps/mapload.asm");
 		const std::string PHYS_GRAVITY_FILE("code/gamelogic/gravity.asm");
 		const std::string PHYS_HITBOX_FILE("code/maps/loadroomsprites.asm");
 		const std::string PHYS_COLLISION_FILE("code/gamelogic/collision.asm");
 		const std::string PHYS_MOVEMENT_FILE("code/gamelogic/playermovement.asm");
 		const std::string BUILD_LIST_FILE("build.yaml");
+		const std::string EQUIP_DEFENCE_FILE("code/inventory/inventorymenu.asm");
+		const std::string EQUIP_PAL_FILE("code/misc/equipmentpaletteswap.asm");
 	}
 
 	namespace Strings
@@ -669,6 +691,27 @@ namespace RomLabels
 		const std::string TILE_ANIM_ROUTINE("LoadAnimTiles");
 		const std::string TILE_ANIM_FRAME_COUNT_ROOM_CHECK("AnimTilesFrameCountRoomCheck");
 		const std::string TILE_ANIM_FRAME_COUNT("AnimTilesFrameCount");
+		const std::string WARP_PAD_ROUTINE("HandleFloorWarpPad");
+		const std::string NOLE_WARP_ROOM_CHECK("NoleWarpRoomCheck");
+		const std::string TREE_WARP_TRACK_CHECK("TreeWarpTrackCheck");
+		const std::string ROOM_MUSIC_ROUTINE("LoadRoomMusic");
+		const std::string ROOM_MUSIC_TABLE("RoomMusicLUT");
+		const std::string ROOM_MUSIC_TABLE_LOAD("RoomMusicLUTLoad");
+		const std::string ROOM_MUSIC_TABLE_SECTION("RoomMusicLUTSection");
+		const std::string ROOM_MUSIC_CODE("LoadRoomMusicCode");
+		const std::string STATE_SAVE_RAM_PTRS("SaveGameRamPtrsTable");
+		const std::string STATE_LOAD_GAME_NEW("LoadGameNewCode");
+		const std::string STATE_CLEAR_GAME_DATA("ClearGameDataCode");
+		const std::string STATE_LOAD_ROOM("LoadRoom0Code");
+		const std::string STATE_SET_ROOM_VISITED("SetRoomVisitedCode");
+		const std::string STATE_TEMP_HEALTH_RESTORE("CheckTempHealthRestoreCode");
+		const std::string STATE_GET_ITEM_QTY("GetItemInventoryQtyCode");
+		const std::string STATE_SET_ITEM_QTY("UpdateItemQtyInInventoryCode");
+		const std::string STATE_ADD_GOLD("AddGoldCode");
+		const std::string STATE_SWORD_CHARGE("IncrementSwordChargeCode");
+		const std::string STATE_GET_ITEM("GetItemCode");
+		const std::string STATE_INTRO_CONSUME("Csa0112ConsumeCode");
+		const std::string STATE_INTRO_END("Csa0113Code");
 
 		const std::string DOOR_OFFSET_TABLE_FILE("assets_packed/roomdata/misc/doorlookup.bin");
 		const std::string DOOR_TABLE_FILE("assets_packed/roomdata/misc/doortable.bin");
@@ -700,6 +743,12 @@ namespace RomLabels
 		const std::string ROOM_CONSTANTS_PREFIX("ROOM_");
 		const std::string PALETTE_ANIM_CODE_FILE("code/maps/lavapalette.asm");
 		const std::string TILE_ANIM_CODE_FILE("code/maps/animtilesets.asm");
+		const std::string WARP_PAD_CODE_FILE("code/gamelogic/floortypes.asm");
+		const std::string ROOM_MUSIC_CODE_FILE("code/maps/mapload.asm");
+		const std::string STATE_SAVE_CODE_FILE("code/system/savegame.asm");
+		const std::string STATE_STATS_CODE_FILE("code/gamelogic/playerstats.asm");
+		const std::string STATE_ITEMS_CODE_FILE("code/scripthandling/scriptfuncs_items.asm");
+		const std::string STATE_CUTSCENE_CODE_FILE("code/scripthandling/dialogueactions.asm");
 	}
 
 } // namespace RomOffsets

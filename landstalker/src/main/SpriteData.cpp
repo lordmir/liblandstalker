@@ -11,6 +11,7 @@
 #include <landstalker/misc/Literals.h>
 #include <landstalker/sprites/SpriteFrame.h>
 #include <yaml-cpp/yaml.h>
+#include "CodeShape.h"
 
 namespace Landstalker {
 
@@ -88,6 +89,40 @@ static ByteVector StripInputPlaybackFraming(ByteVector bytes)
 		bytes.pop_back();
 	}
 	return bytes;
+}
+
+// Packs the behaviour scripts, first refusing a PlaybackInput of a sequence the input
+// playback table lacks: PlaybackInput (playbackinput.asm) skips that many $80 terminators
+// with no bound.
+static std::pair<ByteVector, ByteVector> PackBehaviours(const Behaviours::ScriptMap& scripts, const ByteVector& input_playback,
+	const std::string& unread)
+{
+	if (!unread.empty())
+	{
+		throw std::runtime_error("The behaviour scripts can't be written: they couldn't be read (" + unread + ")");
+	}
+	// The game's sprite table has 15 slots after the player's (Sprite1 .. Sprite15): a script's
+	// slot past them would address what follows the table (Sprite1_X + slot * $80)
+	constexpr int GAME_SPRITE_SLOTS = 15;
+	for (const auto& [id, script] : scripts)
+	{
+		for (std::size_t c = 0; c < script.second.size(); ++c)
+		{
+			for (const auto& [name, value, type] : script.second[c].params)
+			{
+				const int* slot = std::get_if<int>(&value);
+				if (type == Behaviours::ParamType::SPRITE_SLOT && slot && *slot >= GAME_SPRITE_SLOTS)
+				{
+					throw std::runtime_error(script.first + " #" + std::to_string(c + 1) + ": " +
+						Behaviours::GetCommand(script.second[c].command).name + ": " + name + " " + std::to_string(*slot) +
+						" names no sprite of the game's " + std::to_string(GAME_SPRITE_SLOTS) + " (0-" +
+						std::to_string(GAME_SPRITE_SLOTS - 1) + ")");
+				}
+			}
+		}
+	}
+	Behaviours::ValidateInputScripts(scripts, static_cast<int>(std::count(input_playback.cbegin(), input_playback.cend(), 0x80)));
+	return Behaviours::Pack(scripts);
 }
 
 static ByteVector FrameInputPlayback(ByteVector bytes)
@@ -330,6 +365,8 @@ SpriteData::SpriteData(const std::filesystem::path& asm_file)
 	}
 	AsmLoadEntitySpawnRules();
 	AsmLoadPhysicsRules();
+	AsmLoadEquipmentRules();
+	AsmLoadEnemyAiTypes();
 	InitCache();
 }
 
@@ -351,6 +388,8 @@ SpriteData::SpriteData(const Rom& rom)
 	}
 	RomLoadEntitySpawnRules(rom);
 	RomLoadPhysicsRules(rom);
+	RomLoadEquipmentRules(rom);
+	RomLoadEnemyAiTypes(rom);
 
 	InitCache();
 }
@@ -394,6 +433,15 @@ bool SpriteData::Save(const std::filesystem::path& dir)
 	{
 		throw std::runtime_error(std::string("Unable to save physics rules to \'") + RomLabels::Sprites::PHYS_PLAYER_FILE +
 			"\' and \'" + RomLabels::Sprites::PHYS_GRAVITY_FILE + '\'');
+	}
+	if (!AsmSaveEquipmentRules(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save equipment rules to \'") + RomLabels::Sprites::EQUIP_DEFENCE_FILE +
+			"\' and \'" + RomLabels::Sprites::EQUIP_PAL_FILE + '\'');
+	}
+	if (!AsmSaveEnemyAiTypes(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save the enemy AI types to \'") + RomLabels::Sprites::ENEMY_AI_FILE + '\'');
 	}
 	CommitAllChanges();
 	return true;
@@ -536,6 +584,14 @@ bool SpriteData::HasBeenModified() const
 	{
 		return true;
 	}
+	if (m_equipment_rules_orig != m_equipment_rules)
+	{
+		return true;
+	}
+	if (m_enemy_ai_types_orig != m_enemy_ai_types)
+	{
+		return true;
+	}
 	return false;
 }
 
@@ -561,6 +617,14 @@ void SpriteData::RefreshPendingWrites(const Rom& rom)
 	if (!RomPrepareInjectPhysicsRules(rom))
 	{
 		throw std::runtime_error(std::string("Unable to prepare physics rules for ROM injection"));
+	}
+	if (!RomPrepareInjectEquipmentRules(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare equipment rules for ROM injection"));
+	}
+	if (!RomPrepareInjectEnemyAiTypes(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare the enemy AI types for ROM injection"));
 	}
 }
 
@@ -780,7 +844,7 @@ std::wstring SpriteData::GetSpriteHighPaletteDisplayName(uint8_t id)
 
 std::wstring SpriteData::GetBehaviourDisplayName(int behav_id)
 {
-	return Labels::Get(Labels::C_BEHAVIOURS, behav_id).value_or(StrWPrintf(L"Behaviour%d", behav_id));
+	return Behaviours::GetDisplayName(behav_id);
 }
 
 SpriteData::SpriteMetadata SpriteData::GetSpriteMetadata(uint8_t id) const
@@ -3653,6 +3717,13 @@ void SpriteData::RemapRooms(const RoomIndexMap& mapping)
 	RemapRoomRecords(mapping, m_locked_door_flags, { &RoomClearFlag::room });
 	RemapRoomRecords(mapping, m_permanent_switch_flags, { &RoomClearFlag::room });
 	RemapRoomRecords(mapping, m_sacred_tree_flags, { &SacredTreeFlag::room });
+	// The item limit's room is an operand: like a room constant naming a deleted room, it is
+	// reset to room 0 rather than removed.
+	if (m_spawn_rules && m_spawn_rules->item_limit_exempt_room < mapping.size())
+	{
+		const auto room = m_spawn_rules->item_limit_exempt_room;
+		m_spawn_rules->item_limit_exempt_room = IsRoomDeleted(mapping, room) ? 0 : RemapRoom(mapping, room);
+	}
 	// The entity offset table is sized by room count, so it shrinks with the room list.
 	const auto deleted = CountDeletedRooms(mapping);
 	if (deleted > 0 && m_room_entity_table_size >= deleted)
@@ -4231,6 +4302,7 @@ enum SpawnOperand : std::size_t
 {
 	OPERAND_FIRST_ITEM_CHECK,
 	OPERAND_FIRST_ITEM_SUBTRACT,
+	OPERAND_ITEM_BEHAVIOUR,
 	OPERAND_ITEM_FRAME_MASK,
 	OPERAND_ITEM_ANIM_MASK,
 	OPERAND_ITEM_ANIM_SHIFT,
@@ -4250,6 +4322,9 @@ enum SpawnOperand : std::size_t
 	OPERAND_WIDE_OFFSET_Y,
 	OPERAND_GHOST_SPRITE,
 	OPERAND_GHOST_ANIM,
+	OPERAND_STAGGER_BEHAVIOUR,
+	OPERAND_STAGGER_STEP,
+	OPERAND_STAGGER_MASK,
 	OPERAND_COUNT
 };
 
@@ -4303,6 +4378,44 @@ constexpr uint16_t OP_MOVE_W_PC_INDEX_TO_D16_A1 = 0x337B;
 constexpr uint32_t ITEM_DROP_READER_DISTANCE = 0x14;
 constexpr int SPRITE_ITEM_DROP_PROBABILITY = 0x78;
 const char* const ITEM_DROP_READER_SOURCE = "ItemDropProbabilityLookup(pc,d0.w)";
+// The behaviour set-up's code around its operands (_setBehaviour, _chkStatic, _loadBehaviour):
+// the item test move.b 1(a2),d2 / bne.s *+6 before the item behaviour's move.w, and
+// move.w d2,BehaviourLUTIndex(a1) after it; then the static sprite test, which reads BehavParam
+// before the script is loaded, the load, and the stagger: cmpi.w #behaviour,d0 / bne.s /
+// move.b (g_BehavPhaseStagger).l,d0 / sub.b d0,BehavParam(a1) / addq.b #step / andi.b #mask, the
+// stagger cleared by InitialiseSprites' clr.b (g_BehavPhaseStagger).l. Offsets are from the
+// operand's label; None marks a branch's displacement byte or the jsr's address, which vary.
+const char* const STAGGER_OPERAND = "(g_BehavPhaseStagger).l";
+// The routine of loadroomsprites.asm that clears it (the spawn code's entry point)
+const std::string SPAWN_INIT_ROUTINE = "InitialiseSprites";
+constexpr uint16_t OP_MOVE_B_D16_A2_TO_D2 = 0x142A;
+constexpr uint16_t ITEM_BEHAVIOUR_TEST_DISPLACEMENT = 0x0001;
+constexpr uint16_t OP_BNE_S_OVER_ITEM_BEHAVIOUR = 0x6604;
+constexpr uint16_t OP_MOVE_W_D2_TO_D16_A1 = 0x3342;
+constexpr int SPRITE_BEHAVIOUR_LUT_INDEX = 0x34;
+constexpr uint16_t BRANCH_ANY = 0xFFFF;
+constexpr uint16_t OP_SPAWN_BNE_S = 0x6600;
+struct CodeWord
+{
+	int offset;     // from the stagger behaviour's label
+	uint16_t value; // BRANCH_ANY: a bne.s, any displacement
+};
+constexpr std::array<CodeWord, 22> STAGGER_CODE = { {
+	{ -0x36, 0x4A29 }, { -0x34, 0x0009 }, { -0x32, BRANCH_ANY },          // tst.b Speed(a1) / bne.s
+	{ -0x30, 0x4A69 }, { -0x2E, 0x002A }, { -0x2C, BRANCH_ANY },          // tst.w BehavParam(a1) / bne.s
+	{ -0x2A, 0x0829 }, { -0x28, 0x0005 }, { -0x26, 0x000C }, { -0x24, BRANCH_ANY }, // btst #IF_LIFTABLE,InteractFlags(a1)
+	{ -0x22, 0x08E9 }, { -0x20, 0x0007 }, { -0x1E, 0x0020 },              // bset #FALLR_NO_GRAVITY,FallRate(a1)
+	{ -0x14, 0x3029 }, { -0x12, 0x0034 },                                // move.w BehaviourLUTIndex(a1),d0
+	{ -0x0C, 0x4EB9 }, { -0x06, 0x4CDF }, { -0x04, 0x0201 },              // jsr (j_LoadSpriteBehaviour).l / movem.l (sp)+,d0/a1
+	{ 0x02, BRANCH_ANY }, { 0x04, 0x1039 }, { 0x0A, 0x9129 }, { 0x0C, 0x002A }, // bne.s / move.b (stagger).l,d0 / sub.b d0,BehavParam(a1)
+} };
+// The stagger's addq and andi (their labels), its read, and the clear, which sits this far
+// before the speed table
+constexpr int STAGGER_STEP_FROM_BEHAVIOUR = 0x0E;
+constexpr int STAGGER_MASK_FROM_BEHAVIOUR = 0x16;
+constexpr int STAGGER_READ_FROM_BEHAVIOUR = 0x06;
+constexpr uint32_t STAGGER_CLEAR_BEFORE_SPEED_TABLE = 0xAA;
+constexpr uint16_t OP_CLR_B_ABS_L = 0x4239;
 const char* const ITEM_DROP_READER_DESTINATION = "ItemDropProbability(a1)";
 
 const std::array<SpawnOperandCode, OPERAND_COUNT>& SpawnOperandCodes()
@@ -4311,6 +4424,7 @@ const std::array<SpawnOperandCode, OPERAND_COUNT>& SpawnOperandCodes()
 	static const std::array<SpawnOperandCode, OPERAND_COUNT> codes = { {
 		{ SPAWN_FIRST_ITEM_CHECK,    SPAWN_SPEED_ROUTINE,      "cmpi.b", "d0",                 SpawnOperandKind::BYTE,  0x0C00, -1 },
 		{ SPAWN_FIRST_ITEM_SUBTRACT, SPAWN_SPEED_ROUTINE,      "subi.b", "d0",                 SpawnOperandKind::BYTE,  0x0400, -1 },
+		{ SPAWN_ITEM_BEHAVIOUR,      SPAWN_SPEED_ROUTINE,      "move.w", "d2",                 SpawnOperandKind::WORD,  0x343C, -1 },
 		{ SPAWN_ITEM_FRAME_MASK,     SPAWN_SPEED_ROUTINE,      "andi.b", "d0",                 SpawnOperandKind::BYTE,  0x0200, -1 },
 		{ SPAWN_ITEM_ANIM_MASK,      SPAWN_SPEED_ROUTINE,      "andi.b", "d2",                 SpawnOperandKind::BYTE,  0x0202, -1 },
 		{ SPAWN_ITEM_ANIM_SHIFT,     SPAWN_SPEED_ROUTINE,      "lsr.b",  "d2",                 SpawnOperandKind::COUNT, 0xE00A, -1 },
@@ -4330,6 +4444,9 @@ const std::array<SpawnOperandCode, OPERAND_COUNT>& SpawnOperandCodes()
 		{ SPAWN_WIDE_OFFSET_Y,       SPAWN_DIMENSIONS_ROUTINE, "addq.b", "SubY(a1)",           SpawnOperandKind::COUNT, 0x5029, SPRITE_SUBY },
 		{ SPAWN_GHOST_SPRITE,        SPAWN_DIMENSIONS_ROUTINE, "cmpi.b", "SpriteGraphic(a1)",  SpawnOperandKind::BYTE,  0x0C29, SPRITE_GRAPHIC },
 		{ SPAWN_GHOST_ANIM,          SPAWN_DIMENSIONS_ROUTINE, "move.w", "AnimationIndex(a1)", SpawnOperandKind::WORD,  0x337C, SPRITE_ANIMATION_INDEX },
+		{ SPAWN_STAGGER_BEHAVIOUR,   SPAWN_DIMENSIONS_ROUTINE, "cmpi.w", "d0",                 SpawnOperandKind::WORD,  0x0C40, -1 },
+		{ SPAWN_STAGGER_STEP,        SPAWN_DIMENSIONS_ROUTINE, "addq.b", STAGGER_OPERAND,      SpawnOperandKind::COUNT, 0x5039, -1 },
+		{ SPAWN_STAGGER_MASK,        SPAWN_DIMENSIONS_ROUTINE, "andi.b", STAGGER_OPERAND,      SpawnOperandKind::BYTE,  0x0239, -1 },
 	} };
 	return codes;
 }
@@ -4371,11 +4488,16 @@ std::optional<SpriteData::EntitySpawnRules> DecodeSpawnRules(const SpawnRuleOper
 	if (!chest_frame || !ambush_anim || !mushroom_frame || !ghost_anim || anim_flags_offset % SPRITE_ANIM_UNIT != 0 ||
 		v[OPERAND_WIDE_OFFSET_X] != v[OPERAND_WIDE_OFFSET_Y] || pose_sprites.size() != 3 ||
 		v[OPERAND_FIRST_ITEM_CHECK] != v[OPERAND_FIRST_ITEM_SUBTRACT] ||
-		v[OPERAND_ITEM_FRAME_MASK] > 0x1F || (v[OPERAND_CHEST_OPENED_SIZE] & ~SPRITE_SIZE_MASK) != 0)
+		v[OPERAND_ITEM_FRAME_MASK] > 0x1F || (v[OPERAND_CHEST_OPENED_SIZE] & ~SPRITE_SIZE_MASK) != 0 ||
+		v[OPERAND_ITEM_BEHAVIOUR] >= Behaviours::MAX_SCRIPTS || v[OPERAND_STAGGER_BEHAVIOUR] >= Behaviours::MAX_SCRIPTS)
 	{
 		return std::nullopt;
 	}
 	SpriteData::EntitySpawnRules rules;
+	rules.item_behaviour = v[OPERAND_ITEM_BEHAVIOUR];
+	rules.stagger_behaviour = v[OPERAND_STAGGER_BEHAVIOUR];
+	rules.stagger_step = static_cast<uint8_t>(v[OPERAND_STAGGER_STEP]);
+	rules.stagger_mask = static_cast<uint8_t>(v[OPERAND_STAGGER_MASK]);
 	rules.speeds = ops.speeds;
 	rules.item_drop_chances = ops.item_drop_chances;
 	rules.first_item_type = static_cast<uint8_t>(v[OPERAND_FIRST_ITEM_CHECK]);
@@ -4436,6 +4558,10 @@ SpawnRuleOperands EncodeSpawnRules(const SpriteData::EntitySpawnRules& rules, co
 	v[OPERAND_WIDE_OFFSET_Y] = rules.wide_offset;
 	v[OPERAND_GHOST_SPRITE] = pose_sprites[2];
 	v[OPERAND_GHOST_ANIM] = static_cast<uint16_t>(ghost.animation * SPRITE_ANIM_UNIT);
+	v[OPERAND_ITEM_BEHAVIOUR] = rules.item_behaviour;
+	v[OPERAND_STAGGER_BEHAVIOUR] = rules.stagger_behaviour;
+	v[OPERAND_STAGGER_STEP] = rules.stagger_step;
+	v[OPERAND_STAGGER_MASK] = rules.stagger_mask;
 	return ops;
 }
 
@@ -4489,6 +4615,77 @@ const char* const ANIMATION_KEY = "animation";
 const char* const FRAME_KEY = "frame";
 const char* const FLIP_WITH_FACING_KEY = "flip_with_facing";
 const char* const ITEM_DROP_CHANCES_KEY = "item_drop_chances";
+const char* const BEHAVIOURS_KEY = "behaviours";
+const char* const STAGGER_KEY = "stagger";
+const char* const BEHAVIOUR_KEY = "behaviour";
+const char* const STEP_KEY = "step";
+const char* const MASK_KEY = "mask";
+const char* const LIFE_STOCK_ITEM_KEY = "life_stock_item";
+const char* const LIFE_STOCK_MAX_HEALTH_KEY = "life_stock_max_health";
+const char* const ITEM_LIMIT_EXEMPT_ROOM_KEY = "item_limit_exempt_room";
+
+// InitialiseSprites from the Life Stock test to _itemCounted: the Life Stock hidden at the
+// maximum health or once sold, then any other item hidden past GetRemainingItemAllowedCount's
+// allowance, outside one room. Its item sprite test is the rules' item_sprite. The call marked
+// ???? is to a routine whose address differs by release.
+const CodeShape::Shape& ItemLimitShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "SpeedLUT", L::SPAWN_CODE_FILE, L::SPAWN_ITEM_LIMIT_CODE, {
+		{ "0c00 {life_stock_item:b}",             "cmpi.b",  { "#{life_stock_item}", "d0" } },
+		{ "6634",                                 "bne.s",   { "_chkItemLimit" } },
+		{ "0c79 {life_stock_max_health:w} 00ff 547e", "cmpi.w", { "#{life_stock_max_health}", "(Player_MaxHealth).l" } },
+		{ "6424",                                 "bcc.s",   { "_hideLifestock" } },
+		{ "4eb9 0000 04a0",                       "jsr",     { "(j_CheckIfLifestockSold).l" } },
+		{ "641a",                                 "bcc.s",   { "_lsSoldChk" } },
+		{ "4a78 0210",                            "tst.w",   { "(DebugModeEnable).w" } },
+		{ "6b5e",                                 "bmi.s",   { "_setBehaviour" } },
+		{ "3e3c 001d",                            "move.w",  { "#$001D", "d7" } },
+		{ "4e40",                                 "trap",    { "#$00" } },
+		{ "0052",                                 "dc.w",    { "SND_SwordHit" } },
+		{ "4eb9 0000 0272",                       "jsr",     { "(j_WaitUntilVBlank).l" } },
+		{ "51cf fff4",                            "dbf",     { "d7", "_lsBeepLoop" } },
+		{ "604a",                                 "bra.s",   { "_setBehaviour" } },
+		{ "6748",                                 "beq.s",   { "_setBehaviour" } },
+		{ "12bc 007f",                            "move.b",  { "#$7F", "X(a1)" } },
+		{ "6042",                                 "bra.s",   { "_setBehaviour" } },
+		{ "4eb9 ???? ????",                       "jsr",     { "(j_GetRemainingItemAllowedCount).l" } },
+		{ "48e7 2080",                            "movem.l", { "d2/a0", "-(sp)" } },
+		{ "41f9 00ff 5480",                       "lea",     { "(Sprite1_X).l", "a0" } },
+		{ "4202",                                 "clr.b",   { "d2" } },
+		{ "0c79 {item_limit_exempt_room:w} 00ff 1204", "cmpi.w", { "#{item_limit_exempt_room}", "(g_CurrentRoom).l" } },
+		{ "6722",                                 "beq.s",   { "_itemCounted" } },
+		{ "b3c8",                                 "cmpa.l",  { "a0", "a1" } },
+		{ "6716",                                 "beq.s",   { "_chkOverflow" } },
+		{ "b028 0036",                            "cmp.b",   { "GoldOrChestContents(a0)", "d0" } },
+		{ "660a",                                 "bne.s",   { "_nextItem" } },
+		{ "0c28 {item_sprite:b} 000b",            "cmpi.b",  { "#{item_sprite}", "SpriteGraphic(a0)" } },
+		{ "6602",                                 "bne.s",   { "_nextItem" } },
+		{ "5202",                                 "addq.b",  { "#$01", "d2" } },
+		{ "41e8 0080",                            "lea",     { "SPRITE_SIZE(a0)", "a0" } },
+		{ "60e6",                                 "bra.s",   { "_countItems" } },
+		{ "b202",                                 "cmp.b",   { "d2", "d1" } },
+		{ "6204",                                 "bhi.s",   { "_itemCounted" } },
+		{ "12bc 007f",                            "move.b",  { "#$7F", "(a1)" } },
+		{ "4cdf 0104",                            "movem.l", { "(sp)+", "d2/a0" } },
+	}, { { "life_stock_item", "ITM_" }, { "item_sprite", "SpriteB_" } } };
+	return shape;
+}
+
+CodeShape::Values ItemLimitValues(const SpriteData::EntitySpawnRules& rules)
+{
+	return { { "life_stock_item", rules.life_stock_item }, { "life_stock_max_health", rules.life_stock_max_health },
+		{ "item_limit_exempt_room", rules.item_limit_exempt_room }, { "item_sprite", rules.item_sprite } };
+}
+
+// Puts the item limit code's values into rules; false if its item sprite test isn't the rules'.
+bool ReadItemLimit(const CodeShape::Values& values, SpriteData::EntitySpawnRules& rules)
+{
+	rules.life_stock_item = static_cast<uint8_t>(values.at("life_stock_item"));
+	rules.life_stock_max_health = static_cast<uint16_t>(values.at("life_stock_max_health"));
+	rules.item_limit_exempt_room = static_cast<uint16_t>(values.at("item_limit_exempt_room"));
+	return values.at("item_sprite") == rules.item_sprite;
+}
 
 } // namespace
 
@@ -4604,6 +4801,15 @@ std::optional<std::string> SpriteData::CheckEntitySpawnRules(const std::optional
 	{
 		return GetSpriteName(m_spawn_pose_sprites[2]) + "'s spawn frame must be 0: the code sets only its animation.";
 	}
+	// LoadSpriteBehaviour finds a script by summing the lengths before it, with no bound.
+	if (r.item_behaviour >= Behaviours::MAX_SCRIPTS || r.stagger_behaviour >= Behaviours::MAX_SCRIPTS)
+	{
+		return StrPrintf("The item and staggered behaviours must be scripts 0 to %d.", Behaviours::MAX_SCRIPTS - 1);
+	}
+	if (!InRange(r.stagger_step, 1, 8))
+	{
+		return std::string("The behaviour stagger step must be between 1 and 8 (an addq count).");
+	}
 	return std::nullopt;
 }
 
@@ -4617,7 +4823,7 @@ bool SpriteData::SetEntitySpawnRules(const std::optional<EntitySpawnRules>& rule
 	return true;
 }
 
-std::string SpriteData::GetEntitySpawnRulesYaml() const
+std::string SpriteData::GetEntitySpawnRulesYaml(const std::vector<std::string>& room_names) const
 {
 	YAML::Emitter out;
 	out << YAML::BeginMap;
@@ -4670,12 +4876,28 @@ std::string SpriteData::GetEntitySpawnRulesYaml() const
 		}
 		out << YAML::EndSeq;
 		out << YAML::Comment("1 in N per item_drop_probability; 0 never");
+		out << YAML::Key << BEHAVIOURS_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << ITEM_KEY << YAML::Value << static_cast<int>(r.item_behaviour);
+		out << YAML::Comment("loaded by an item whose behaviour's low byte is 0");
+		out << YAML::Key << STAGGER_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << BEHAVIOUR_KEY << YAML::Value << static_cast<int>(r.stagger_behaviour);
+		out << YAML::Key << STEP_KEY << YAML::Value << static_cast<int>(r.stagger_step);
+		out << YAML::Key << MASK_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.stagger_mask) << YAML::Dec;
+		out << YAML::EndMap;
+		out << YAML::Comment("taken off its first argument, room order");
+		out << YAML::EndMap;
+		out << YAML::Key << LIFE_STOCK_ITEM_KEY << YAML::Value << static_cast<int>(r.life_stock_item);
+		out << YAML::Comment("this item is hidden at life_stock_max_health or once sold");
+		out << YAML::Key << LIFE_STOCK_MAX_HEALTH_KEY << YAML::Value << StrPrintf("0x%X", r.life_stock_max_health);
+		out << YAML::Key << ITEM_LIMIT_EXEMPT_ROOM_KEY << YAML::Value
+			<< (r.item_limit_exempt_room < room_names.size() ? room_names[r.item_limit_exempt_room] : std::to_string(r.item_limit_exempt_room));
+		out << YAML::Comment("other items past GetRemainingItemAllowedCount's allowance are hidden, but here");
 	}
 	out << YAML::EndMap;
 	return std::string(out.c_str()) + "\n";
 }
 
-bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string* error)
+bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, const std::vector<std::string>& room_names, std::string* error)
 {
 	const auto fail = [&](const std::string& reason)
 	{
@@ -4693,12 +4915,18 @@ bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string*
 		{
 			throw std::runtime_error(where + " must be a map.");
 		}
+		// (yaml-cpp keeps a key given twice, and node[key] would quietly give the first)
+		std::set<std::string> seen;
 		for (const auto& entry : node)
 		{
 			const auto key = entry.first.as<std::string>();
 			if (std::find(keys.cbegin(), keys.cend(), key) == keys.cend())
 			{
 				throw std::runtime_error(where + " has an unknown key '" + key + "'.");
+			}
+			if (!seen.insert(key).second)
+			{
+				throw std::runtime_error(where + " has '" + key + "' twice.");
 			}
 		}
 		for (const auto& key : keys)
@@ -4741,7 +4969,8 @@ bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string*
 		if (root.size() > 0)
 		{
 			check_keys(root, "The entity spawn rules", { SPEEDS_KEY, FIRST_ITEM_TYPE_KEY, ITEM_KEY, CHEST_KEY, WIDE_CENTRING_KEY,
-				ANIMATION_FLAGS_OFFSET_KEY, SPAWN_POSES_KEY, ITEM_DROP_CHANCES_KEY });
+				ANIMATION_FLAGS_OFFSET_KEY, SPAWN_POSES_KEY, ITEM_DROP_CHANCES_KEY, BEHAVIOURS_KEY, LIFE_STOCK_ITEM_KEY,
+				LIFE_STOCK_MAX_HEALTH_KEY, ITEM_LIMIT_EXEMPT_ROOM_KEY });
 			EntitySpawnRules r;
 			const auto& speeds = root[SPEEDS_KEY];
 			if (!speeds.IsSequence() || speeds.size() != r.speeds.size())
@@ -4806,6 +5035,39 @@ bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, std::string*
 				}
 				r.item_drop_chances[i] = static_cast<uint16_t>(value);
 			}
+			const auto& behaviours = root[BEHAVIOURS_KEY];
+			check_keys(behaviours, BEHAVIOURS_KEY, { ITEM_KEY, STAGGER_KEY });
+			const auto script = [&](const YAML::Node& node, const std::string& what)
+			{
+				int value = 0;
+				if (!node || !node.IsScalar() || !YAML::convert<int>::decode(node, value) || !InRange(value, 0, Behaviours::MAX_SCRIPTS - 1))
+				{
+					throw std::runtime_error(what + StrPrintf(" must be a behaviour script, 0 to %d.", Behaviours::MAX_SCRIPTS - 1));
+				}
+				return static_cast<uint16_t>(value);
+			};
+			r.item_behaviour = script(behaviours[ITEM_KEY], std::string(BEHAVIOURS_KEY) + '.' + ITEM_KEY);
+			const auto& stagger = behaviours[STAGGER_KEY];
+			const std::string stagger_name = std::string(BEHAVIOURS_KEY) + '.' + STAGGER_KEY;
+			check_keys(stagger, stagger_name, { BEHAVIOUR_KEY, STEP_KEY, MASK_KEY });
+			r.stagger_behaviour = script(stagger[BEHAVIOUR_KEY], stagger_name + '.' + BEHAVIOUR_KEY);
+			r.stagger_step = read_int(stagger[STEP_KEY], stagger_name + '.' + STEP_KEY, 0, 0xFF);
+			r.stagger_mask = read_int(stagger[MASK_KEY], stagger_name + '.' + MASK_KEY, 0, 0xFF);
+			r.life_stock_item = read_int(root[LIFE_STOCK_ITEM_KEY], LIFE_STOCK_ITEM_KEY, 0, 0xFF);
+			int max_health = 0;
+			const auto& max_health_node = root[LIFE_STOCK_MAX_HEALTH_KEY];
+			if (!max_health_node.IsScalar() || !YAML::convert<int>::decode(max_health_node, max_health) || !InRange(max_health, 0, 0xFFFF))
+			{
+				return fail(std::string(LIFE_STOCK_MAX_HEALTH_KEY) + " must be a number between 0 and 65535.");
+			}
+			r.life_stock_max_health = static_cast<uint16_t>(max_health);
+			const auto& room = root[ITEM_LIMIT_EXEMPT_ROOM_KEY];
+			const auto room_it = room.IsScalar() ? std::find(room_names.cbegin(), room_names.cend(), room.as<std::string>()) : room_names.cend();
+			if (room_it == room_names.cend())
+			{
+				return fail(std::string(ITEM_LIMIT_EXEMPT_ROOM_KEY) + " must name a room.");
+			}
+			r.item_limit_exempt_room = static_cast<uint16_t>(room_it - room_names.cbegin());
 			rules = r;
 		}
 	}
@@ -4905,9 +5167,41 @@ bool SpriteData::RomLoadEntitySpawnRules(const Rom& rom)
 		{
 			return std::nullopt;
 		}
-		const auto rules = DecodeSpawnRules(ops);
+		// The behaviour set-up around its operands: the item test, the static sprite test before
+		// the script is loaded, and the stagger, on one RAM byte cleared as the room loads.
+		const uint32_t item = rom.get_address(SPAWN_ITEM_BEHAVIOUR);
+		if (word(item - 8) != OP_MOVE_B_D16_A2_TO_D2 || word(item - 6) != ITEM_BEHAVIOUR_TEST_DISPLACEMENT ||
+			word(item - 4) != OP_BNE_S_OVER_ITEM_BEHAVIOUR || word(item + 2) != OP_MOVE_W_D2_TO_D16_A1 ||
+			word(item + 4) != SPRITE_BEHAVIOUR_LUT_INDEX)
+		{
+			return std::nullopt;
+		}
+		const uint32_t stagger = rom.get_address(SPAWN_STAGGER_BEHAVIOUR);
+		for (const auto& code : STAGGER_CODE)
+		{
+			const uint16_t value = word(static_cast<uint32_t>(stagger + code.offset));
+			if (code.value == BRANCH_ANY ? (value & 0xFF00) != OP_SPAWN_BNE_S : value != code.value)
+			{
+				return std::nullopt;
+			}
+		}
+		const uint32_t stagger_ram = rom.read<uint32_t>(stagger + STAGGER_READ_FROM_BEHAVIOUR);
+		const uint32_t clear = table - STAGGER_CLEAR_BEFORE_SPEED_TABLE;
+		if (rom.get_address(SPAWN_STAGGER_STEP) != stagger + STAGGER_STEP_FROM_BEHAVIOUR ||
+			rom.get_address(SPAWN_STAGGER_MASK) != stagger + STAGGER_MASK_FROM_BEHAVIOUR ||
+			rom.read<uint32_t>(stagger + STAGGER_STEP_FROM_BEHAVIOUR + 2) != stagger_ram ||
+			rom.read<uint32_t>(stagger + STAGGER_MASK_FROM_BEHAVIOUR + 2) != stagger_ram ||
+			word(clear) != OP_CLR_B_ABS_L || rom.read<uint32_t>(clear + 2) != stagger_ram)
+		{
+			return std::nullopt;
+		}
+		auto rules = DecodeSpawnRules(ops);
 		if (rules)
 		{
+			if (!ReadItemLimit(CodeShape::ReadRom(rom, ItemLimitShape()), *rules))
+			{
+				return std::nullopt;
+			}
 			m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
 				static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
 		}
@@ -4931,7 +5225,7 @@ bool SpriteData::RomLoadEntitySpawnRules(const Rom& rom)
 	return true;
 }
 
-bool SpriteData::RomPrepareInjectEntitySpawnRules(const Rom& /*rom*/)
+bool SpriteData::RomPrepareInjectEntitySpawnRules(const Rom& rom)
 {
 	using namespace RomLabels::Sprites;
 	// Nothing is written unless the code was recognised; its opcodes were checked then.
@@ -4943,8 +5237,16 @@ bool SpriteData::RomPrepareInjectEntitySpawnRules(const Rom& /*rom*/)
 	{
 		return false;
 	}
+	try
+	{
+		m_pending_writes.push_back({ SPAWN_ITEM_LIMIT_CODE, CodeShape::EncodeRom(rom, ItemLimitShape(), ItemLimitValues(*m_spawn_rules)) });
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
 	const auto ops = EncodeSpawnRules(*m_spawn_rules, m_spawn_pose_sprites);
-	m_pending_writes.push_back({ SPAWN_SPEED_TABLE, std::make_shared<ByteVector>(ops.speeds.cbegin(),
+	m_pending_writes.push_back({ SPAWN_SPEED_TABLE_SECTION, std::make_shared<ByteVector>(ops.speeds.cbegin(),
 		ops.speeds.cbegin() + SPEED_TABLE_SIZE) });
 	{
 		auto chances = std::make_shared<ByteVector>();
@@ -4953,7 +5255,7 @@ bool SpriteData::RomPrepareInjectEntitySpawnRules(const Rom& /*rom*/)
 			chances->push_back(static_cast<uint8_t>(chance >> 8));
 			chances->push_back(static_cast<uint8_t>(chance & 0xFF));
 		}
-		m_pending_writes.push_back({ SPAWN_ITEM_DROP_CHANCES, chances });
+		m_pending_writes.push_back({ SPAWN_ITEM_DROP_CHANCES_SECTION, chances });
 	}
 	const auto& codes = SpawnOperandCodes();
 	for (std::size_t i = 0; i < codes.size(); ++i)
@@ -5018,6 +5320,15 @@ std::optional<SpawnCodeLines> FindSpawnCode(const std::vector<std::string>& line
 		return std::nullopt;
 	}
 	found.speed_table = speed[0];
+	// The behaviour stagger is cleared as the room's entities start to load
+	const auto& init = routine(SPAWN_INIT_ROUTINE);
+	if (std::none_of(init.cbegin(), init.cend(), [](const CodeLine& line)
+		{
+			return line.mnemonic == "clr.b" && line.operands == std::vector<std::string>{ STAGGER_OPERAND };
+		}))
+	{
+		return std::nullopt;
+	}
 	// The drop chance table is the first DROP_PROBABILITY_COUNT lines of its label, one dc.w
 	// each, and GetEnemyStats reads it.
 	const auto& chances = routine(RomLabels::Sprites::SPAWN_ITEM_DROP_CHANCES);
@@ -5046,6 +5357,25 @@ std::optional<SpawnCodeLines> FindSpawnCode(const std::vector<std::string>& line
 	// its routine.
 	std::string current;
 	std::size_t pos = 0;
+	const auto line_is = [](const std::vector<CodeLine>& r, std::size_t at, const char* mnemonic,
+		std::initializer_list<const char*> operands)
+	{
+		if (at >= r.size() || r[at].mnemonic != mnemonic || r[at].operands.size() != operands.size())
+		{
+			return false;
+		}
+		std::size_t i = 0;
+		for (const auto* operand : operands)
+		{
+			// An empty operand matches any
+			if (*operand != '\0' && r[at].operands[i] != operand)
+			{
+				return false;
+			}
+			++i;
+		}
+		return true;
+	};
 	for (const auto& code : codes)
 	{
 		if (code.routine != current)
@@ -5076,6 +5406,31 @@ std::optional<SpawnCodeLines> FindSpawnCode(const std::vector<std::string>& line
 		{
 			return std::nullopt;
 		}
+		// The item behaviour is loaded when the entry's low byte is 0, into BehaviourLUTIndex
+		if (&code == &codes[OPERAND_ITEM_BEHAVIOUR] && (pos < 3 || !line_is(r, pos - 3, "move.b", { "1(a2)", "d2" }) ||
+			!line_is(r, pos - 2, "bne.s", { "" }) || !line_is(r, pos, "move.w", { "d2", "BehaviourLUTIndex(a1)" })))
+		{
+			return std::nullopt;
+		}
+		// The static sprite test reads BehavParam before the script is loaded; the stagger is
+		// for the index loaded, and is taken off BehavParam, then stepped (the step and mask
+		// operands next, in that order)
+		if (&code == &codes[OPERAND_STAGGER_BEHAVIOUR])
+		{
+			const std::size_t at = pos - 1;
+			if (at < 13 || !line_is(r, at - 13, "tst.b", { "Speed(a1)" }) || !line_is(r, at - 12, "bne.s", { "" }) ||
+				!line_is(r, at - 11, "tst.w", { "BehavParam(a1)" }) || !line_is(r, at - 10, "bne.s", { "" }) ||
+				!line_is(r, at - 9, "btst", { "", "InteractFlags(a1)" }) || !line_is(r, at - 8, "bne.s", { "" }) ||
+				!line_is(r, at - 7, "bset", { "", "FallRate(a1)" }) || !line_is(r, at - 6, "move.w", { "", "SpriteUnderneath(a1)" }) ||
+				!line_is(r, at - 5, "movea.l", { "a1", "a5" }) || !line_is(r, at - 4, "move.w", { "BehaviourLUTIndex(a1)", "d0" }) ||
+				!line_is(r, at - 3, "movem.l", { "d0/a1", "-(sp)" }) || !line_is(r, at - 2, "jsr", { "(j_LoadSpriteBehaviour).l" }) ||
+				!line_is(r, at - 1, "movem.l", { "(sp)+", "d0/a1" }) || !line_is(r, at + 1, "bne.s", { "" }) ||
+				!line_is(r, at + 2, "move.b", { STAGGER_OPERAND, "d0" }) || !line_is(r, at + 3, "sub.b", { "d0", "BehavParam(a1)" }) ||
+				!line_is(r, at + 4, "addq.b", { "", STAGGER_OPERAND }) || !line_is(r, at + 5, "andi.b", { "", STAGGER_OPERAND }))
+			{
+				return std::nullopt;
+			}
+		}
 	}
 	return found;
 }
@@ -5098,7 +5453,20 @@ bool SpriteData::AsmLoadEntitySpawnRules()
 		{
 			m_sprite_constants = AsmFile::ParseDefines((GetBasePath() / m_sprite_constants_file).string(), GetBasePath());
 		}
-		const auto code = FindSpawnCode(AsmSource::ReadLines(GetBasePath() / m_spawn_code_file));
+		// The item behaviour is a BHVS_* constant (behaviourscripts.inc), among the disassembly's
+		// other defines. Without them, that operand doesn't parse and there are no rules.
+		try
+		{
+			for (const auto& define : AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION))
+			{
+				m_sprite_constants.insert(define);
+			}
+		}
+		catch (const std::exception&)
+		{
+		}
+		const auto spawn_lines = AsmSource::ReadLines(GetBasePath() / m_spawn_code_file);
+		const auto code = FindSpawnCode(spawn_lines);
 		if (code)
 		{
 			SpawnRuleOperands ops;
@@ -5137,6 +5505,10 @@ bool SpriteData::AsmLoadEntitySpawnRules()
 			if (valid)
 			{
 				m_spawn_rules = DecodeSpawnRules(ops);
+				if (m_spawn_rules && !ReadItemLimit(CodeShape::ReadAsm(spawn_lines, ItemLimitShape(), m_sprite_constants), *m_spawn_rules))
+				{
+					m_spawn_rules.reset();
+				}
 				m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
 					static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
 			}
@@ -5224,6 +5596,8 @@ bool SpriteData::AsmSaveEntitySpawnRules(const std::filesystem::path& dir)
 				changed = true;
 			}
 		}
+		// After the operands above, whose lines it doesn't share: it finds its lines again.
+		changed = CodeShape::WriteAsm(lines, ItemLimitShape(), ItemLimitValues(*m_spawn_rules), m_sprite_constants) || changed;
 		if (!changed && in_place)
 		{
 			return true;
@@ -5599,19 +5973,25 @@ void CheckAsmCollisionVariants(const std::vector<std::string>& collision_lines, 
 	}
 }
 
-// node, which must be a map with exactly these keys
+// node, which must be a map with exactly these keys, each once (yaml-cpp keeps a repeated key, and
+// node[key] would quietly give its first value)
 void CheckPhysicsYamlKeys(const YAML::Node& node, const std::string& where, const std::vector<std::string>& keys)
 {
 	if (!node || !node.IsMap())
 	{
 		throw std::runtime_error(where + " must be a map.");
 	}
+	std::set<std::string> seen;
 	for (const auto& entry : node)
 	{
 		const auto key = entry.first.as<std::string>();
 		if (std::find(keys.cbegin(), keys.cend(), key) == keys.cend())
 		{
 			throw std::runtime_error(where + " has an unknown key '" + key + "'.");
+		}
+		if (!seen.insert(key).second)
+		{
+			throw std::runtime_error(where + " has '" + key + "' twice.");
 		}
 	}
 	for (const auto& key : keys)
@@ -6171,6 +6551,27 @@ bool SpriteData::AsmSavePhysicsRules(const std::filesystem::path& dir)
 	return false;
 }
 
+void SpriteData::LoadBehaviours(const ByteVector& offsets, const ByteVector& table)
+{
+	// Unreadable scripts leave the rest of the sprite data readable: there are none, and why
+	m_sprite_behaviours.clear();
+	m_sprite_behaviours_error.clear();
+	try
+	{
+		m_sprite_behaviours = Behaviours::Unpack(offsets, table);
+	}
+	catch (const std::exception& e)
+	{
+		m_sprite_behaviours.clear();
+		m_sprite_behaviours_error = e.what();
+	}
+}
+
+const std::string& SpriteData::GetScriptsError() const
+{
+	return m_sprite_behaviours_error;
+}
+
 std::map<int, std::string> SpriteData::GetScriptNames() const
 {
 	std::map<int, std::string> names;
@@ -6184,21 +6585,22 @@ std::map<int, std::string> SpriteData::GetScriptNames() const
 std::pair<std::string, std::vector<Behaviours::Command>> SpriteData::GetScript(int id) const
 {
 	auto it = m_sprite_behaviours.find(id);
-	if (it != m_sprite_behaviours.cend())
+	if (it == m_sprite_behaviours.cend())
 	{
-		return it->second;
+		throw std::out_of_range("No behaviour script " + std::to_string(id));
 	}
-	return {"", {}};
-}
-
-void SpriteData::SetScript(int id, const std::string& name, const std::vector<Behaviours::Command>& cmds)
-{
-	m_sprite_behaviours[id] = std::make_pair(name, cmds);
+	return it->second;
 }
 
 void SpriteData::SetScript(int id, const std::vector<Behaviours::Command>& cmds)
 {
-	m_sprite_behaviours[id] = std::make_pair(m_sprite_behaviours.at(id).first, cmds);
+	auto it = m_sprite_behaviours.find(id);
+	if (it == m_sprite_behaviours.end())
+	{
+		throw std::out_of_range("No behaviour script " + std::to_string(id) + " (the game has exactly " +
+			std::to_string(Behaviours::MAX_SCRIPTS) + ", ids 0-" + std::to_string(Behaviours::MAX_SCRIPTS - 1) + ")");
+	}
+	it->second = std::make_pair(Behaviours::GetScriptName(id), cmds);
 }
 
 void SpriteData::CommitAllChanges()
@@ -6237,6 +6639,8 @@ void SpriteData::CommitAllChanges()
 	m_sprite_animation_flags_orig = m_sprite_animation_flags;
 	m_spawn_rules_orig = m_spawn_rules;
 	m_physics_rules_orig = m_physics_rules;
+	m_equipment_rules_orig = m_equipment_rules;
+	m_enemy_ai_types_orig = m_enemy_ai_types;
 	m_pending_writes.clear();
 }
 
@@ -6746,7 +7150,7 @@ bool SpriteData::AsmLoadSpriteData()
 	auto anim_flags            = DeserialiseMap(ReadBytes(GetBasePath() / m_sprite_anim_flags_lookup_file));
 	auto sprite_behaviour_offsets = ReadBytes(GetBasePath() / m_sprite_behaviour_offset_file);
 	auto sprite_behaviours        = ReadBytes(GetBasePath() / m_sprite_behaviour_table_file);
-	m_sprite_behaviours = Behaviours::Unpack(sprite_behaviour_offsets, sprite_behaviours);
+	LoadBehaviours(sprite_behaviour_offsets, sprite_behaviours);
 	DeserialiseRoomEntityTable(ReadBytes(GetBasePath() / m_room_sprite_table_offsets_file),
 		ReadBytes(GetBasePath() / m_room_sprite_table_file));
 
@@ -7051,7 +7455,7 @@ bool SpriteData::RomLoadSpriteData(const Rom& rom)
 		});
 	auto sprite_behaviour_offsets = rom.read_array<uint8_t>(behav_offsets_begin, behav_offsets_size);
 	auto sprite_behaviours = rom.read_array<uint8_t>(behav_table_begin, behav_table_size);
-	m_sprite_behaviours = Behaviours::Unpack(sprite_behaviour_offsets, sprite_behaviours);
+	LoadBehaviours(sprite_behaviour_offsets, sprite_behaviours);
 	DeserialiseRoomEntityTable(rom.read_array<uint8_t>(offsets_begin, offsets_size),
 		rom.read_array<uint8_t>(entity_table_begin, entity_table_size));
 
@@ -7160,7 +7564,7 @@ bool SpriteData::AsmSaveSpriteData(const std::filesystem::path& dir)
 		{
 			return std::array<uint8_t, 2>({ elem.first, elem.second.Pack() });
 		});
-	auto behaviour_bytes = Behaviours::Pack(m_sprite_behaviours);
+	auto behaviour_bytes = PackBehaviours(m_sprite_behaviours, m_input_playback, m_sprite_behaviours_error);
 	WriteBytes(SerialiseFixedWidth<4>(EncodeFlags(m_sprite_visibility_flags)), dir / m_sprite_visibility_flags_file);
 	WriteBytes(SerialiseFixedWidth<6>(EncodeFlags(m_one_time_event_flags)), dir / m_one_time_event_flags_file);
 	WriteBytes(SerialiseFixedWidth<4>(EncodeFlags(m_room_clear_flags)), dir / m_room_clear_flags_file);
@@ -7309,7 +7713,7 @@ bool SpriteData::RomPrepareInjectSpritePalettes(const Rom& rom)
 bool SpriteData::RomPrepareInjectSpriteData(const Rom& rom)
 {
 	auto room_entities = SerialiseRoomEntityTable();
-	auto behaviour_bytes = Behaviours::Pack(m_sprite_behaviours);
+	auto behaviour_bytes = PackBehaviours(m_sprite_behaviours, m_input_playback, m_sprite_behaviours_error);
 
 	uint32_t item_begin = rom.get_section(RomLabels::Sprites::ITEM_PROPERTIES_SECTION).begin;
 	auto item_bytes = std::make_shared<ByteVector>(SerialiseFixedWidth<4>(m_item_properties, false));
@@ -7538,6 +7942,1253 @@ std::array<uint8_t, 5> SpriteData::EnemyStats::Pack() const
 		static_cast<uint8_t>((attack & 0x7F) | ((prob & 0x04) << 5)),
 		static_cast<uint8_t>((item_drop & 0x3F) | (prob << 6))
 	};
+}
+
+namespace {
+
+static_assert(NUM_ARMOUR_DEFENCES == SpriteData::ARMOUR_DEFENCE_COUNT, "ArmourDefence holds the five armour damage constants");
+
+// The code the equipment rules are read from, as the stock routines have it.
+// UpdatePlayerDefence: clr.w d0 / move.b (g_EquippedArmour).l,d0 / subi.b #first,d0 /
+// addq.b #1,d0 / cmpi.b #ARMOUR_DEFENCE_COUNT,d0 / bcs.s +2 / clr.b d0 / add.b d0,d0 /
+// move.w ArmourDefence(pc,d0.w),(Player_Defence).l / rts, the table right after it. The offsets
+// are from the subi.b operand.
+constexpr uint16_t OP_CLR_W_D0 = 0x4240;
+constexpr uint16_t OP_MOVE_B_ABS_L_TO_D0 = 0x1039;
+constexpr uint16_t OP_SUBI_B_D0 = 0x0400;
+constexpr uint16_t OP_ADDQ_B_1_D0 = 0x5200;
+constexpr uint16_t OP_CMPI_B_D0 = 0x0C00;
+constexpr uint16_t OP_BCS_S_2 = 0x6502;
+constexpr uint16_t OP_CLR_B_D0 = 0x4200;
+constexpr uint16_t OP_ADD_B_D0_D0 = 0xD000;
+constexpr uint16_t OP_MOVE_W_PC_INDEX_TO_ABS_L = 0x33FB;
+constexpr uint16_t OP_RTS = 0x4E75;
+constexpr uint16_t EXT_INDEX_D0_W_EQUIP = 0x0000;
+// UpdateEquipPal: lea ArmourPalSwapIdx(pc),a0 / lea (abs).l,a1 / lea ArmourPalSwaps(pc),a2 /
+// move.b (g_EquippedArmour).l,d0 / bsr.s UpdateEquipPalEntries / lea SwordPalSwapIdx(pc),a0 /
+// lea SwordPalSwaps(pc),a2 / move.b (g_EquippedSword).l,d0 / bsr.s UpdateEquipPalEntries / rts,
+// then UpdateEquipPalEntries itself (the scan, with no bound, and the copy of a colour pair).
+// Graphics::ARMOUR_PAL_SWAPS names the third lea.
+constexpr uint16_t OP_LEA_PC_A0 = 0x41FA;
+constexpr uint16_t OP_LEA_ABS_L_A1 = 0x43F9;
+constexpr uint16_t OP_LEA_PC_A2 = 0x45FA;
+constexpr uint16_t OP_BSR_S = 0x6100;
+constexpr uint16_t BRANCH_MASK = 0xFF00;
+constexpr uint32_t EQUIP_PAL_TO_ARMOUR_PAL_LEA = 10;
+constexpr uint32_t EQUIP_PAL_TO_SWORD_PAL_LEA = 26;
+constexpr std::array<uint16_t, 11> EQUIP_PAL_SCAN = { 0x4241, 0xB010, 0x6706, 0x5288, 0x5841, 0x60F6, 0x32F2, 0x1000, 0x32F2, 0x1002, 0x4E75 };
+// The bytes of a colour pair (two Mega Drive colours).
+constexpr std::size_t EQUIP_PAL_PAIR_BYTES = 4;
+
+const char* const EQUIP_ARMOUR_DEFENCE_KEY = "armour_defence";
+const char* const EQUIP_DEFAULT_KEY = "default";
+const char* const EQUIP_ITEMS_KEY = "items";
+const char* const EQUIP_SWORD_PALETTE_ITEMS_KEY = "sword_palette_items";
+const char* const EQUIP_ARMOUR_PALETTE_ITEMS_KEY = "armour_palette_items";
+
+std::string EquipHex(uint16_t value)
+{
+	return StrPrintf(value > 0xFF ? "0x%03X" : "0x%02X", value);
+}
+
+// The equipment rules in the ROM's code (armour_defence left 0), and the colour pairs of the
+// two palettes the lists select from. Throws, saying which code is not as expected, if it is
+// not the stock code.
+struct RomEquipmentCode
+{
+	SpriteData::EquipmentRules rules;
+	std::size_t sword_pairs = 0;
+	std::size_t armour_pairs = 0;
+};
+
+RomEquipmentCode ReadRomEquipmentRules(const Rom& rom)
+{
+	namespace L = RomLabels::Sprites;
+	namespace G = RomLabels::Graphics;
+	const auto word = [&](uint32_t address) { return rom.read<uint16_t>(address); };
+	const auto pc_relative = [&](uint32_t extension) { return static_cast<uint32_t>(extension + static_cast<int16_t>(word(extension))); };
+	const auto short_branch = [&](uint32_t at) { return static_cast<uint32_t>(at + 2 + static_cast<int8_t>(word(at) & 0xFF)); };
+	for (const auto& label : { L::EQUIP_FIRST_BREASTPLATE, G::ARMOUR_PAL_SWAPS, G::SWORD_PAL_SWAPS })
+	{
+		if (!rom.address_exists(label))
+		{
+			throw std::runtime_error("this library has no address for " + label);
+		}
+	}
+	for (const auto& label : { L::ARMOUR_DEFENCE_SECTION, L::EQUIP_SWORD_PAL_ITEMS_SECTION, L::EQUIP_ARMOUR_PAL_ITEMS_SECTION, G::EQUIP_PAL_SECTION })
+	{
+		if (!rom.section_exists(label))
+		{
+			throw std::runtime_error("this library has no address for " + label);
+		}
+	}
+	RomEquipmentCode found;
+	auto& rules = found.rules;
+
+	const uint32_t first = rom.get_address(L::EQUIP_FIRST_BREASTPLATE);
+	const auto defence = rom.get_section(L::ARMOUR_DEFENCE_SECTION);
+	const uint16_t extension = word(first + 16);
+	const uint32_t armour_ram = rom.read<uint32_t>(first - 6);
+	if (word(first - 10) != OP_CLR_W_D0 || word(first - 8) != OP_MOVE_B_ABS_L_TO_D0 || word(first - 2) != OP_SUBI_B_D0 ||
+		word(first) > 0xFF || word(first + 2) != OP_ADDQ_B_1_D0 || word(first + 4) != OP_CMPI_B_D0 ||
+		word(first + 6) != SpriteData::ARMOUR_DEFENCE_COUNT || word(first + 8) != OP_BCS_S_2 || word(first + 10) != OP_CLR_B_D0 ||
+		word(first + 12) != OP_ADD_B_D0_D0 || word(first + 14) != OP_MOVE_W_PC_INDEX_TO_ABS_L ||
+		(extension & 0xFF00) != EXT_INDEX_D0_W_EQUIP || first + 16 + static_cast<int8_t>(extension & 0xFF) != defence.begin ||
+		defence.size() != SpriteData::ARMOUR_DEFENCE_COUNT * sizeof(uint16_t) || word(first + 22) != OP_RTS)
+	{
+		throw std::runtime_error(L::EQUIP_DEFENCE_ROUTINE + " (" + L::EQUIP_DEFENCE_FILE + ") at " + RomAddressText(first - 10) +
+			" isn't the code this library knows");
+	}
+	rules.first_breastplate = static_cast<uint8_t>(word(first));
+
+	const uint32_t routine = rom.get_address(G::ARMOUR_PAL_SWAPS) - EQUIP_PAL_TO_ARMOUR_PAL_LEA;
+	const auto sword_items = rom.get_section(L::EQUIP_SWORD_PAL_ITEMS_SECTION);
+	const auto armour_items = rom.get_section(L::EQUIP_ARMOUR_PAL_ITEMS_SECTION);
+	const uint32_t scan = short_branch(routine + 20);
+	const uint32_t armour_pal = pc_relative(routine + 12);
+	const uint32_t sword_pal = pc_relative(routine + 28);
+	const uint32_t pal_end = rom.get_section(G::EQUIP_PAL_SECTION).end;
+	bool scan_ok = true;
+	for (std::size_t i = 0; i < EQUIP_PAL_SCAN.size(); ++i)
+	{
+		scan_ok = scan_ok && word(static_cast<uint32_t>(scan + 2 * i)) == EQUIP_PAL_SCAN[i];
+	}
+	if (word(routine) != OP_LEA_PC_A0 || pc_relative(routine + 2) != armour_items.begin || word(routine + 4) != OP_LEA_ABS_L_A1 ||
+		word(routine + 10) != OP_LEA_PC_A2 || word(routine + 14) != OP_MOVE_B_ABS_L_TO_D0 ||
+		rom.read<uint32_t>(routine + 16) != armour_ram || (word(routine + 20) & BRANCH_MASK) != OP_BSR_S ||
+		word(routine + 22) != OP_LEA_PC_A0 || pc_relative(routine + 24) != sword_items.begin ||
+		rom.get_address(G::SWORD_PAL_SWAPS) != routine + EQUIP_PAL_TO_SWORD_PAL_LEA || word(routine + 26) != OP_LEA_PC_A2 ||
+		word(routine + 30) != OP_MOVE_B_ABS_L_TO_D0 || rom.read<uint32_t>(routine + 32) + 1 != armour_ram ||
+		(word(routine + 36) & BRANCH_MASK) != OP_BSR_S || short_branch(routine + 36) != scan || word(routine + 38) != OP_RTS ||
+		!scan_ok || sword_items.size() != SpriteData::EQUIP_PALETTE_ITEMS || armour_items.size() != SpriteData::EQUIP_PALETTE_ITEMS ||
+		sword_pal >= armour_pal || armour_pal >= pal_end || (armour_pal - sword_pal) % EQUIP_PAL_PAIR_BYTES != 0 ||
+		(pal_end - armour_pal) % EQUIP_PAL_PAIR_BYTES != 0)
+	{
+		throw std::runtime_error(L::EQUIP_PAL_ROUTINE + " (" + L::EQUIP_PAL_FILE + ") at " + RomAddressText(routine) +
+			" isn't the code this library knows");
+	}
+	for (std::size_t i = 0; i < SpriteData::EQUIP_PALETTE_ITEMS; ++i)
+	{
+		rules.sword_palette_items[i] = rom.read<uint8_t>(static_cast<uint32_t>(sword_items.begin + i));
+		rules.armour_palette_items[i] = rom.read<uint8_t>(static_cast<uint32_t>(armour_items.begin + i));
+	}
+	found.sword_pairs = (armour_pal - sword_pal) / EQUIP_PAL_PAIR_BYTES;
+	found.armour_pairs = (pal_end - armour_pal) / EQUIP_PAL_PAIR_BYTES;
+	return found;
+}
+
+// Why the rules can't be held by the code, or nullopt if they can. sword_pairs and armour_pairs
+// are the colour pairs the lists select from.
+std::optional<std::string> EquipmentValuesProblem(const SpriteData::EquipmentRules& r, std::size_t sword_pairs, std::size_t armour_pairs)
+{
+	if (r.first_breastplate + SpriteData::ARMOUR_DEFENCE_COUNT - 1 > SpriteData::ITEM_ID_COUNT)
+	{
+		return StrPrintf("The first breastplate must be an item from 0 to %d, so that the %d breastplates are all items.",
+			static_cast<int>(SpriteData::ITEM_ID_COUNT - (SpriteData::ARMOUR_DEFENCE_COUNT - 1)),
+			static_cast<int>(SpriteData::ARMOUR_DEFENCE_COUNT - 1));
+	}
+	const auto list = [](const auto& items, std::size_t pairs, const char* what) -> std::optional<std::string>
+	{
+		for (std::size_t i = 0; i < items.size(); ++i)
+		{
+			if (items[i] >= SpriteData::ITEM_ID_COUNT)
+			{
+				return StrPrintf("The %s must be items (0 to %d).", what, static_cast<int>(SpriteData::ITEM_ID_COUNT - 1));
+			}
+			if (i >= pairs && std::find(items.cbegin(), items.cbegin() + i, items[i]) == items.cbegin() + i)
+			{
+				return StrPrintf("The %s's entry %d must repeat an item listed before it: its palette has %d colour pairs, so "
+					"the entry is never to be selected.", what, static_cast<int>(i), static_cast<int>(pairs));
+			}
+		}
+		return std::nullopt;
+	};
+	if (auto problem = list(r.sword_palette_items, sword_pairs, EQUIP_SWORD_PALETTE_ITEMS_KEY))
+	{
+		return problem;
+	}
+	return list(r.armour_palette_items, armour_pairs, EQUIP_ARMOUR_PALETTE_ITEMS_KEY);
+}
+
+// The lines of UpdatePlayerDefence and UpdateEquipPal holding the writable equipment rules.
+struct EquipmentCodeLines
+{
+	AsmSource::CodeLine first_breastplate;
+	// The dc.b lines of SwordPalSwapIdx and ArmourPalSwapIdx.
+	std::vector<AsmSource::CodeLine> sword_items;
+	std::vector<AsmSource::CodeLine> armour_items;
+};
+
+bool IsEquipLine(const AsmSource::CodeLine& line, const std::string& mnemonic, const std::vector<std::string>& operands)
+{
+	return line.mnemonic == mnemonic && line.operands == operands;
+}
+
+// Throws, saying what is not as expected, unless the code has the stock shape. value parses an
+// operand (without its '#'): -1 if it can't.
+EquipmentCodeLines FindEquipmentCode(const std::vector<std::string>& defence_lines, const std::vector<std::string>& palette_lines,
+	const std::function<int64_t(const std::string&)>& value)
+{
+	namespace L = RomLabels::Sprites;
+	namespace G = RomLabels::Graphics;
+	EquipmentCodeLines found;
+	const auto immediate = [&](const AsmSource::CodeLine& line, const std::string& destination) -> int64_t
+	{
+		return line.operands.size() == 2 && AsmSource::IsImmediate(line) && line.operands[1] == destination ?
+			value(line.operands[0].substr(1)) : -1;
+	};
+	const std::string armour = "(g_EquippedArmour).l";
+	const auto d = AsmSource::FindRoutine(defence_lines, L::EQUIP_DEFENCE_ROUTINE);
+	if (d.size() != 10 || !IsEquipLine(d[0], "clr.w", { "d0" }) || !IsEquipLine(d[1], "move.b", { armour, "d0" }) ||
+		d[2].mnemonic != "subi.b" || immediate(d[2], "d0") < 0 ||
+		d[3].mnemonic != "addq.b" || immediate(d[3], "d0") != 1 ||
+		d[4].mnemonic != "cmpi.b" || immediate(d[4], "d0") != static_cast<int64_t>(SpriteData::ARMOUR_DEFENCE_COUNT) ||
+		d[5].mnemonic != "bcs.s" || !IsEquipLine(d[6], "clr.b", { "d0" }) || !IsEquipLine(d[7], "add.b", { "d0", "d0" }) ||
+		d[8].mnemonic != "move.w" || d[8].operands.size() != 2 || d[8].operands[0] != L::ARMOUR_DEFENCE + "(pc,d0.w)" ||
+		!IsEquipLine(d[9], "rts", {}))
+	{
+		throw std::runtime_error(L::EQUIP_DEFENCE_ROUTINE + " (" + L::EQUIP_DEFENCE_FILE + ") isn't the code this library knows "
+			"(the breastplate test, then move.w " + L::ARMOUR_DEFENCE + "(pc,d0.w))");
+	}
+	found.first_breastplate = d[2];
+	// ArmourDefence: the armour damage constants, as dc.w, in order
+	const auto table = AsmSource::FindRoutine(defence_lines, L::ARMOUR_DEFENCE);
+	std::vector<std::string> names;
+	for (const auto& line : table)
+	{
+		if (line.mnemonic != "dc.w")
+		{
+			break;
+		}
+		names.insert(names.end(), line.operands.cbegin(), line.operands.cend());
+	}
+	std::vector<std::string> expected;
+	for (std::size_t i = 0; i < SpriteData::ARMOUR_DEFENCE_COUNT; ++i)
+	{
+		expected.push_back(DAMAGE_CONSTANTS[NUM_SWORD_BOOSTS + i].name);
+	}
+	if (names != expected)
+	{
+		throw std::runtime_error(L::ARMOUR_DEFENCE + " (" + L::EQUIP_DEFENCE_FILE + ") isn't dc.w " + expected.front() + " to " +
+			expected.back() + ", the damage constants that hold the defences");
+	}
+
+	const auto p = AsmSource::FindRoutine(palette_lines, L::EQUIP_PAL_ROUTINE);
+	const auto lea = [](const std::string& label, const std::string& reg) { return std::vector<std::string>{ label + "(pc)", reg }; };
+	if (p.size() != 10 || !IsEquipLine(p[0], "lea", lea(L::EQUIP_ARMOUR_PAL_ITEMS, "a0")) ||
+		p[1].mnemonic != "lea" || p[1].operands.size() != 2 || p[1].operands[1] != "a1" ||
+		!IsEquipLine(p[2], "lea", lea(G::ARMOUR_PAL_SWAPS, "a2")) || !IsEquipLine(p[3], "move.b", { armour, "d0" }) ||
+		!IsEquipLine(p[4], "bsr.s", { L::EQUIP_PAL_SCAN_ROUTINE }) || !IsEquipLine(p[5], "lea", lea(L::EQUIP_SWORD_PAL_ITEMS, "a0")) ||
+		!IsEquipLine(p[6], "lea", lea(G::SWORD_PAL_SWAPS, "a2")) || !IsEquipLine(p[7], "move.b", { "(g_EquippedSword).l", "d0" }) ||
+		!IsEquipLine(p[8], "bsr.s", { L::EQUIP_PAL_SCAN_ROUTINE }) || !IsEquipLine(p[9], "rts", {}))
+	{
+		throw std::runtime_error(L::EQUIP_PAL_ROUTINE + " (" + L::EQUIP_PAL_FILE + ") isn't the code this library knows "
+			"(the armour's, then the sword's, list and palette)");
+	}
+	const auto s = AsmSource::FindRoutine(palette_lines, L::EQUIP_PAL_SCAN_ROUTINE);
+	const auto addq = [&](const AsmSource::CodeLine& line, const std::string& mnemonic, int64_t n, const std::string& reg)
+	{
+		return line.mnemonic == mnemonic && immediate(line, reg) == n;
+	};
+	if (s.size() != 9 || !IsEquipLine(s[0], "clr.w", { "d1" }) || !IsEquipLine(s[1], "cmp.b", { "(a0)", "d0" }) ||
+		s[2].mnemonic != "beq.s" || !addq(s[3], "addq.l", 1, "a0") || !addq(s[4], "addq.w", EQUIP_PAL_PAIR_BYTES, "d1") ||
+		s[5].mnemonic != "bra.s" || !IsEquipLine(s[6], "move.w", { "(a2,d1.w)", "(a1)+" }) || s[7].mnemonic != "move.w" ||
+		s[7].operands.size() != 2 || s[7].operands[1] != "(a1)+" || !IsEquipLine(s[8], "rts", {}))
+	{
+		throw std::runtime_error(L::EQUIP_PAL_SCAN_ROUTINE + " (" + L::EQUIP_PAL_FILE + ") isn't the code this library knows "
+			"(the scan of the list, and the copy of a colour pair)");
+	}
+	const auto items = [&](const std::string& label)
+	{
+		std::vector<AsmSource::CodeLine> lines;
+		std::size_t bytes = 0;
+		for (const auto& line : AsmSource::FindRoutine(palette_lines, label))
+		{
+			if (line.mnemonic != "dc.b" || line.operands.empty())
+			{
+				break;
+			}
+			lines.push_back(line);
+			bytes += line.operands.size();
+		}
+		if (bytes != SpriteData::EQUIP_PALETTE_ITEMS)
+		{
+			throw std::runtime_error(label + " (" + L::EQUIP_PAL_FILE + StrPrintf(") isn't %d bytes of dc.b",
+				static_cast<int>(SpriteData::EQUIP_PALETTE_ITEMS)));
+		}
+		return lines;
+	};
+	found.sword_items = items(L::EQUIP_SWORD_PAL_ITEMS);
+	found.armour_items = items(L::EQUIP_ARMOUR_PAL_ITEMS);
+	return found;
+}
+
+// The name an ITM_* constant of the disassembly gives item (the first, by name), or the item in
+// hex if none does.
+std::string ItemOperand(const std::map<std::string, std::string>& defines, uint8_t item)
+{
+	const std::string prefix = "ITM_";
+	for (const auto& define : defines)
+	{
+		if (define.first.compare(0, prefix.size(), prefix) == 0 && AsmFile::ParseValue(define.first, defines) == item)
+		{
+			return define.first;
+		}
+	}
+	return StrPrintf("$%02X", item);
+}
+
+} // namespace
+
+std::optional<SpriteData::EquipmentRules> SpriteData::GetEquipmentRules() const
+{
+	if (!m_equipment_rules)
+	{
+		return std::nullopt;
+	}
+	auto rules = *m_equipment_rules;
+	for (std::size_t i = 0; i < rules.armour_defence.size(); ++i)
+	{
+		rules.armour_defence[i] = GetDamageConstant(DAMAGE_CONSTANTS[NUM_SWORD_BOOSTS + i].name);
+	}
+	return rules;
+}
+
+const std::string& SpriteData::GetEquipmentRulesError() const
+{
+	return m_equipment_rules_error;
+}
+
+std::optional<std::string> SpriteData::CheckEquipmentRules(const std::optional<EquipmentRules>& rules) const
+{
+	if (!rules)
+	{
+		if (m_equipment_rules_orig)
+		{
+			return "The equipment rules cannot be removed: the code always applies them.";
+		}
+		return std::nullopt;
+	}
+	if (!m_equipment_rules_orig)
+	{
+		return "The equipment code was not recognised (" + m_equipment_rules_error + "), so its rules cannot be set.";
+	}
+	return EquipmentValuesProblem(*rules, m_sword_palette_pairs, m_armour_palette_pairs);
+}
+
+bool SpriteData::SetEquipmentRules(const std::optional<EquipmentRules>& rules)
+{
+	if (CheckEquipmentRules(rules))
+	{
+		return false;
+	}
+	m_equipment_rules = rules;
+	if (m_equipment_rules)
+	{
+		for (std::size_t i = 0; i < rules->armour_defence.size(); ++i)
+		{
+			SetDamageConstant(DAMAGE_CONSTANTS[NUM_SWORD_BOOSTS + i].name, rules->armour_defence[i]);
+		}
+		m_equipment_rules->armour_defence = {};
+	}
+	return true;
+}
+
+std::string SpriteData::GetEquipmentRulesYaml() const
+{
+	YAML::Emitter out;
+	out << YAML::BeginMap;
+	if (const auto rules = GetEquipmentRules())
+	{
+		const auto& r = *rules;
+		out << YAML::Key << EQUIP_ARMOUR_DEFENCE_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << EQUIP_DEFAULT_KEY << YAML::Value << EquipHex(r.armour_defence[0]);
+		out << YAML::Comment("damage taken x value / 256");
+		out << YAML::Key << EQUIP_ITEMS_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+		for (std::size_t i = 1; i < r.armour_defence.size(); ++i)
+		{
+			out << YAML::Key << static_cast<int>(r.first_breastplate + i - 1) << YAML::Value << EquipHex(r.armour_defence[i]);
+		}
+		out << YAML::EndMap;
+		out << YAML::Comment("by armour item, consecutive");
+		out << YAML::EndMap;
+		for (const auto& [key, items] : { std::make_pair(EQUIP_SWORD_PALETTE_ITEMS_KEY, r.sword_palette_items),
+			std::make_pair(EQUIP_ARMOUR_PALETTE_ITEMS_KEY, r.armour_palette_items) })
+		{
+			out << YAML::Key << key << YAML::Value << YAML::Flow << YAML::BeginSeq;
+			for (const auto item : items)
+			{
+				out << static_cast<int>(item);
+			}
+			out << YAML::EndSeq;
+			out << YAML::Comment("the first entry holding the item selects that colour pair");
+		}
+	}
+	out << YAML::EndMap;
+	return std::string(out.c_str()) + "\n";
+}
+
+bool SpriteData::ApplyEquipmentRulesYaml(const std::string& yaml, std::string* error)
+{
+	const auto fail = [&](const std::string& reason)
+	{
+		if (error)
+		{
+			*error = reason;
+		}
+		Debug("Equipment rules not applied: " + reason);
+		return false;
+	};
+	const auto number = [](const YAML::Node& node, const std::string& what, int max)
+	{
+		int value = 0;
+		if (!node || !node.IsScalar() || !YAML::convert<int>::decode(node, value) || value < 0 || value > max)
+		{
+			throw std::runtime_error(what + StrPrintf(" must be a number between 0 and %d.", max));
+		}
+		return value;
+	};
+	const auto in = [](const char* section, const char* key) { return std::string(section) + '.' + key; };
+	std::optional<EquipmentRules> rules;
+	try
+	{
+		const YAML::Node root = YAML::Load(yaml);
+		if (!root.IsNull() && !root.IsMap())
+		{
+			return fail("The equipment rules must be a map.");
+		}
+		if (root.size() > 0)
+		{
+			CheckPhysicsYamlKeys(root, "The equipment rules", { EQUIP_ARMOUR_DEFENCE_KEY, EQUIP_SWORD_PALETTE_ITEMS_KEY,
+				EQUIP_ARMOUR_PALETTE_ITEMS_KEY });
+			EquipmentRules r;
+			const auto& defence = root[EQUIP_ARMOUR_DEFENCE_KEY];
+			CheckPhysicsYamlKeys(defence, EQUIP_ARMOUR_DEFENCE_KEY, { EQUIP_DEFAULT_KEY, EQUIP_ITEMS_KEY });
+			r.armour_defence[0] = static_cast<uint16_t>(number(defence[EQUIP_DEFAULT_KEY], in(EQUIP_ARMOUR_DEFENCE_KEY, EQUIP_DEFAULT_KEY), 0xFFFF));
+			const auto& items = defence[EQUIP_ITEMS_KEY];
+			const std::string items_name = in(EQUIP_ARMOUR_DEFENCE_KEY, EQUIP_ITEMS_KEY);
+			if (!items.IsMap() || items.size() != ARMOUR_DEFENCE_COUNT - 1)
+			{
+				return fail(StrPrintf("%s must map %d items to their defences.", items_name.c_str(), static_cast<int>(ARMOUR_DEFENCE_COUNT - 1)));
+			}
+			std::map<int, uint16_t> by_item;
+			for (const auto& entry : items)
+			{
+				const int item = number(entry.first, items_name + "'s items", static_cast<int>(ITEM_ID_COUNT - 1));
+				if (!by_item.emplace(item, static_cast<uint16_t>(number(entry.second, items_name, 0xFFFF))).second)
+				{
+					return fail(items_name + StrPrintf(" has item %d twice.", item));
+				}
+			}
+			if (by_item.crbegin()->first - by_item.cbegin()->first != static_cast<int>(ARMOUR_DEFENCE_COUNT) - 2)
+			{
+				return fail(items_name + " must be consecutive items: the code takes the breastplates as a range.");
+			}
+			r.first_breastplate = static_cast<uint8_t>(by_item.cbegin()->first);
+			std::size_t i = 1;
+			for (const auto& [item, value] : by_item)
+			{
+				r.armour_defence[i++] = value;
+			}
+			const auto list = [&](const char* key, std::array<uint8_t, EQUIP_PALETTE_ITEMS>& out_items)
+			{
+				const auto& node = root[key];
+				if (!node.IsSequence() || node.size() != out_items.size())
+				{
+					throw std::runtime_error(StrPrintf("%s must list %d items.", key, static_cast<int>(out_items.size())));
+				}
+				for (std::size_t n = 0; n < out_items.size(); ++n)
+				{
+					out_items[n] = static_cast<uint8_t>(number(node[n], key, 0xFF));
+				}
+			};
+			list(EQUIP_SWORD_PALETTE_ITEMS_KEY, r.sword_palette_items);
+			list(EQUIP_ARMOUR_PALETTE_ITEMS_KEY, r.armour_palette_items);
+			rules = r;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		return fail(e.what());
+	}
+	if (const auto reason = CheckEquipmentRules(rules))
+	{
+		return fail(*reason);
+	}
+	SetEquipmentRules(rules);
+	return true;
+}
+
+bool SpriteData::RomLoadEquipmentRules(const Rom& rom)
+{
+	// Code that differs from the stock routines (a modified ROM) simply has no rules: nothing
+	// here fails the load.
+	m_equipment_rules.reset();
+	m_equipment_rules_error.clear();
+	try
+	{
+		const auto code = ReadRomEquipmentRules(rom);
+		if (const auto problem = EquipmentValuesProblem(code.rules, code.sword_pairs, code.armour_pairs))
+		{
+			throw std::runtime_error("the code holds values these rules can't: " + *problem);
+		}
+		m_sword_palette_pairs = code.sword_pairs;
+		m_armour_palette_pairs = code.armour_pairs;
+		m_equipment_rules = code.rules;
+	}
+	catch (const std::exception& e)
+	{
+		m_equipment_rules.reset();
+		m_equipment_rules_error = e.what();
+	}
+	m_equipment_rules_orig = m_equipment_rules;
+	return true;
+}
+
+bool SpriteData::RomPrepareInjectEquipmentRules(const Rom& rom)
+{
+	namespace L = RomLabels::Sprites;
+	if (!m_equipment_rules_orig || !m_equipment_rules)
+	{
+		return !m_equipment_rules;
+	}
+	if (CheckEquipmentRules(m_equipment_rules))
+	{
+		return false;
+	}
+	// Only into the code the rules were read from. The armour defences are written with the
+	// damage constants (RomPrepareInjectSpriteData).
+	try
+	{
+		ReadRomEquipmentRules(rom);
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
+	const auto& r = *m_equipment_rules;
+	m_pending_writes.push_back({ L::EQUIP_FIRST_BREASTPLATE, WordBytes(r.first_breastplate) });
+	m_pending_writes.push_back({ L::EQUIP_SWORD_PAL_ITEMS_SECTION,
+		std::make_shared<ByteVector>(r.sword_palette_items.cbegin(), r.sword_palette_items.cend()) });
+	m_pending_writes.push_back({ L::EQUIP_ARMOUR_PAL_ITEMS_SECTION,
+		std::make_shared<ByteVector>(r.armour_palette_items.cbegin(), r.armour_palette_items.cend()) });
+	return true;
+}
+
+bool SpriteData::AsmLoadEquipmentRules()
+{
+	namespace L = RomLabels::Sprites;
+	namespace G = RomLabels::Graphics;
+	// A project whose code differs from the stock routines simply has no rules: nothing here
+	// fails the load.
+	m_equipment_rules.reset();
+	m_equipment_rules_error.clear();
+	try
+	{
+		// The operands are ITM_* constants (items.inc), and ArmourDefence names damage.inc's
+		// constants, all among the disassembly's defines.
+		const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+		const auto value = [&](const std::string& operand) { return AsmFile::ParseValue(Trim(operand), defines); };
+		const auto read = [this](const std::string& file) { return AsmSource::ReadLines(GetBasePath() / file); };
+		const auto code = FindEquipmentCode(read(L::EQUIP_DEFENCE_FILE), read(L::EQUIP_PAL_FILE), value);
+		for (std::size_t i = 0; i < ARMOUR_DEFENCE_COUNT; ++i)
+		{
+			const std::string name = DAMAGE_CONSTANTS[NUM_SWORD_BOOSTS + i].name;
+			if (defines.count(name) == 0 || value(name) < 0 || value(name) > 0xFFFF)
+			{
+				throw std::runtime_error(L::ARMOUR_DEFENCE + "'s " + name + " isn't a word that damage.inc defines");
+			}
+		}
+		const auto byte = [&](const std::string& operand, const std::string& what)
+		{
+			const int64_t v = value(operand);
+			if (v < 0 || v > 0xFF)
+			{
+				throw std::runtime_error(what + " (" + operand + ") isn't a number from 0 to 255");
+			}
+			return static_cast<uint8_t>(v);
+		};
+		EquipmentRules r;
+		r.first_breastplate = byte(code.first_breastplate.operands[0].substr(1), L::EQUIP_DEFENCE_ROUTINE + "'s first breastplate");
+		const auto items = [&](const std::vector<AsmSource::CodeLine>& lines, std::array<uint8_t, EQUIP_PALETTE_ITEMS>& out,
+			const std::string& what)
+		{
+			std::size_t i = 0;
+			for (const auto& line : lines)
+			{
+				for (const auto& operand : line.operands)
+				{
+					out[i++] = byte(operand, what);
+				}
+			}
+		};
+		items(code.sword_items, r.sword_palette_items, L::EQUIP_SWORD_PAL_ITEMS);
+		items(code.armour_items, r.armour_palette_items, L::EQUIP_ARMOUR_PAL_ITEMS);
+		// The colour pairs: the size of each palette's file
+		const auto pairs = [&](const std::string& label)
+		{
+			AsmFile file(GetAsmFilename());
+			AsmFile::IncludeFile inc;
+			if (!file.Goto(label))
+			{
+				throw std::runtime_error(GetAsmFilename().filename().string() + " has no " + label + " label");
+			}
+			file >> inc;
+			const auto size = std::filesystem::file_size(GetBasePath() / inc.path);
+			if (size == 0 || size % EQUIP_PAL_PAIR_BYTES != 0)
+			{
+				throw std::runtime_error(label + " (" + inc.path.string() + ") isn't a whole number of colour pairs");
+			}
+			return static_cast<std::size_t>(size / EQUIP_PAL_PAIR_BYTES);
+		};
+		const std::size_t sword_pairs = pairs(G::SWORD_PAL_SWAPS);
+		const std::size_t armour_pairs = pairs(G::ARMOUR_PAL_SWAPS);
+		if (const auto problem = EquipmentValuesProblem(r, sword_pairs, armour_pairs))
+		{
+			throw std::runtime_error("the code holds values these rules can't: " + *problem);
+		}
+		m_sword_palette_pairs = sword_pairs;
+		m_armour_palette_pairs = armour_pairs;
+		m_equipment_rules = r;
+	}
+	catch (const std::exception& e)
+	{
+		m_equipment_rules.reset();
+		m_equipment_rules_error = e.what();
+	}
+	m_equipment_rules_orig = m_equipment_rules;
+	return true;
+}
+
+bool SpriteData::AsmSaveEquipmentRules(const std::filesystem::path& dir)
+{
+	namespace L = RomLabels::Sprites;
+	if (!m_equipment_rules_orig || !m_equipment_rules)
+	{
+		return !m_equipment_rules;
+	}
+	if (CheckEquipmentRules(m_equipment_rules))
+	{
+		return false;
+	}
+	// Rewrites only the operands whose value changes, so unchanged code is left exactly as it
+	// was. A rewritten line loses its comment, which may describe the old value. An item is
+	// written as the ITM_* constant naming it, if there is one. The armour defences are written
+	// with the damage constants (damage.inc).
+	try
+	{
+		const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+		const auto value = [&](const std::string& operand) { return AsmFile::ParseValue(Trim(operand), defines); };
+		const auto& r = *m_equipment_rules;
+		const auto target_defence = dir / L::EQUIP_DEFENCE_FILE;
+		const auto target_palette = dir / L::EQUIP_PAL_FILE;
+		const bool defence_in_place = std::filesystem::exists(target_defence);
+		const bool palette_in_place = std::filesystem::exists(target_palette);
+		const auto source_defence = defence_in_place ? target_defence : GetBasePath() / L::EQUIP_DEFENCE_FILE;
+		const auto source_palette = palette_in_place ? target_palette : GetBasePath() / L::EQUIP_PAL_FILE;
+		if (!std::filesystem::exists(source_defence) || !std::filesystem::exists(source_palette))
+		{
+			// A project without the code (one loaded from a ROM) has nowhere to write rules,
+			// which is only a problem if they changed.
+			return m_equipment_rules == m_equipment_rules_orig;
+		}
+		auto defence_lines = AsmSource::ReadLines(source_defence);
+		auto palette_lines = AsmSource::ReadLines(source_palette);
+		const auto code = FindEquipmentCode(defence_lines, palette_lines, value);
+		bool defence_changed = false;
+		if (value(code.first_breastplate.operands[0].substr(1)) != r.first_breastplate)
+		{
+			AsmSource::ReplaceOperand(defence_lines, code.first_breastplate, '#' + ItemOperand(defines, r.first_breastplate));
+			AsmSource::SetComment(defence_lines, code.first_breastplate.line, "");
+			defence_changed = true;
+		}
+		bool palette_changed = false;
+		const auto items = [&](const std::vector<AsmSource::CodeLine>& lines, const std::array<uint8_t, EQUIP_PALETTE_ITEMS>& values)
+		{
+			std::size_t i = 0;
+			for (const auto& line : lines)
+			{
+				bool changed = false;
+				std::string field;
+				for (const auto& operand : line.operands)
+				{
+					changed = changed || value(operand) != values[i];
+					field += (field.empty() ? "" : ",") + ItemOperand(defines, values[i]);
+					++i;
+				}
+				if (changed)
+				{
+					AsmSource::ReplaceOperand(palette_lines, line, field, true);
+					AsmSource::SetComment(palette_lines, line.line, "");
+					palette_changed = true;
+				}
+			}
+		};
+		items(code.sword_items, r.sword_palette_items);
+		items(code.armour_items, r.armour_palette_items);
+		const auto write = [](const std::filesystem::path& target, const std::vector<std::string>& lines, bool changed, bool in_place)
+		{
+			if (!changed && in_place)
+			{
+				return true;
+			}
+			if (!CreateDirectoryTree(target))
+			{
+				return false;
+			}
+			std::ofstream ofs(target, std::ios::binary);
+			for (const auto& line : lines)
+			{
+				ofs << line << '\n';
+			}
+			return ofs.good();
+		};
+		return write(target_defence, defence_lines, defence_changed, defence_in_place) &&
+			write(target_palette, palette_lines, palette_changed, palette_in_place);
+	}
+	catch (const std::exception&)
+	{
+	}
+	return false;
+}
+
+namespace {
+
+// DispatchEnemyAI (enemyaidispatch.asm) as the stock code has it, right before EnemyTable, by
+// offset from the routine: move.w Dialogue(a5),d0 / andi.w #$03FF,d0 / lea EnemyTable(pc),a0 /
+// _findType: cmp.w (a0),d0 / beq.s _jump / addq.w #8,d1 / cmpi.w #$FFFF,(a0)+ / bne.s _findType /
+// bsr.w j_j_OnTick / rts / _jump: lea EnemyAIHandlers(pc),a0 / nop / jmp (a0,d1.w). The handlers,
+// a pair of bra.w per entry (d1 steps 8 an entry), follow the table's terminator.
+constexpr uint32_t ENEMY_AI_DISPATCH_SIZE = 0x28;
+constexpr std::array<std::pair<uint32_t, uint16_t>, 17> ENEMY_AI_DISPATCH = { {
+	{ 0x00, 0x302D }, { 0x02, 0x003A }, { 0x04, 0x0240 }, { 0x06, 0x03FF }, { 0x08, 0x41FA }, { 0x0A, 0x001E },
+	{ 0x0C, 0xB050 }, { 0x0E, 0x670E }, { 0x10, 0x5041 }, { 0x12, 0x0C58 }, { 0x14, 0xFFFF }, { 0x16, 0x66F4 },
+	{ 0x18, 0x6100 }, { 0x1C, 0x4E75 }, { 0x1E, 0x41FA }, { 0x22, 0x4E71 }, { 0x24, 0x4EF0 } } };
+constexpr uint32_t ENEMY_AI_HANDLERS_LEA = 0x20;  // lea EnemyAIHandlers(pc)'s displacement word
+constexpr uint32_t ENEMY_AI_JMP_INDEX = 0x26;     // jmp (a0,d1.w)'s extension word
+constexpr uint16_t EXT_INDEX_D1_W = 0x1000;
+constexpr uint16_t ENEMY_AI_TABLE_END = 0xFFFF;
+constexpr uint16_t OP_ENEMY_AI_BRA_W = 0x6000;
+constexpr std::size_t ENEMY_AI_HANDLERS_PER_TYPE = 2; // the A and B routines
+constexpr uint32_t ENEMY_AI_HANDLER_SIZE = 4;        // bra.w and its displacement
+// An entry is compared with Dialogue & $3FF, whose bits 8 and 9 InitialiseSprites clears: the type
+constexpr uint16_t ENEMY_AI_MAX_TYPE = 0xFF;
+// More entries than this is not a table this library knows (the types are bytes, each once)
+constexpr std::size_t ENEMY_AI_MAX_ENTRIES = 0x100;
+
+const char* const ENEMY_AI_TYPES_KEY = "types";
+const char* const ENEMY_AI_CONSTANT_PREFIX = "SPR_";
+
+// The types in the ROM's table. Throws, saying which code is not as expected, if it is not the
+// stock code.
+std::vector<uint8_t> ReadRomEnemyAiTypes(const Rom& rom)
+{
+	namespace L = RomLabels::Sprites;
+	if (!rom.address_exists(L::ENEMY_AI_TABLE) || !rom.section_exists(L::ENEMY_AI_TABLE_SECTION))
+	{
+		throw std::runtime_error("this library has no address for " + L::ENEMY_AI_TABLE);
+	}
+	const auto word = [&](uint32_t address) { return rom.read<uint16_t>(address); };
+	const uint32_t table = rom.get_address(L::ENEMY_AI_TABLE);
+	const uint32_t dispatch = table - ENEMY_AI_DISPATCH_SIZE;
+	const auto unknown = [&](const std::string& what, uint32_t at)
+	{
+		return std::runtime_error(what + " (" + L::ENEMY_AI_FILE + ") at " + RomAddressText(at) + " isn't the code this library knows");
+	};
+	for (const auto& [offset, value] : ENEMY_AI_DISPATCH)
+	{
+		if (word(dispatch + offset) != value)
+		{
+			throw unknown(L::ENEMY_AI_DISPATCH_ROUTINE, dispatch);
+		}
+	}
+	if (word(dispatch + ENEMY_AI_JMP_INDEX) != EXT_INDEX_D1_W)
+	{
+		throw unknown(L::ENEMY_AI_DISPATCH_ROUTINE, dispatch);
+	}
+	std::vector<uint8_t> types;
+	uint32_t at = table;
+	for (;; at += 2)
+	{
+		const uint16_t entry = word(at);
+		if (entry == ENEMY_AI_TABLE_END)
+		{
+			break;
+		}
+		if (entry > ENEMY_AI_MAX_TYPE || types.size() >= ENEMY_AI_MAX_ENTRIES)
+		{
+			throw std::runtime_error(L::ENEMY_AI_TABLE + " at " + RomAddressText(table) + StrPrintf(" holds $%04X, which isn't an entity type", entry));
+		}
+		types.push_back(static_cast<uint8_t>(entry));
+	}
+	const uint32_t handlers = at + 2;
+	if (dispatch + ENEMY_AI_HANDLERS_LEA + static_cast<int16_t>(word(dispatch + ENEMY_AI_HANDLERS_LEA)) != handlers)
+	{
+		throw unknown(L::ENEMY_AI_DISPATCH_ROUTINE + "'s " + L::ENEMY_AI_HANDLERS, dispatch);
+	}
+	for (std::size_t i = 0; i < types.size() * ENEMY_AI_HANDLERS_PER_TYPE; ++i)
+	{
+		if (word(static_cast<uint32_t>(handlers + i * ENEMY_AI_HANDLER_SIZE)) != OP_ENEMY_AI_BRA_W)
+		{
+			throw std::runtime_error(L::ENEMY_AI_HANDLERS + " at " + RomAddressText(handlers) +
+				StrPrintf(" doesn't have a pair of bra.w for each of the %d types", static_cast<int>(types.size())));
+		}
+	}
+	const auto section = rom.get_section(L::ENEMY_AI_TABLE_SECTION);
+	if (section.begin != table || section.size() != (types.size() + 1) * sizeof(uint16_t))
+	{
+		throw std::runtime_error(L::ENEMY_AI_TABLE_SECTION + " isn't " + L::ENEMY_AI_TABLE + StrPrintf("'s %d entries and terminator",
+			static_cast<int>(types.size())));
+	}
+	return types;
+}
+
+// The lines of enemyaidispatch.asm holding the types (each dc.w line's operands, in order), with
+// the stock routines around them, or throws saying what isn't as expected.
+struct EnemyAiCode
+{
+	std::vector<AsmSource::CodeLine> table; // The dc.w lines, the terminator's included
+	std::vector<std::string> entries;       // Their operands, the terminator excluded
+};
+
+EnemyAiCode FindEnemyAiCode(const std::vector<std::string>& lines, const std::function<int64_t(const std::string&)>& value)
+{
+	namespace L = RomLabels::Sprites;
+	using AsmSource::CodeLine;
+	const auto unknown = [](const std::string& what) { return std::runtime_error(what + " (" + L::ENEMY_AI_FILE + ") isn't the code this library knows"); };
+	const auto dispatch = AsmSource::FindRoutine(lines, L::ENEMY_AI_DISPATCH_ROUTINE);
+	const std::vector<std::pair<const char*, std::vector<std::string>>> expected = {
+		{ "move.w", { "Dialogue(a5)", "d0" } }, { "andi.w", { "#$03FF", "d0" } }, { "lea", { L::ENEMY_AI_TABLE + "(pc)", "a0" } },
+		{ "cmp.w", { "(a0)", "d0" } }, { "beq.s", { "" } }, { "addq.w", { "#$08", "d1" } }, { "cmpi.w", { "#$FFFF", "(a0)+" } },
+		{ "bne.s", { "" } }, { "bsr.w", { "" } }, { "rts", {} }, { "lea", { L::ENEMY_AI_HANDLERS + "(pc)", "a0" } }, { "nop", {} },
+		{ "jmp", { "(a0,d1.w)" } } };
+	if (dispatch.size() != expected.size())
+	{
+		throw unknown(L::ENEMY_AI_DISPATCH_ROUTINE);
+	}
+	for (std::size_t i = 0; i < expected.size(); ++i)
+	{
+		const auto& [mnemonic, operands] = expected[i];
+		bool same = dispatch[i].mnemonic == mnemonic && dispatch[i].operands.size() == operands.size();
+		for (std::size_t j = 0; same && j < operands.size(); ++j)
+		{
+			// An empty operand is a branch target, whatever its label; an immediate, whatever
+			// it is written as
+			const std::string& got = dispatch[i].operands[j];
+			const std::string& want = operands[j];
+			if (!want.empty() && want.front() == '#')
+			{
+				same = !got.empty() && got.front() == '#' && value(got.substr(1)) == value(want.substr(1));
+			}
+			else
+			{
+				same = want.empty() || got == want;
+			}
+		}
+		if (!same)
+		{
+			throw unknown(L::ENEMY_AI_DISPATCH_ROUTINE);
+		}
+	}
+	// The table's lines: from its label to the next, the first on the label's own line
+	// ("EnemyTable: dc.w SPR_ORC1", which FindRoutine would skip), parsed as if the label were
+	// blank so that operand positions hold for the line as it is
+	std::vector<CodeLine> table_lines;
+	bool found = false;
+	for (std::size_t i = 0; i < lines.size(); ++i)
+	{
+		std::string text = lines[i];
+		const std::size_t colon = text.find(':');
+		const bool is_label = !text.empty() && !std::isspace(static_cast<unsigned char>(text.front())) && text.front() != ';' &&
+			colon != std::string::npos && colon > 0 && text.find_first_of(" \t;") > colon;
+		if (is_label)
+		{
+			if (found)
+			{
+				break;
+			}
+			if (text.substr(0, colon) != L::ENEMY_AI_TABLE)
+			{
+				continue;
+			}
+			found = true;
+			text = std::string(colon + 1, ' ') + text.substr(colon + 1);
+		}
+		if (!found)
+		{
+			continue;
+		}
+		if (auto line = AsmSource::ParseCodeLine(text, i))
+		{
+			if (line->mnemonic == "modend")
+			{
+				break;
+			}
+			table_lines.push_back(*line);
+		}
+	}
+	EnemyAiCode code;
+	bool ended = false;
+	for (const auto& line : table_lines)
+	{
+		if (ended || line.mnemonic != "dc.w" || line.operands.empty())
+		{
+			throw unknown(L::ENEMY_AI_TABLE);
+		}
+		code.table.push_back(line);
+		for (const auto& operand : line.operands)
+		{
+			if (ended)
+			{
+				throw unknown(L::ENEMY_AI_TABLE);
+			}
+			if (value(operand) == ENEMY_AI_TABLE_END)
+			{
+				ended = true;
+			}
+			else
+			{
+				code.entries.push_back(operand);
+			}
+		}
+	}
+	if (!ended)
+	{
+		throw unknown(L::ENEMY_AI_TABLE);
+	}
+	const auto handlers = AsmSource::FindRoutine(lines, L::ENEMY_AI_HANDLERS);
+	if (handlers.size() < code.entries.size() * ENEMY_AI_HANDLERS_PER_TYPE ||
+		std::any_of(handlers.cbegin(), handlers.cbegin() + static_cast<std::ptrdiff_t>(code.entries.size() * ENEMY_AI_HANDLERS_PER_TYPE),
+			[](const CodeLine& line) { return line.mnemonic != "bra.w" || line.operands.size() != 1; }))
+	{
+		throw std::runtime_error(L::ENEMY_AI_HANDLERS + StrPrintf(" doesn't have a pair of bra.w for each of the %d types",
+			static_cast<int>(code.entries.size())));
+	}
+	return code;
+}
+
+// The SPR_* constant naming entity type id, if the disassembly has one
+std::string EnemyAiTypeOperand(const std::map<std::string, std::string>& defines, uint8_t id)
+{
+	const std::string prefix = ENEMY_AI_CONSTANT_PREFIX;
+	for (const auto& define : defines)
+	{
+		if (define.first.compare(0, prefix.size(), prefix) == 0)
+		{
+			try
+			{
+				if (AsmFile::ParseValue(define.first, defines) == id)
+				{
+					return define.first;
+				}
+			}
+			catch (const std::exception&)
+			{
+			}
+		}
+	}
+	return StrPrintf("$%02X", id);
+}
+
+} // namespace
+
+const std::optional<std::vector<uint8_t>>& SpriteData::GetEnemyAiTypes() const
+{
+	return m_enemy_ai_types;
+}
+
+const std::string& SpriteData::GetEnemyAiTypesError() const
+{
+	return m_enemy_ai_types_error;
+}
+
+std::optional<std::string> SpriteData::CheckEnemyAiTypes(const std::optional<std::vector<uint8_t>>& types) const
+{
+	if (!types)
+	{
+		if (m_enemy_ai_types_orig)
+		{
+			return std::string("The enemy AI types cannot be removed: the code always searches them.");
+		}
+		return std::nullopt;
+	}
+	if (!m_enemy_ai_types_orig)
+	{
+		return "The enemy AI code was not recognised (" + m_enemy_ai_types_error + "), so its types cannot be set.";
+	}
+	if (types->size() != m_enemy_ai_types_orig->size())
+	{
+		return StrPrintf("There must be %d enemy AI types: each pairs with a pair of routines in the code.",
+			static_cast<int>(m_enemy_ai_types_orig->size()));
+	}
+	std::set<uint8_t> seen;
+	for (const auto type : *types)
+	{
+		if (!seen.insert(type).second)
+		{
+			return StrPrintf("Entity type %d has enemy AI twice: the code would never reach the second.", type);
+		}
+	}
+	return std::nullopt;
+}
+
+bool SpriteData::SetEnemyAiTypes(const std::optional<std::vector<uint8_t>>& types)
+{
+	if (CheckEnemyAiTypes(types))
+	{
+		return false;
+	}
+	m_enemy_ai_types = types;
+	return true;
+}
+
+std::string SpriteData::GetEnemyAiTypesYaml() const
+{
+	YAML::Emitter out;
+	out << YAML::BeginMap;
+	if (m_enemy_ai_types)
+	{
+		out << YAML::Key << ENEMY_AI_TYPES_KEY << YAML::Value << YAML::BeginSeq;
+		for (const auto type : *m_enemy_ai_types)
+		{
+			out << static_cast<int>(type) << YAML::Comment(wstr_to_utf8(GetEntityDisplayName(type)));
+		}
+		out << YAML::EndSeq;
+	}
+	out << YAML::EndMap;
+	return std::string(out.c_str()) + "\n";
+}
+
+bool SpriteData::ApplyEnemyAiTypesYaml(const std::string& yaml, std::string* error)
+{
+	const auto fail = [&](const std::string& reason)
+	{
+		if (error)
+		{
+			*error = reason;
+		}
+		Debug("Enemy AI types not applied: " + reason);
+		return false;
+	};
+	std::optional<std::vector<uint8_t>> types;
+	try
+	{
+		const YAML::Node root = YAML::Load(yaml);
+		if (!root.IsNull() && !root.IsMap())
+		{
+			return fail("The enemy AI types must be a map.");
+		}
+		if (root.size() > 0)
+		{
+			CheckPhysicsYamlKeys(root, "The enemy AI types", { ENEMY_AI_TYPES_KEY });
+			const auto& list = root[ENEMY_AI_TYPES_KEY];
+			if (!list.IsSequence())
+			{
+				return fail(std::string(ENEMY_AI_TYPES_KEY) + " must be a list of entity types.");
+			}
+			std::vector<uint8_t> t;
+			for (const auto& node : list)
+			{
+				int value = 0;
+				if (!node.IsScalar() || !YAML::convert<int>::decode(node, value) || !InRange(value, 0, ENEMY_AI_MAX_TYPE))
+				{
+					return fail(std::string(ENEMY_AI_TYPES_KEY) + StrPrintf(" must hold entity types, 0 to %d.", ENEMY_AI_MAX_TYPE));
+				}
+				t.push_back(static_cast<uint8_t>(value));
+			}
+			types = t;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		return fail(e.what());
+	}
+	if (const auto reason = CheckEnemyAiTypes(types))
+	{
+		return fail(*reason);
+	}
+	m_enemy_ai_types = types;
+	return true;
+}
+
+bool SpriteData::RomLoadEnemyAiTypes(const Rom& rom)
+{
+	// Code that differs from the stock routine (a modified ROM) simply has no types: nothing here
+	// fails the load.
+	m_enemy_ai_types.reset();
+	m_enemy_ai_types_error.clear();
+	try
+	{
+		// A table holding a type twice is one these types can't hold
+		m_enemy_ai_types = ReadRomEnemyAiTypes(rom);
+		m_enemy_ai_types_orig = m_enemy_ai_types;
+		if (const auto reason = CheckEnemyAiTypes(m_enemy_ai_types))
+		{
+			throw std::runtime_error(*reason);
+		}
+	}
+	catch (const std::exception& e)
+	{
+		m_enemy_ai_types.reset();
+		m_enemy_ai_types_error = e.what();
+	}
+	m_enemy_ai_types_orig = m_enemy_ai_types;
+	return true;
+}
+
+bool SpriteData::RomPrepareInjectEnemyAiTypes(const Rom& rom)
+{
+	namespace L = RomLabels::Sprites;
+	if (!m_enemy_ai_types_orig || !m_enemy_ai_types)
+	{
+		return !m_enemy_ai_types;
+	}
+	if (CheckEnemyAiTypes(m_enemy_ai_types))
+	{
+		return false;
+	}
+	// Only into the code the types were read from
+	try
+	{
+		if (ReadRomEnemyAiTypes(rom).size() != m_enemy_ai_types->size())
+		{
+			return false;
+		}
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
+	auto bytes = std::make_shared<ByteVector>();
+	for (const auto type : *m_enemy_ai_types)
+	{
+		bytes->push_back(0);
+		bytes->push_back(type);
+	}
+	bytes->push_back(ENEMY_AI_TABLE_END >> 8);
+	bytes->push_back(ENEMY_AI_TABLE_END & 0xFF);
+	m_pending_writes.push_back({ L::ENEMY_AI_TABLE_SECTION, bytes });
+	return true;
+}
+
+bool SpriteData::AsmLoadEnemyAiTypes()
+{
+	namespace L = RomLabels::Sprites;
+	// A project whose code differs from the stock routine simply has no types: nothing here fails
+	// the load.
+	m_enemy_ai_types.reset();
+	m_enemy_ai_types_error.clear();
+	try
+	{
+		// The entries are SPR_* constants (entities.inc), among the disassembly's defines
+		const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+		const auto value = [&](const std::string& operand) { return AsmFile::ParseValue(Trim(operand), defines); };
+		const auto code = FindEnemyAiCode(AsmSource::ReadLines(GetBasePath() / L::ENEMY_AI_FILE), value);
+		std::vector<uint8_t> types;
+		for (const auto& entry : code.entries)
+		{
+			const int64_t v = value(entry);
+			if (v < 0 || v > ENEMY_AI_MAX_TYPE || types.size() >= ENEMY_AI_MAX_ENTRIES)
+			{
+				throw std::runtime_error(L::ENEMY_AI_TABLE + "'s " + entry + " isn't an entity type");
+			}
+			types.push_back(static_cast<uint8_t>(v));
+		}
+		// A table holding a type twice is one these types can't hold
+		m_enemy_ai_types = types;
+		m_enemy_ai_types_orig = m_enemy_ai_types;
+		if (const auto reason = CheckEnemyAiTypes(m_enemy_ai_types))
+		{
+			throw std::runtime_error(*reason);
+		}
+	}
+	catch (const std::exception& e)
+	{
+		m_enemy_ai_types.reset();
+		m_enemy_ai_types_error = e.what();
+	}
+	m_enemy_ai_types_orig = m_enemy_ai_types;
+	return true;
+}
+
+bool SpriteData::AsmSaveEnemyAiTypes(const std::filesystem::path& dir)
+{
+	namespace L = RomLabels::Sprites;
+	if (!m_enemy_ai_types_orig || !m_enemy_ai_types)
+	{
+		return !m_enemy_ai_types;
+	}
+	if (CheckEnemyAiTypes(m_enemy_ai_types))
+	{
+		return false;
+	}
+	// Rewrites only the lines whose entries change, so an unchanged table is left exactly as it
+	// was. A rewritten line loses its comment, which may name the old type. A type is written as
+	// the SPR_* constant naming it, if there is one.
+	try
+	{
+		const auto target = dir / L::ENEMY_AI_FILE;
+		const bool in_place = std::filesystem::exists(target);
+		const auto source = in_place ? target : GetBasePath() / L::ENEMY_AI_FILE;
+		if (!std::filesystem::exists(source))
+		{
+			// A project without the code (one loaded from a ROM) has nowhere to write the types,
+			// which is only a problem if they changed.
+			return m_enemy_ai_types == m_enemy_ai_types_orig;
+		}
+		const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+		const auto value = [&](const std::string& operand) { return AsmFile::ParseValue(Trim(operand), defines); };
+		auto lines = AsmSource::ReadLines(source);
+		const auto code = FindEnemyAiCode(lines, value);
+		if (code.entries.size() != m_enemy_ai_types->size())
+		{
+			return false;
+		}
+		bool changed = false;
+		std::size_t i = 0;
+		for (const auto& line : code.table)
+		{
+			bool line_changed = false;
+			std::string field;
+			for (const auto& operand : line.operands)
+			{
+				if (i < m_enemy_ai_types->size())
+				{
+					const uint8_t type = (*m_enemy_ai_types)[i++];
+					line_changed = line_changed || value(operand) != type;
+					field += (field.empty() ? "" : ",") + EnemyAiTypeOperand(defines, type);
+				}
+				else
+				{
+					field += (field.empty() ? "" : ",") + operand;
+				}
+			}
+			if (line_changed)
+			{
+				AsmSource::ReplaceOperand(lines, line, field, true);
+				AsmSource::SetComment(lines, line.line, "");
+				changed = true;
+			}
+		}
+		if (!changed && in_place)
+		{
+			return true;
+		}
+		if (!CreateDirectoryTree(target))
+		{
+			return false;
+		}
+		std::ofstream ofs(target, std::ios::binary);
+		for (const auto& line : lines)
+		{
+			ofs << line << '\n';
+		}
+		return ofs.good();
+	}
+	catch (const std::exception&)
+	{
+	}
+	return false;
 }
 
 } // namespace Landstalker
