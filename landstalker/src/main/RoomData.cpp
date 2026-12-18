@@ -6028,6 +6028,33 @@ const CS::Shape& IntroEndShape()
     return shape;
 }
 
+// The end of InitLoadGameState, which every load runs before the slot's values are read: the
+// sub-position (a save holds only the cell)
+const CS::Shape& InitLoadGameShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "InitLoadGameState", L::ROOM_MUSIC_CODE_FILE, L::STATE_INIT_LOAD_GAME, {
+        { "13fc {sub_x:b} 00ff 5402",               "move.b", { "#{sub_x}", "(Player_SubX).l" } },
+        { "13fc {sub_y:b} 00ff 5403",               "move.b", { "#{sub_y}", "(Player_SubY).l" } },
+        { "33fc 0000 00ff 540a",                    "move.w", { "#$0000", "(Player_AnimCtrl).l" } },
+        { "4e75",                                   "rts",    {} },
+    }, {} };
+    return shape;
+}
+
+// UpdateEkeEkeHUD's first four instructions: the item whose count the HUD shows
+const CS::Shape& HudItemShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "UpdateEkeEkeHUD", L::STATE_HUD_CODE_FILE, L::STATE_HUD_ITEM, {
+        { "7e00",                                   "moveq",  { "#$00000000", "d7" } },
+        { "103c {item:b}",                          "move.b", { "#{item}", "d0" } },
+        { "4eb9 ???? ????",                         "jsr",    { "(j_GetItemQtyAndMaxQty).l" } },
+        { "1e01",                                   "move.b", { "d1", "d7" } },
+    }, { { "item", "ITM_" } } };
+    return shape;
+}
+
 // (A room operand changed is written as a number, not as a ROOM_ constant: after a room is moved,
 // the constants the disassembly holds on disk name the rooms as they were.)
 
@@ -6035,14 +6062,15 @@ const CS::Shape& IntroEndShape()
 const std::vector<const CS::Shape*>& StateRulesShapes()
 {
     static const std::vector<const CS::Shape*> shapes = { &ClearGameDataShape(), &SetRoomVisitedShape(), &GetItemQtyShape(),
-        &SetItemQtyShape(), &LoadRoomShape(), &TempHealthRestoreShape(), &AddGoldShape(), &SwordChargeShape(), &GetItemShape() };
+        &SetItemQtyShape(), &LoadRoomShape(), &TempHealthRestoreShape(), &AddGoldShape(), &SwordChargeShape(), &GetItemShape(),
+        &HudItemShape() };
     return shapes;
 }
 
 const std::vector<const CS::Shape*>& NewGameShapes()
 {
     static const std::vector<const CS::Shape*> shapes = { &LoadGameNewShape(), &ClearGameDataShape(), &IntroConsumeShape(),
-        &IntroEndShape() };
+        &IntroEndShape(), &InitLoadGameShape() };
     return shapes;
 }
 
@@ -6195,7 +6223,7 @@ RoomData::GameStateRules MakeGameStateRules(const std::vector<RamBlock>& blocks,
             "the saved inventory holds, a nibble each", static_cast<unsigned>(get.at("item_mask"))));
     }
     r.inventory_items = static_cast<uint16_t>(items);
-    r.scratch_flag_byte = static_cast<uint8_t>(v[&LoadRoomShape()].at("scratch"));
+    r.scratch_flag_byte = static_cast<uint16_t>(v[&LoadRoomShape()].at("scratch"));
     r.duel_flag = static_cast<uint16_t>(v[&TempHealthRestoreShape()].at("duel_flag"));
     r.gold_limit = static_cast<uint16_t>(v[&AddGoldShape()].at("gold_limit"));
     r.sword_charge_full = static_cast<uint16_t>(v[&SwordChargeShape()].at("full"));
@@ -6203,6 +6231,7 @@ RoomData::GameStateRules MakeGameStateRules(const std::vector<RamBlock>& blocks,
     r.life_stock_item = static_cast<uint8_t>(item.at("item"));
     r.life_stock_max_health_gain = static_cast<uint16_t>(item.at("max_health_gain"));
     r.life_stock_health_gain = static_cast<uint16_t>(item.at("health_gain"));
+    r.hud_item = static_cast<uint8_t>(v[&HudItemShape()].at("item"));
     return r;
 }
 
@@ -6215,12 +6244,14 @@ RoomData::NewGameRules MakeNewGameRules(ShapeValues& v)
     r.location.room = static_cast<uint16_t>(clear.at("room"));
     r.location.x = static_cast<uint8_t>(clear.at("x"));
     r.location.y = static_cast<uint8_t>(clear.at("y"));
+    r.location.sub_x = static_cast<uint8_t>(v[&InitLoadGameShape()].at("sub_x"));
+    r.location.sub_y = static_cast<uint8_t>(v[&InitLoadGameShape()].at("sub_y"));
     r.location.z = static_cast<uint16_t>(clear.at("z"));
     r.location.floor = static_cast<uint8_t>(clear.at("floor"));
     r.health = static_cast<uint16_t>(clear.at("health"));
     r.max_health = static_cast<uint16_t>(clear.at("max_health"));
     r.flags_set = { static_cast<uint16_t>(load.at("intro_flag")) };
-    r.flag_bytes = { { static_cast<uint8_t>(load.at("byte")), static_cast<uint8_t>(load.at("byte_value")) } };
+    r.flag_bytes = { { static_cast<uint16_t>(load.at("byte")), static_cast<uint8_t>(load.at("byte_value")) } };
     r.intro_end.consume_item = static_cast<uint8_t>(v[&IntroConsumeShape()].at("item"));
     auto& l = r.intro_end.location;
     l.room = static_cast<uint16_t>(end.at("room"));
@@ -6263,6 +6294,9 @@ void PutNewGameRules(const RoomData::NewGameRules& r, ShapeValues& v)
     clear["y"] = r.location.y;
     clear["z"] = r.location.z;
     clear["floor"] = r.location.floor;
+    auto& init = v[&InitLoadGameShape()];
+    init["sub_x"] = r.location.sub_x;
+    init["sub_y"] = r.location.sub_y;
     clear["health"] = r.health;
     clear["max_health"] = r.max_health;
     v[&IntroConsumeShape()]["item"] = r.intro_end.consume_item;
@@ -6282,6 +6316,10 @@ std::optional<std::string> GameStateRulesProblem(const RoomData::GameStateRules&
     if (r.scratch_flag_byte >= r.flags / 8)
     {
         return StrPrintf("The scratch flag byte 0x%02X is not one of the game's %d flag bytes.", r.scratch_flag_byte, r.flags / 8);
+    }
+    if (r.hud_item >= r.inventory_items)
+    {
+        return StrPrintf("The HUD's item %d is not one of the game's %d items.", r.hud_item, r.inventory_items);
     }
     if (r.duel_flag >= r.flags)
     {
@@ -6327,9 +6365,9 @@ std::optional<std::string> NewGameRulesProblem(const RoomData::NewGameRules& r, 
     {
         return StrPrintf("The item %d the intro consumes is not one of the game's %d items.", r.intro_end.consume_item, items);
     }
-    if (r.location.sub_x != 0 || r.location.sub_y != 0 || r.location.facing != 0)
+    if (r.location.facing != 0)
     {
-        return std::string("The new game's location gives no sub-position or facing: ClearGameData doesn't set them.");
+        return std::string("The new game's facing is NE: no code sets it, and the blank save slot holds 0.");
     }
     if (r.intro_end.location.floor != 0)
     {
@@ -6372,6 +6410,7 @@ const char* const STATE_LIFE_STOCK_KEY = "life_stock";
 const char* const STATE_ITEM_KEY = "item";
 const char* const STATE_MAX_HEALTH_GAIN_KEY = "max_health_gain";
 const char* const STATE_HEALTH_GAIN_KEY = "health_gain";
+const char* const STATE_HUD_ITEM_KEY = "hud_item";
 const char* const NEW_LOCATION_KEY = "location";
 const char* const NEW_HEALTH_KEY = "health";
 const char* const NEW_MAX_HEALTH_KEY = "max_health";
@@ -6395,7 +6434,8 @@ std::string FlagHex(uint16_t flag)
     return StrPrintf("0x%03X", flag);
 }
 
-std::string ByteHex(uint8_t value)
+// A byte, or a flag byte (which may be past $FF)
+std::string ByteHex(unsigned value)
 {
     return StrPrintf("0x%02X", value);
 }
@@ -6512,6 +6552,10 @@ std::optional<std::string> RoomData::CheckGameStateRules(const std::optional<Gam
     {
         return std::string("The gold limit cannot be changed: AddGold saturates on the 16-bit word's carry.");
     }
+    if (rules->hud_item != o.hud_item)
+    {
+        return std::string("The HUD's item cannot be changed: GetItem and the item routines refresh the HUD for their own items.");
+    }
     return GameStateRulesProblem(*rules);
 }
 
@@ -6559,6 +6603,8 @@ std::string RoomData::GetGameStateRulesYaml() const
         out << YAML::Key << STATE_HEALTH_GAIN_KEY << YAML::Value << WordHex(r.life_stock_health_gain);
         out << YAML::Comment("added to the health");
         out << YAML::EndMap;
+        out << YAML::Key << STATE_HUD_ITEM_KEY << YAML::Value << static_cast<int>(r.hud_item);
+        out << YAML::Comment("UpdateEkeEkeHUD: the HUD shows this item's count");
     }
     out << YAML::EndMap;
     return std::string(out.c_str()) + "\n";
@@ -6586,7 +6632,8 @@ bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* err
         if (root.size() > 0)
         {
             RequireStateKeys(root, "The game state's rules", { STATE_FLAGS_KEY, STATE_INVENTORY_ITEMS_KEY, STATE_CHESTS_KEY,
-                STATE_ROOMS_VISITED_KEY, STATE_ROOM_LOAD_KEY, STATE_GOLD_LIMIT_KEY, STATE_SWORD_CHARGE_KEY, STATE_LIFE_STOCK_KEY });
+                STATE_ROOMS_VISITED_KEY, STATE_ROOM_LOAD_KEY, STATE_GOLD_LIMIT_KEY, STATE_SWORD_CHARGE_KEY, STATE_LIFE_STOCK_KEY,
+                STATE_HUD_ITEM_KEY });
             const auto& load = root[STATE_ROOM_LOAD_KEY];
             RequireStateKeys(load, STATE_ROOM_LOAD_KEY, { STATE_SCRATCH_KEY, STATE_DUEL_FLAG_KEY });
             const auto& life = root[STATE_LIFE_STOCK_KEY];
@@ -6596,7 +6643,7 @@ bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* err
             r.inventory_items = static_cast<uint16_t>(ReadStateNumber(root[STATE_INVENTORY_ITEMS_KEY], STATE_INVENTORY_ITEMS_KEY, 0xFFFF));
             r.chests = static_cast<uint16_t>(ReadStateNumber(root[STATE_CHESTS_KEY], STATE_CHESTS_KEY, 0xFFFF));
             r.rooms_visited = static_cast<uint16_t>(ReadStateNumber(root[STATE_ROOMS_VISITED_KEY], STATE_ROOMS_VISITED_KEY, 0xFFFF));
-            r.scratch_flag_byte = static_cast<uint8_t>(ReadStateNumber(load[STATE_SCRATCH_KEY], STATE_SCRATCH_KEY, 0xFF));
+            r.scratch_flag_byte = static_cast<uint16_t>(ReadStateNumber(load[STATE_SCRATCH_KEY], STATE_SCRATCH_KEY, 0xFFFF));
             r.duel_flag = static_cast<uint16_t>(ReadStateNumber(load[STATE_DUEL_FLAG_KEY], STATE_DUEL_FLAG_KEY, 0xFFFF));
             r.gold_limit = static_cast<uint16_t>(ReadStateNumber(root[STATE_GOLD_LIMIT_KEY], STATE_GOLD_LIMIT_KEY, 0xFFFF));
             r.sword_charge_full = static_cast<uint16_t>(ReadStateNumber(root[STATE_SWORD_CHARGE_KEY], STATE_SWORD_CHARGE_KEY, 0xFFFF));
@@ -6604,6 +6651,7 @@ bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* err
             r.life_stock_max_health_gain = static_cast<uint16_t>(ReadStateNumber(life[STATE_MAX_HEALTH_GAIN_KEY],
                 "life_stock.max_health_gain", 0xFFFF));
             r.life_stock_health_gain = static_cast<uint16_t>(ReadStateNumber(life[STATE_HEALTH_GAIN_KEY], "life_stock.health_gain", 0xFFFF));
+            r.hud_item = static_cast<uint8_t>(ReadStateNumber(root[STATE_HUD_ITEM_KEY], STATE_HUD_ITEM_KEY, 0xFF));
             rules = r;
         }
     }
@@ -6664,27 +6712,22 @@ std::string RoomData::GetNewGameRulesYaml() const
     {
         return room < m_roomlist.size() ? m_roomlist[room]->name : std::to_string(room);
     };
-    // The keys each location's code sets
+    // The keys each location's code sets (the new game's sub-position InitLoadGameState's), and the
+    // new game's floor height and facing (the blank slot's NE)
     const auto location = [&](const NewGameRules::Location& l, bool clear_game_data)
     {
         out << YAML::Flow << YAML::BeginMap;
         out << YAML::Key << LOCATION_ROOM_KEY << YAML::Value << room_name(l.room);
         out << YAML::Key << LOCATION_X_KEY << YAML::Value << ByteHex(l.x);
         out << YAML::Key << LOCATION_Y_KEY << YAML::Value << ByteHex(l.y);
-        if (!clear_game_data)
-        {
-            out << YAML::Key << LOCATION_SUB_X_KEY << YAML::Value << ByteHex(l.sub_x);
-            out << YAML::Key << LOCATION_SUB_Y_KEY << YAML::Value << ByteHex(l.sub_y);
-        }
+        out << YAML::Key << LOCATION_SUB_X_KEY << YAML::Value << ByteHex(l.sub_x);
+        out << YAML::Key << LOCATION_SUB_Y_KEY << YAML::Value << ByteHex(l.sub_y);
         out << YAML::Key << LOCATION_Z_KEY << YAML::Value << WordHex(l.z);
         if (clear_game_data)
         {
             out << YAML::Key << LOCATION_FLOOR_KEY << YAML::Value << ByteHex(l.floor);
         }
-        else
-        {
-            out << YAML::Key << LOCATION_FACING_KEY << YAML::Value << FACING_NAMES.at(l.facing & 3);
-        }
+        out << YAML::Key << LOCATION_FACING_KEY << YAML::Value << FACING_NAMES.at(l.facing & 3);
         out << YAML::EndMap;
     };
     const auto flag_list = [&](const std::vector<uint16_t>& flags)
@@ -6706,7 +6749,8 @@ std::string RoomData::GetNewGameRulesYaml() const
         const auto& r = *m_new_game_rules;
         out << YAML::Key << NEW_LOCATION_KEY << YAML::Value;
         location(r.location, true);
-        out << YAML::Comment("ClearGameData: where the new game starts (the intro)");
+        out << YAML::Comment("ClearGameData: where the new game starts (the intro); the sub-position InitLoadGameState's, "
+            "the facing the blank save slot's");
         out << YAML::Key << NEW_HEALTH_KEY << YAML::Value << WordHex(r.health);
         out << YAML::Comment("ClearGameData: the health ($100 a heart)");
         out << YAML::Key << NEW_MAX_HEALTH_KEY << YAML::Value << WordHex(r.max_health);
@@ -6757,7 +6801,8 @@ bool RoomData::ApplyNewGameRulesYaml(const std::string& yaml, std::string* error
     {
         if (clear_game_data)
         {
-            RequireStateKeys(node, where, { LOCATION_ROOM_KEY, LOCATION_X_KEY, LOCATION_Y_KEY, LOCATION_Z_KEY, LOCATION_FLOOR_KEY });
+            RequireStateKeys(node, where, { LOCATION_ROOM_KEY, LOCATION_X_KEY, LOCATION_Y_KEY, LOCATION_SUB_X_KEY, LOCATION_SUB_Y_KEY,
+                LOCATION_Z_KEY, LOCATION_FLOOR_KEY, LOCATION_FACING_KEY });
         }
         else
         {
@@ -6768,24 +6813,21 @@ bool RoomData::ApplyNewGameRulesYaml(const std::string& yaml, std::string* error
         l.room = room(node[LOCATION_ROOM_KEY], where + ".room");
         l.x = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_X_KEY], where + ".x", 0xFF));
         l.y = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_Y_KEY], where + ".y", 0xFF));
+        l.sub_x = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_SUB_X_KEY], where + ".sub_x", 0xFF));
+        l.sub_y = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_SUB_Y_KEY], where + ".sub_y", 0xFF));
         l.z = static_cast<uint16_t>(ReadStateNumber(node[LOCATION_Z_KEY], where + ".z", 0xFFFF));
         if (clear_game_data)
         {
             l.floor = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_FLOOR_KEY], where + ".floor", 0xFF));
         }
-        else
+        const auto& facing = node[LOCATION_FACING_KEY];
+        const std::string name = facing.IsScalar() ? facing.as<std::string>() : std::string();
+        const auto it = std::find(FACING_NAMES.cbegin(), FACING_NAMES.cend(), name);
+        if (it == FACING_NAMES.cend())
         {
-            l.sub_x = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_SUB_X_KEY], where + ".sub_x", 0xFF));
-            l.sub_y = static_cast<uint8_t>(ReadStateNumber(node[LOCATION_SUB_Y_KEY], where + ".sub_y", 0xFF));
-            const auto& facing = node[LOCATION_FACING_KEY];
-            const std::string name = facing.IsScalar() ? facing.as<std::string>() : std::string();
-            const auto it = std::find(FACING_NAMES.cbegin(), FACING_NAMES.cend(), name);
-            if (it == FACING_NAMES.cend())
-            {
-                throw std::runtime_error(where + ".facing must be NE, SE, SW or NW.");
-            }
-            l.facing = static_cast<uint8_t>(it - FACING_NAMES.cbegin());
+            throw std::runtime_error(where + ".facing must be NE, SE, SW or NW.");
         }
+        l.facing = static_cast<uint8_t>(it - FACING_NAMES.cbegin());
         return l;
     };
     std::optional<NewGameRules> rules;
@@ -6812,7 +6854,7 @@ bool RoomData::ApplyNewGameRulesYaml(const std::string& yaml, std::string* error
             }
             for (const auto& entry : bytes)
             {
-                const auto byte = static_cast<uint8_t>(ReadStateNumber(entry.first, NEW_FLAG_BYTES_KEY, 0xFF));
+                const auto byte = static_cast<uint16_t>(ReadStateNumber(entry.first, NEW_FLAG_BYTES_KEY, 0xFFFF));
                 if (!r.flag_bytes.emplace(byte, static_cast<uint8_t>(ReadStateNumber(entry.second, NEW_FLAG_BYTES_KEY, 0xFF))).second)
                 {
                     return fail(std::string(NEW_FLAG_BYTES_KEY) + " gives a flag byte twice.");

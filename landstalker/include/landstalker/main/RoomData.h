@@ -493,8 +493,9 @@ public:
         uint16_t inventory_items = 0;
         uint16_t chests = 0;
         uint16_t rooms_visited = 0;
-        // LoadRoom_0 clears this flag byte at every room load (clr.b (g_Flags+FLAGBYTE_SCRATCH).l).
-        uint8_t scratch_flag_byte = 0;
+        // LoadRoom_0 clears this flag byte at every room load (clr.b (g_Flags+FLAGBYTE_SCRATCH).l:
+        // an absolute address, so any byte of the flags).
+        uint16_t scratch_flag_byte = 0;
         // CheckTempHealthRestore, at every room load: if this flag is set (ClearFlag
         // FLAG_FAHL_DUEL_ACTIVE / beq.s), it is cleared, STATUS_NOHEAL and LPA_NO_MENU are
         // cleared, and the health is restored from Player_TempHealth.
@@ -511,15 +512,20 @@ public:
         uint8_t life_stock_item = 0;
         uint16_t life_stock_max_health_gain = 0;
         uint16_t life_stock_health_gain = 0;
+        // UpdateEkeEkeHUD: the HUD shows this item's count (move.b #ITM_EKEEKE,d0). Read only:
+        // GetItem and the item routines refresh the HUD for their own items.
+        uint8_t hud_item = 0;
 
         bool operator==(const GameStateRules&) const = default;
     };
     // What a new game starts with: LoadGame (mapload.asm) for a blank save (Player_X 0) sets
     // the intro's flag (SetFlag FLAG_INTRO_IN_PROGRESS, unless built with DISABLE_INTRO, which
     // this library doesn't read) and a flag byte (move.b #$03,(g_Flags+
-    // FLAGBYTE_CHICKEN_TOSS_BEST).l), then ClearGameData sets the health and the location (its
-    // sub-position and facing not: 0 here). Everything else saved starts at 0 (an empty save
-    // slot). The intro's end is where the game proper starts: CSA_0112 consumes an item (the
+    // FLAGBYTE_CHICKEN_TOSS_BEST).l), then ClearGameData sets the health and the location. The
+    // location's sub-position is InitLoadGameState's, which every load sets before the slot's
+    // values are read (move.b #$08,(Player_SubX).l and SubY: a save holds only the cell), and its
+    // facing the blank slot's (Player_RotationAndSize 0: NE). Everything else saved starts at 0
+    // (an empty save slot). The intro's end is where the game proper starts: CSA_0112 consumes an item (the
     // Statue of Jypta), and CSA_0113 puts the player in the cave, facing a direction, clears the
     // intro's flag and sets the height (not the floor's: 0 here).
     struct NewGameRules
@@ -547,7 +553,7 @@ public:
         // The SetFlag operands: one
         std::vector<uint16_t> flags_set;
         // Flag byte -> value, the move.b operands: one
-        std::map<uint8_t, uint8_t> flag_bytes;
+        std::map<uint16_t, uint8_t> flag_bytes;
         struct IntroEnd
         {
             uint8_t consume_item = 0;
@@ -569,9 +575,9 @@ public:
     // Why GetGameStateRules() is nullopt (empty if it isn't).
     const std::string& GetGameStateRulesError() const;
     // Why the rules could not be encoded into the code, or nullopt if they can. The RAM layout
-    // (flags, inventory_items, chests, rooms_visited) and gold_limit are read only; the flag
-    // byte and the flag must be within flags, the item within inventory_items, and each value
-    // within its operand.
+    // (flags, inventory_items, chests, rooms_visited), gold_limit and hud_item are read only; the
+    // flag byte and the flag must be within flags, the items within inventory_items, and each
+    // value within its operand.
     std::optional<std::string> CheckGameStateRules(const std::optional<GameStateRules>& rules) const;
     // Refuses (returns false, changing nothing) anything CheckGameStateRules rejects.
     bool SetGameStateRules(const std::optional<GameStateRules>& rules);
@@ -589,6 +595,7 @@ public:
     //     item: 62
     //     max_health_gain: 0x100
     //     health_gain: 0x100
+    //   hud_item: 0
     // (with comments saying what each is). An empty map if there are no rules.
     std::string GetGameStateRulesYaml() const;
     // Replaces the rules with those in the YAML, which must give every key once (or be empty, if
@@ -603,11 +610,12 @@ public:
     // Why the rules could not be encoded into the code, or nullopt if they can: exactly one flag
     // set, one flag byte and one flag cleared; rooms that exist; flags within
     // GameStateRules::flags and items within its inventory_items, when those are known; the
-    // values the code doesn't set 0; each value within its operand.
+    // values the code doesn't set 0 (the new game's facing NE, the blank slot's); each value
+    // within its operand.
     std::optional<std::string> CheckNewGameRules(const std::optional<NewGameRules>& rules) const;
     bool SetNewGameRules(const std::optional<NewGameRules>& rules);
     // The rules as YAML, e.g. for the US release:
-    //   location: {room: Room139, x: 0x3E, y: 0x18, z: 0x90, floor: 0x90}
+    //   location: {room: Room139, x: 0x3E, y: 0x18, sub_x: 0x08, sub_y: 0x08, z: 0x90, floor: 0x90, facing: NE}
     //   health: 0x3FF
     //   max_health: 0x3FF
     //   flags_set: [0x13B]
@@ -616,8 +624,8 @@ public:
     //     consume_item: 29
     //     location: {room: Room148, x: 0x20, y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing: SW}
     //     flags_cleared: [0x13B]
-    // (with comments saying what each is): each location gives the values its code sets. An
-    // empty map if there are no rules.
+    // (with comments saying what each is): each location gives the values its code sets, and the
+    // new game's its facing too (always NE). An empty map if there are no rules.
     std::string GetNewGameRulesYaml() const;
     bool ApplyNewGameRulesYaml(const std::string& yaml, std::string* error = nullptr);
 

@@ -712,6 +712,8 @@ namespace RomLabels
 		const std::string STATE_GET_ITEM("GetItemCode");
 		const std::string STATE_INTRO_CONSUME("Csa0112ConsumeCode");
 		const std::string STATE_INTRO_END("Csa0113Code");
+		const std::string STATE_INIT_LOAD_GAME("InitLoadGameStateSubCode");
+		const std::string STATE_HUD_ITEM("UpdateEkeEkeHUDCode");
 
 		const std::string DOOR_OFFSET_TABLE_FILE("assets_packed/roomdata/misc/doorlookup.bin");
 		const std::string DOOR_TABLE_FILE("assets_packed/roomdata/misc/doortable.bin");
@@ -749,6 +751,7 @@ namespace RomLabels
 		const std::string STATE_STATS_CODE_FILE("code/gamelogic/playerstats.asm");
 		const std::string STATE_ITEMS_CODE_FILE("code/scripthandling/scriptfuncs_items.asm");
 		const std::string STATE_CUTSCENE_CODE_FILE("code/scripthandling/dialogueactions.asm");
+		const std::string STATE_HUD_CODE_FILE("code/graphics/hud.asm");
 	}
 
 } // namespace RomOffsets

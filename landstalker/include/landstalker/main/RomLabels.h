@@ -785,7 +785,9 @@ namespace RomLabels
 		// ClearGameData; LoadRoom_0's first five instructions; SetRoomVisited;
 		// CheckTempHealthRestore; GetItemInventoryQty and UpdateItemQtyInInventory; AddGold;
 		// IncrementSwordCharge's _applyRate; GetItem's Life Stock branch (from its entry); the
-		// end of CSA_0112 (move.w #$00FE,(g_ControllerPlayback).l, the item consumed); CSA_0113.
+		// end of CSA_0112 (move.w #$00FE,(g_ControllerPlayback).l, the item consumed); CSA_0113;
+		// the end of InitLoadGameState (the sub-position, from move.b #$08,(Player_SubX).l);
+		// UpdateEkeEkeHUD's first four instructions (the item the HUD counts).
 		extern const std::string STATE_SAVE_RAM_PTRS;
 		extern const std::string STATE_LOAD_GAME_NEW;
 		extern const std::string STATE_CLEAR_GAME_DATA;
@@ -799,6 +801,8 @@ namespace RomLabels
 		extern const std::string STATE_GET_ITEM;
 		extern const std::string STATE_INTRO_CONSUME;
 		extern const std::string STATE_INTRO_END;
+		extern const std::string STATE_INIT_LOAD_GAME;
+		extern const std::string STATE_HUD_ITEM;
 
 		extern const std::string DOOR_OFFSET_TABLE_FILE;
 		extern const std::string DOOR_TABLE_FILE;
@@ -841,6 +845,7 @@ namespace RomLabels
 		extern const std::string STATE_STATS_CODE_FILE;
 		extern const std::string STATE_ITEMS_CODE_FILE;
 		extern const std::string STATE_CUTSCENE_CODE_FILE;
+		extern const std::string STATE_HUD_CODE_FILE;
 	}
 }
 
