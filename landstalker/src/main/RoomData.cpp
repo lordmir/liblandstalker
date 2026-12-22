@@ -269,6 +269,29 @@ RoomData::RoomData(const Rom& rom)
     ResetTilesetDefaultPalettes();
 }
 
+void RoomData::UseAssemblyPaths(const std::filesystem::path& source)
+{
+    DataManager::Open(source);
+    if (!LoadAsmFilenames())
+        throw std::runtime_error("Cannot resolve RoomData paths in " + source.string());
+
+    // Keep filenames for new entries which have no label in the template.
+    auto bind = [&](AsmFile& file, const auto& entry)
+    {
+        std::filesystem::path path;
+        if (file.LabelExists(entry->GetName()) && GetFilenameFromAsm(file, entry->GetName(), path))
+            entry->SetFilename(path);
+    };
+    AsmFile maps(GetBasePath() / m_map_data_filename);
+    for (const auto& entry : m_maps)
+        bind(maps, entry.second);
+    AsmFile blocks(GetBasePath() / m_blockset_data_filename);
+    for (const auto& entry : m_blocksets_by_name)
+        bind(blocks, entry.second);
+    AsmFile tiles(GetBasePath() / m_tileset_data_filename);
+    bind(tiles, m_intro_font);
+}
+
 bool RoomData::Save(const std::filesystem::path& dir)
 {
     std::filesystem::path directory = dir;

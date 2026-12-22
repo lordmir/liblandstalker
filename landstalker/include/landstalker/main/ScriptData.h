@@ -22,6 +22,7 @@ public:
 
     virtual ~ScriptData() {}
 
+    void UseAssemblyPaths(const std::filesystem::path& source);
     virtual bool Save(const std::filesystem::path& dir);
     virtual bool Save();
 

@@ -133,6 +133,41 @@ GraphicsData::GraphicsData(const Rom& rom)
 	ResetTilesetDefaultPalettes();
 }
 
+void GraphicsData::UseAssemblyPaths(const std::filesystem::path& source)
+{
+	DataManager::Open(source);
+	if (!LoadAsmFilenames())
+		throw std::runtime_error("Cannot resolve GraphicsData paths in " + source.string());
+
+	auto bind = [&](AsmFile& file, const auto& entry)
+	{
+		std::filesystem::path path;
+		if (GetFilenameFromAsm(file, entry->GetName(), path))
+			entry->SetFilename(path);
+	};
+	AsmFile inventory(GetBasePath() / m_inventory_graphics_filename);
+	bind(inventory, m_fonts_internal.at(RomLabels::Graphics::INV_FONT));
+	AsmFile credits(GetBasePath() / m_end_credits_path);
+	bind(credits, m_fonts_internal.at(RomLabels::Graphics::END_CREDITS_FONT));
+	bind(credits, m_end_credits_tileset);
+	bind(credits, m_end_credits_map);
+	AsmFile sega(GetBasePath() / m_sega_logo_path);
+	bind(sega, m_sega_logo_tileset);
+	AsmFile title(GetBasePath() / m_title_path);
+	for (const auto& entry : m_title_tiles_internal)
+		bind(title, entry.second);
+	for (const auto& entry : m_title_tilemaps_internal)
+		bind(title, entry.second);
+	GetFilenameFromAsm(title, RomLabels::Graphics::TITLE_ROUTINES_1, m_title_routines_1_path);
+	GetFilenameFromAsm(title, RomLabels::Graphics::TITLE_ROUTINES_2, m_title_routines_2_path);
+	GetFilenameFromAsm(title, RomLabels::Graphics::TITLE_ROUTINES_3, m_title_routines_3_path);
+	AsmFile load(GetBasePath() / m_load_game_path);
+	GetFilenameFromAsm(load, RomLabels::Graphics::GAME_LOAD_ROUTINES_1, m_load_game_routines_1_path);
+	GetFilenameFromAsm(load, RomLabels::Graphics::GAME_LOAD_ROUTINES_2, m_load_game_routines_2_path);
+	GetFilenameFromAsm(load, RomLabels::Graphics::GAME_LOAD_ROUTINES_3, m_load_game_routines_3_path);
+	GetFilenameFromAsm(load, RomLabels::Graphics::GAME_LOAD_ROUTINES_4, m_load_game_routines_4_path);
+}
+
 bool GraphicsData::Save(const std::filesystem::path& dir)
 {
 	std::filesystem::path directory = dir;
@@ -2240,12 +2275,20 @@ bool GraphicsData::AsmSaveInventoryGraphics(const std::filesystem::path& dir) co
 	try
 	{
 		AsmFile ifile;
+		AsmFile original(GetBasePath() / m_inventory_graphics_filename);
 		auto write_inc = [&](const std::string& name, const auto& container)
 		{
 			auto item = container.find(name);
 			if (item != container.cend())
 			{
 				ifile << AsmFile::Label(name) << AsmFile::IncludeFile(item->second->GetFilename(), AsmFile::FileType::BINARY);
+			}
+			else if (original.Goto(name))
+			{
+				// The French ROM loader omits two glyphs still referenced by the source.
+				AsmFile::IncludeFile inc;
+				original >> inc;
+				ifile << AsmFile::Label(name) << inc;
 			}
 		};
 		ifile.WriteFileHeader(m_inventory_graphics_filename, "Inventory Graphics Data");

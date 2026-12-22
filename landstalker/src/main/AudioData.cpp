@@ -78,6 +78,8 @@ AudioData::AudioData(const Rom& rom)
 
 bool AudioData::Save(const std::filesystem::path& dir)
 {
+	if (!GetAsmFilename().empty() && GetBasePath() == dir && !LoadAsmFilenames())
+		throw std::runtime_error("Cannot resolve PCM paths in " + GetAsmFilename().string());
 	std::filesystem::path directory = dir;
 	if (std::filesystem::exists(directory) && std::filesystem::is_regular_file(directory))
 	{

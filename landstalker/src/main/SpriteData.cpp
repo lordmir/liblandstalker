@@ -398,6 +398,40 @@ SpriteData::~SpriteData()
 {
 }
 
+void SpriteData::UseAssemblyPaths(const std::filesystem::path& source)
+{
+	DataManager::Open(source);
+	if (!LoadAsmFilenames())
+		throw std::runtime_error("Cannot resolve SpriteData paths in " + source.string());
+
+	// A ROM has no frame labels. Match the original animation slots to the
+	// pointers in the source, then follow each pointer to its INCBIN.
+	AsmFile pointers(GetBasePath() / m_sprite_anim_frames_file);
+	AsmFile frames(GetBasePath() / m_sprite_frames_data_file);
+	std::set<std::string> resolved;
+	for (const auto& [animation, names] : m_animation_frames_orig)
+	{
+		if (!pointers.Goto(animation))
+			continue;
+		for (const auto& name : names)
+		{
+			if (!pointers.IsGood())
+				break;
+			std::string label;
+			pointers >> label;
+			auto frame = m_frames.find(name);
+			if (frame != m_frames.end() && resolved.insert(name).second)
+			{
+				std::filesystem::path path;
+				if (GetFilenameFromAsm(frames, label, path))
+					frame->second->SetFilename(path);
+			}
+			if (pointers.IsLabel())
+				break;
+		}
+	}
+}
+
 bool SpriteData::Save(const std::filesystem::path& dir)
 {
 	std::filesystem::path directory = dir;

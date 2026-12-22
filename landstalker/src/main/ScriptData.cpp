@@ -78,6 +78,13 @@ ScriptData::ScriptData(const Rom& rom)
 	InitCache();
 }
 
+void ScriptData::UseAssemblyPaths(const std::filesystem::path& source)
+{
+	DataManager::Open(source);
+	if (!LoadAsmFilenames())
+		throw std::runtime_error("Cannot resolve ScriptData paths in " + source.string());
+}
+
 bool ScriptData::Save(const std::filesystem::path& dir)
 {
 	std::filesystem::path directory = dir;
@@ -93,27 +100,27 @@ bool ScriptData::Save(const std::filesystem::path& dir)
 	{
 		throw std::runtime_error(std::string("Unable to save script to \'") + m_script_filename.string() + '\'');
 	}
-	if (!AsmSaveScriptTables(dir))
+	if (m_is_asm && !AsmSaveScriptTables(dir))
 	{
 		throw std::runtime_error(std::string("Unable to save script tables to \'") + directory.string() + '\'');
 	}
-	if (!AsmSaveScriptFunctions(dir))
+	if (m_is_asm && !AsmSaveScriptFunctions(dir))
 	{
 		throw std::runtime_error(std::string("Unable to save script functions to \'") + directory.string() + '\'');
 	}
-	if (!AsmSaveCutsceneActions(dir))
+	if (m_is_asm && !AsmSaveCutsceneActions(dir))
 	{
 		throw std::runtime_error(std::string("Unable to save cutscene actions to \'") + directory.string() + '\'');
 	}
-	if (!AsmSaveTriggerActions(dir))
+	if (m_is_asm && !AsmSaveTriggerActions(dir))
 	{
 		throw std::runtime_error(std::string("Unable to save trigger actions to \'") + directory.string() + '\'');
 	}
-	if (!AsmSaveRoomActions(dir))
+	if (m_is_asm && !AsmSaveRoomActions(dir))
 	{
 		throw std::runtime_error(std::string("Unable to save room actions to \'") + directory.string() + '\'');
 	}
-	if (!AsmSaveItemUse(dir))
+	if (m_is_asm && !AsmSaveItemUse(dir))
 	{
 		throw std::runtime_error(std::string("Unable to save item use handlers to \'") + directory.string() + '\'');
 	}

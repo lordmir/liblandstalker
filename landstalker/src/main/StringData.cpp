@@ -116,6 +116,14 @@ StringData::StringData(const Rom& rom)
 	InitCache();
 }
 
+void StringData::UseAssemblyPaths(const std::filesystem::path& source)
+{
+	DataManager::Open(source);
+	m_intro_strings_path.clear();
+	if (!LoadAsmFilenames())
+		throw std::runtime_error("Cannot resolve StringData paths in " + source.string());
+}
+
 bool StringData::Save(const std::filesystem::path& dir)
 {
 	std::filesystem::path directory = dir;
@@ -1266,6 +1274,43 @@ void StringData::CommitAllChanges()
 	m_pending_writes.clear();
 }
 
+// RegionCheck is also present in builds where the assembler skips its contents.
+static bool RegionCheckEnabled(const std::filesystem::path& source)
+{
+	const auto config = source.parent_path() / "build.yaml";
+	if (std::filesystem::is_regular_file(config))
+	{
+		try
+		{
+			const auto builds = YAML::LoadFile(config.string())["Builds"];
+			for (const auto& entry : builds)
+			{
+				const auto build = entry.second;
+				if (build["Source"].as<std::string>("") == source.filename().string())
+				{
+					return build["Defines"]["REGION_CHECK"].as<int>(1) != 0;
+				}
+			}
+		}
+		catch (const YAML::Exception&)
+		{
+			// As with the editor's builder, fall back to the source defaults.
+		}
+	}
+
+	// Older projects specify the assembler defines in the header only.
+	std::ifstream input(source);
+	std::string line;
+	while (std::getline(input, line) && (line.empty() || line.front() == ';'))
+	{
+		if (line.find("BUILDOPTS") != std::string::npos)
+		{
+			return line.find(";REGION_CHECK=0;") == std::string::npos;
+		}
+	}
+	return true;
+}
+
 bool StringData::LoadAsmFilenames()
 {
 	try
@@ -1273,7 +1318,7 @@ bool StringData::LoadAsmFilenames()
 		bool retval = true;
 		AsmFile f(GetAsmFilename().string());
 
-		if (f.IsGood() && f.LabelExists(RomLabels::Strings::REGION_CHECK))
+		if (f.IsGood() && f.LabelExists(RomLabels::Strings::REGION_CHECK) && RegionCheckEnabled(GetAsmFilename()))
 		{
 			m_has_region_check = true;
 			retval = retval && GetFilenameFromAsm(f, RomLabels::Strings::REGION_CHECK, m_region_check_filename);
@@ -1301,6 +1346,12 @@ bool StringData::LoadAsmFilenames()
 		retval = retval && GetFilenameFromAsm(f, RomLabels::Strings::ROOM_CHARACTER_TABLE, m_room_dialogue_table_path);
 
 		AsmFile s(GetBasePath() / m_strings_filename);
+		if (m_fonts_internal.count(RomLabels::Graphics::MAIN_FONT))
+		{
+			std::filesystem::path font;
+			retval = retval && GetFilenameFromAsm(s, RomLabels::Graphics::MAIN_FONT, font);
+			m_fonts_internal.at(RomLabels::Graphics::MAIN_FONT)->SetFilename(font);
+		}
 		if (retval && GetFilenameFromAsm(s, StrPrintf(RomLabels::Strings::STRING_BANK, 0), m_string_filename_path))
 		{
 			m_string_filename_path = m_string_filename_path.parent_path();
@@ -2120,13 +2171,34 @@ bool StringData::AsmSaveSystemText(const std::filesystem::path& dir)
 {
 	try
 	{
-		AsmFile sfile, ifile;
+		// The shared wrapper belongs to the disassembly. Regenerating it loses
+		// conditional assembly, alignment and any project-specific directives.
+		const auto wrapper = dir / m_region_check_filename;
+		if (!std::filesystem::is_regular_file(wrapper))
+		{
+			const auto original = GetBasePath() / m_region_check_filename;
+			if (!GetBasePath().empty() && std::filesystem::is_regular_file(original))
+			{
+				std::filesystem::copy_file(original, wrapper);
+			}
+			else
+			{
+				// A standalone ROM export may have no assembly template.
+				AsmFile file;
+				file.WriteFileHeader(m_region_check_filename, "Region Check");
+				file << AsmFile::Instruction("if", AsmFile::Width::NONE, {"REGION_CHECK"});
+				file << AsmFile::Align(2);
+				file << AsmFile::Label(RomLabels::Strings::REGION_CHECK_ROUTINE) << AsmFile::IncludeFile(m_region_check_routine_filename, AsmFile::FileType::ASSEMBLER);
+				file << AsmFile::Label(RomLabels::Strings::REGION_CHECK_STRINGS) << AsmFile::IncludeFile(m_region_check_strings_filename, AsmFile::FileType::ASSEMBLER);
+				file << AsmFile::Align(2) << AsmFile::Label(RomLabels::Graphics::SYS_FONT) << AsmFile::IncludeFile(m_system_font_filename, AsmFile::FileType::BINARY);
+				file << AsmFile::Instruction("endif");
+				if (!file.WriteFile(wrapper))
+					return false;
+			}
+		}
+
+		AsmFile sfile;
 		std::string str[4];
-		ifile.WriteFileHeader(m_region_check_filename, "Region Check");
-		ifile << AsmFile::Label(RomLabels::Strings::REGION_CHECK_ROUTINE) << AsmFile::IncludeFile(m_region_check_routine_filename, AsmFile::FileType::ASSEMBLER);
-		ifile << AsmFile::Label(RomLabels::Strings::REGION_CHECK_STRINGS) << AsmFile::IncludeFile(m_region_check_strings_filename, AsmFile::FileType::ASSEMBLER);
-		ifile << AsmFile::Align(2) << AsmFile::Label(RomLabels::Graphics::SYS_FONT) << AsmFile::IncludeFile(m_system_font_filename, AsmFile::FileType::BINARY);
-		ifile.WriteFile(dir / m_region_check_filename);
 		sfile.WriteFileHeader(m_region_check_strings_filename, "Region Check System Strings");
 		for (int i = 0; i < 4; ++i)
 		{
@@ -2139,8 +2211,7 @@ bool StringData::AsmSaveSystemText(const std::filesystem::path& dir)
 		sfile << AsmFile::Label(RomLabels::Strings::REGION_ERROR_NTSC) << AsmFile::String(str[1]);
 		sfile << AsmFile::Label(RomLabels::Strings::REGION_ERROR_PAL) << AsmFile::String(str[2]);
 		sfile << AsmFile::Label(RomLabels::Strings::REGION_ERROR_LINE3) << AsmFile::String(str[3]);
-		sfile.WriteFile(dir / m_region_check_strings_filename);
-		return true;
+		return sfile.WriteFile(dir / m_region_check_strings_filename);
 	}
 	catch (const std::exception&)
 	{
