@@ -8,6 +8,8 @@
 #include <string>
 
 #include <landstalker/main/RomLabels.h>
+#include <landstalker/misc/Labels.h>
+#include <landstalker/misc/Utils.h>
 
 namespace {
 
@@ -303,6 +305,19 @@ const MusicData::MusicTrack& TrackAtSlot(const MusicData& md, std::size_t slot)
 const MusicData::SfxEntry& SfxAtSlot(const MusicData& md, std::size_t slot)
 {
     return md.GetSfxPool()[md.GetSfxSlotMap()[slot]].entry;
+}
+
+TEST(MusicDataTest, NamesMusicBySoundId)
+{
+    using Landstalker::Labels;
+    TemporaryProjectDir proj;
+    WriteMinimalProject(proj);
+    Labels::InitDefaults();
+    MusicData md(proj.dir / "dummy_top.asm");
+    const auto label = Labels::Get(Labels::C_SOUNDS, 1);
+    ASSERT_TRUE(label);
+    EXPECT_EQ(md.GetMusicTrackPool().at(md.GetMusicSlotMap().at(0)).name,
+              Landstalker::wstr_to_utf8(*label));
 }
 
 TEST(MusicDataTest, LoadsMusicAndSfxFromAsmProject)

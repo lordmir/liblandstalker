@@ -248,15 +248,15 @@ namespace
 		return true;
 	}
 
-	std::string DefaultMusicTrackName(std::size_t first_slot_id, const MusicData::MusicTrack& t)
+	std::string DefaultMusicTrackName(std::size_t sound_id, const MusicData::MusicTrack& t)
 	{
 		if (IsSilentTrack(t))
 		{
 			return "(Silent)";
 		}
-		// Labels' bgm names already carry their "[NN] " id prefix, so they're used verbatim.
-		const auto label = Landstalker::Labels::Get(Landstalker::Labels::C_BGMS, static_cast<int>(first_slot_id));
-		return label ? Landstalker::wstr_to_utf8(*label) : ("Track " + HexId(first_slot_id) + "h");
+		// Music commands are one-based sound IDs, not indices into the BGM selector.
+		const auto label = Landstalker::Labels::Get(Landstalker::Labels::C_SOUNDS, static_cast<int>(sound_id));
+		return label ? Landstalker::wstr_to_utf8(*label) : ("Track " + HexId(sound_id) + "h");
 	}
 
 	bool IsNoopSfx(const MusicData::SfxEntry& e)
@@ -277,7 +277,7 @@ namespace
 		{
 			return "(No effect)";
 		}
-		// As with the bgm names, sound labels carry their own "<NN> " id prefix.
+		// Sound labels carry their own "<NN> " id prefix.
 		const auto label = Landstalker::Labels::Get(Landstalker::Labels::C_SOUNDS, static_cast<int>(first_slot_id));
 		return label ? Landstalker::wstr_to_utf8(*label) : ("SFX " + HexId(first_slot_id) + "h");
 	}
@@ -790,7 +790,7 @@ void MusicData::BuildMusicPoolFromSlots(const std::vector<MusicTrack>& slots)
 		}
 		if (pool_index == m_music_pool.size())
 		{
-			m_music_pool.push_back({ DefaultMusicTrackName(i, slots[i]), slots[i] });
+			m_music_pool.push_back({ DefaultMusicTrackName(i + 1, slots[i]), slots[i] });
 		}
 		m_music_slot_map[i] = pool_index;
 	}
