@@ -1,5 +1,6 @@
 #include <landstalker/script/Script.h>
 #include <landstalker/misc/Utils.h>
+#include <landstalker/script/ScriptSegment.h>
 #include <landstalker/main/GameData.h>
 #include <yaml-cpp/yaml.h>
 #include <optional>
@@ -150,16 +151,9 @@ std::wstring Script::GetScriptAtLine(std::size_t line, std::shared_ptr<GameData>
 			script += L"\n";
 		}
 		script += GetScriptString(line, gd);
-		if (GetScriptLine(line).GetType() == ScriptTableEntryType::PLAY_CUTSCENE)
+		if (IsSegmentTerminator(GetScriptLine(line)))
 		{
 			break;
-		}
-		if (GetScriptLine(line).GetType() == ScriptTableEntryType::STRING)
-		{
-			if (static_cast<const ScriptStringEntry&>(GetScriptLine(line)).end)
-			{
-				break;
-			}
 		}
 	}
 	return script;
@@ -183,16 +177,9 @@ std::wstring Script::GetScriptSummaryAtLine(std::size_t line, std::shared_ptr<Ga
 		{
 			return script.substr(0, 117) + L"...";
 		}
-		if (GetScriptLine(line).GetType() == ScriptTableEntryType::PLAY_CUTSCENE)
+		if (IsSegmentTerminator(GetScriptLine(line)))
 		{
 			break;
-		}
-		if (GetScriptLine(line).GetType() == ScriptTableEntryType::STRING)
-		{
-			if (static_cast<const ScriptStringEntry&>(GetScriptLine(line)).end)
-			{
-				break;
-			}
 		}
 	}
 	return script;
@@ -263,7 +250,13 @@ static std::unique_ptr<ScriptTableEntry> DecodeYamlEntry(std::shared_ptr<GameDat
 			case ScriptTableEntryType::STRING:
 				{
 					auto& string_entry = dynamic_cast<ScriptStringEntry&>(*entry);
-					string_entry.string = static_cast<uint16_t>(node[type.c_str()].as<uint16_t>() - gd->GetScriptData()->GetStringStart()) & 0x1FFF_u16;
+					const auto start = gd ? gd->GetScriptData()->GetStringStart() : 0;
+					const auto index = node[type].as<uint16_t>();
+					if (index < start || index - start > 0x1FFF)
+					{
+						throw std::runtime_error("String index is outside the script's 13-bit range.");
+					}
+					string_entry.string = static_cast<uint16_t>(index - start);
 				}
 				break;
 			case ScriptTableEntryType::ITEM_LOAD:
@@ -319,7 +312,13 @@ static std::unique_ptr<ScriptTableEntry> DecodeYamlEntry(std::shared_ptr<GameDat
 			case ScriptTableEntryType::PLAY_BGM:
 				{
 					auto& bgm_entry = dynamic_cast<ScriptPlayBgmEntry&>(*entry);
-					bgm_entry.bgm = std::clamp<uint8_t>(node[type.c_str()].as<uint8_t>(), 0_u8, static_cast<uint8_t>(ScriptPlayBgmEntry::BGMS.size()));
+					const auto index = node[type].as<unsigned int>();
+					if (index >= ScriptPlayBgmEntry::BGMS.size())
+					{
+						throw std::runtime_error("PlayBGM index must be between 0 and " +
+							std::to_string(ScriptPlayBgmEntry::BGMS.size() - 1) + ".");
+					}
+					bgm_entry.bgm = static_cast<uint8_t>(index);
 				}
 				break;
 			case ScriptTableEntryType::INVALID:
@@ -366,47 +365,42 @@ static std::unique_ptr<ScriptTableEntry> DecodeYamlEntry(std::shared_ptr<GameDat
 
 bool Script::FromYaml(std::shared_ptr<GameData> gd, const std::string& yaml)
 {
-	YAML::Node node = YAML::Load(yaml);
-	std::vector<std::unique_ptr<ScriptTableEntry>> entries;
-	std::size_t counter = 0;
-	try
+	const auto node = YAML::Load(yaml);
+	if (!node.IsSequence())
 	{
-		if (node.IsSequence())
-		{
-			for (YAML::const_iterator it = node.begin(); it != node.end(); ++it)
-			{
-				if (it->IsMap() && it->size() >= 1 && it->begin()->first.IsScalar())
-				{
-					entries.push_back(DecodeYamlEntry(gd, it->begin()->first.as<std::string>(), it));
-				}
-				else if (it->IsScalar())
-				{
-					entries.push_back(DecodeYamlEntry(gd, it->as<std::string>()));
-				}
-				else
-				{
-					throw std::runtime_error(StrPrintf("Unexpected Type", counter));
-				}
-			}
-			counter++;
-		}
-		else
-		{
-			throw std::runtime_error("Expected Sequence.");
-		}
-	}
-	catch (const std::exception& e)
-	{
-		throw std::runtime_error(StrPrintf("Malformed YAML: Element %d: %s", counter, e.what()));
+		throw std::runtime_error("Expected a YAML sequence of script commands.");
 	}
 
-	m_table.clear();
-	m_table.reserve(entries.size());
-	for (const auto& e : entries)
+	std::vector<std::unique_ptr<ScriptTableEntry>> entries;
+	entries.reserve(node.size());
+	for (auto it = node.begin(); it != node.end(); ++it)
 	{
-		m_table.push_back(std::move(ScriptTableEntry::FromBytes(e->ToBytes())));
+		try
+		{
+			std::unique_ptr<ScriptTableEntry> entry;
+			if (it->IsMap() && it->size() >= 1 && it->begin()->first.IsScalar())
+			{
+				entry = DecodeYamlEntry(gd, it->begin()->first.as<std::string>(), it);
+			}
+			else if (it->IsScalar())
+			{
+				entry = DecodeYamlEntry(gd, it->as<std::string>());
+			}
+			else
+			{
+				throw std::runtime_error("Expected a command name or mapping.");
+			}
+			entries.push_back(ScriptTableEntry::FromBytes(entry->ToBytes()));
+		}
+		catch (const std::exception& e)
+		{
+			// Match the zero-based row IDs in exported comments and the editor.
+			const auto row = static_cast<unsigned int>(entries.size());
+			throw std::runtime_error(StrPrintf("Malformed YAML: Element %u (0x%04X, line %d): %s",
+				row, row, it->Mark().line + 1, e.what()));
+		}
 	}
-	
+	m_table.swap(entries);
 	return true;
 }
 

@@ -365,12 +365,12 @@ void ScriptPlayBgmEntry::ToYaml(YAML::Emitter& out, std::shared_ptr<const GameDa
 
 uint16_t ScriptPlayBgmEntry::GetData() const
 {
-	return std::clamp<uint16_t>(bgm, 0, static_cast<uint16_t>(BGMS.size()));
+	return std::clamp<uint16_t>(bgm, 0, static_cast<uint16_t>(BGMS.size() - 1));
 }
 
 void ScriptPlayBgmEntry::SetData(uint16_t data)
 {
-	bgm = std::clamp<uint8_t>(static_cast<uint8_t>(data), 0, static_cast<uint8_t>(BGMS.size()));
+	bgm = static_cast<uint8_t>(std::min<uint16_t>(data, BGMS.size() - 1));
 }
 
 uint16_t ScriptSetSpeakerEntry::ToBytes() const

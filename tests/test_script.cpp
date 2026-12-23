@@ -188,6 +188,46 @@ TEST(ScriptTableTest, ShopAndItemYamlIncludeHexRowIndicesAndRoundTrip)
     EXPECT_EQ(*items, ScriptTable::ItemTableFromYaml(item_yaml));
 }
 
+TEST(MainScriptTest, PreviewsStopOnEndOrPlayCutscene)
+{
+    // A number load with End, then a cutscene without End, then a normal line.
+    Script script({0x30, 0x01, 0x1C, 0x02, 0x80, 0x03});
+    for (std::size_t i : {0u, 1u})
+    {
+        EXPECT_EQ(script.GetScriptAtLine(i, nullptr), script.GetScriptString(i, nullptr));
+        EXPECT_EQ(script.GetScriptSummaryAtLine(i, nullptr), script.GetScriptString(i, nullptr));
+    }
+    script.SetScriptLineEnd(0, false);
+    EXPECT_EQ(script.GetScriptAtLine(0, nullptr),
+        script.GetScriptString(0, nullptr) + L"\n" + script.GetScriptString(1, nullptr));
+}
+
+TEST(MainScriptTest, YamlErrorsIdentifyRowAndLeaveScriptIntact)
+{
+    Script script({0xA0, 0x01});
+    const auto before = script.ToBytes();
+    for (const std::string invalid : {"PlayBGM: 2", "PlayBGM: -1", "BadCommand: 3", "[]", "String: 8192"})
+    {
+        SCOPED_TRACE(invalid);
+        try
+        {
+            script.FromYaml(nullptr, "- GiveItem\n- GiveMoney\n# comment\n- " + invalid + "\n");
+            FAIL() << "Invalid script accepted";
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("Element 2 (0x0002, line 4)"), std::string::npos) << e.what();
+        }
+        EXPECT_EQ(script.ToBytes(), before);
+    }
+    EXPECT_THROW(script.FromYaml(nullptr, "- PlayBGM: ["), YAML::Exception);
+    EXPECT_EQ(script.ToBytes(), before);
+    ASSERT_TRUE(script.FromYaml(nullptr, "- PlayBGM: 0\n- PlayBGM: 1\n- String: 8191\n"));
+    EXPECT_EQ(script.GetScriptLine(0).GetData(), 0);
+    EXPECT_EQ(script.GetScriptLine(1).GetData(), 1);
+    EXPECT_EQ(script.GetScriptLine(2).GetData(), 8191);
+}
+
 TEST(MainScriptTest, YamlUsesEmitterAndIncludesHexRowIndices)
 {
     const std::vector<uint16_t> words = {
