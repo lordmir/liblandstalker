@@ -1,4 +1,5 @@
-#pragma once
+#ifndef _SCRIPT_SEGMENT_H_
+#define _SCRIPT_SEGMENT_H_
 
 #include <landstalker/script/ScriptTableEntry.h>
 
@@ -10,3 +11,5 @@ inline bool IsSegmentTerminator(const ScriptTableEntry& entry)
 }
 
 } // namespace Landstalker
+
+#endif // _SCRIPT_SEGMENT_H_

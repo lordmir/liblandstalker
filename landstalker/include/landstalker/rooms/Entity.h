@@ -1,5 +1,5 @@
-#ifndef ENTITY_H
-#define ENTITY_H
+#ifndef _ENTITY_H_
+#define _ENTITY_H_
 
 #include <map>
 #include <string>
@@ -129,4 +129,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // ENTITY_H
+#endif // _ENTITY_H_

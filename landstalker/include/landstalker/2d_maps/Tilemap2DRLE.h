@@ -1,5 +1,5 @@
-#ifndef _TILEMAP_2D_RLE_
-#define _TILEMAP_2D_RLE_
+#ifndef _TILEMAP_2D_RLE_H_
+#define _TILEMAP_2D_RLE_H_
 
 #include <vector>
 #include <cstdint>
@@ -86,4 +86,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // _TILEMAP_2D_RLE_
+#endif // _TILEMAP_2D_RLE_H_

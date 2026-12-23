@@ -1,5 +1,5 @@
-#ifndef TILEATTRIBUTES_H
-#define TILEATTRIBUTES_H
+#ifndef _TILE_ATTRIBUTES_H_
+#define _TILE_ATTRIBUTES_H_
 
 namespace Landstalker {
 
@@ -24,4 +24,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // TILEATTRIBUTES_H
+#endif // _TILE_ATTRIBUTES_H_

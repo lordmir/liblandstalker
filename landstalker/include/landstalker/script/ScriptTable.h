@@ -1,5 +1,5 @@
-#ifndef _SCRIPT_TABLE_
-#define _SCRIPT_TABLE_
+#ifndef _SCRIPT_TABLE_H_
+#define _SCRIPT_TABLE_H_
 
 #include <cstdint>
 #include <string>
@@ -79,4 +79,4 @@ namespace ScriptTable
 
 } // namespace Landstalker
 
-#endif // _SCRIPT_TABLE_
+#endif // _SCRIPT_TABLE_H_

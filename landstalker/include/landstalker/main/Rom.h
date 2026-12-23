@@ -1,5 +1,5 @@
-#ifndef ROM_H
-#define ROM_H
+#ifndef _ROM_H_
+#define _ROM_H_
 
 #include <string>
 #include <cstdint>
@@ -310,4 +310,4 @@ inline void Rom::write_array(const C<T, N>& arr, uint32_t offset)
 
 } // namespace Landstalker
 
-#endif // ROM_H
+#endif // _ROM_H_

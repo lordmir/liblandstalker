@@ -1,5 +1,5 @@
-#ifndef BLOCK_H
-#define BLOCK_H
+#ifndef _BLOCK_H_
+#define _BLOCK_H_
 
 #include <array>
 #include <vector>
@@ -43,4 +43,4 @@ typedef std::pair<BlocksetPtr, BlocksetPtr> BlocksetPair;
 
 } // namespace Landstalker
 
-#endif // BLOCK_H
+#endif // _BLOCK_H_

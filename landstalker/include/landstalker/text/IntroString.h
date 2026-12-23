@@ -54,4 +54,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // _INTRO_STRING_H
+#endif // _INTRO_STRING_H_

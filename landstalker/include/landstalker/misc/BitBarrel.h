@@ -1,5 +1,5 @@
-#ifndef BITBARREL_H
-#define BITBARREL_H
+#ifndef _BIT_BARREL_H_
+#define _BIT_BARREL_H_
 
 #include <cstdint>
 #include <cstdlib>
@@ -35,4 +35,4 @@ protected:
 
 } // namespace Landstalker
 
-#endif // BITBARREL_H
+#endif // _BIT_BARREL_H_

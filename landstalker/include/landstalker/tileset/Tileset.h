@@ -1,5 +1,5 @@
-#ifndef TILESET_H
-#define TILESET_H
+#ifndef _TILESET_H_
+#define _TILESET_H_
 
 #include <memory>
 #include <cstdint>
@@ -113,4 +113,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // TILESET_H
+#endif // _TILESET_H_

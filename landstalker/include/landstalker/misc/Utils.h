@@ -1,5 +1,5 @@
-#ifndef UTILS_H
-#define UTILS_H
+#ifndef _UTILS_H_
+#define _UTILS_H_
 
 #include <string>
 #include <sstream>
@@ -191,4 +191,4 @@ std::string JoinStr(const std::vector<T>& elements, char delimiter = ',')
 
 } // namespace Landstalker
 
-#endif // UTILS_H
+#endif // _UTILS_H_

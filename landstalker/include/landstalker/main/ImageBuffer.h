@@ -1,5 +1,5 @@
-#ifndef IMAGE_BUFFER_H
-#define IMAGE_BUFFER_H
+#ifndef _IMAGE_BUFFER_H_
+#define _IMAGE_BUFFER_H_
 
 #include <vector>
 #include <memory>
@@ -77,4 +77,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // IMAGE_BUFFER_H
+#endif // _IMAGE_BUFFER_H_

@@ -1,5 +1,5 @@
-#ifndef BLOCKMAP_ISOMETRIC_H
-#define BLOCKMAP_ISOMETRIC_H
+#ifndef _BLOCKMAP_ISOMETRIC_H_
+#define _BLOCKMAP_ISOMETRIC_H_
 
 #include <vector>
 #include <landstalker/2d_maps/Blockmap2D.h>
@@ -33,4 +33,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // BLOCKMAP_ISOMETRIC_H
+#endif // _BLOCKMAP_ISOMETRIC_H_

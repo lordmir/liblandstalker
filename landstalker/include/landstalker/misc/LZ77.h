@@ -1,5 +1,5 @@
-#ifndef LZ77_H
-#define LZ77_H
+#ifndef _LZ77_H_
+#define _LZ77_H_
 
 #include <cstdlib>
 #include <cstdint>
@@ -26,4 +26,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // LZ77_H
+#endif // _LZ77_H_

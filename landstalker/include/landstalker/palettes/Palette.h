@@ -1,5 +1,5 @@
-#ifndef PALETTE_H
-#define PALETTE_H
+#ifndef _PALETTE_H_
+#define _PALETTE_H_
 
 #include <array>
 #include <vector>
@@ -262,4 +262,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // PALETTE_H
+#endif // _PALETTE_H_

@@ -1,5 +1,5 @@
-#ifndef BLOCKMAP2D_H
-#define BLOCKMAP2D_H
+#ifndef _BLOCKMAP_2D_H_
+#define _BLOCKMAP_2D_H_
 
 #include <vector>
 #include <landstalker/tileset/Tile.h>
@@ -33,4 +33,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // TILEMAP2D_H
+#endif // _BLOCKMAP_2D_H_

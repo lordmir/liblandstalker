@@ -44,4 +44,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // _END_CREDIT_STRING_H
+#endif // _END_CREDIT_STRING_H_

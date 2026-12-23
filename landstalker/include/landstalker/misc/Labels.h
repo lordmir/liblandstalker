@@ -1,5 +1,5 @@
-#ifndef LABELS_H_
-#define LABELS_H_
+#ifndef _LABELS_H_
+#define _LABELS_H_
 
 #include <yaml-cpp/yaml.h>
 #include <optional>
@@ -77,4 +77,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // LABELS_H_
+#endif // _LABELS_H_

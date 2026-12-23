@@ -1,5 +1,5 @@
-#ifndef BITBARRELWRITER_H
-#define BITBARRELWRITER_H
+#ifndef _BIT_BARREL_WRITER_H_
+#define _BIT_BARREL_WRITER_H_
 
 #include <landstalker/misc/BitBarrel.h>
 #include <vector>
@@ -28,4 +28,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // BITBARRELWRITER_H
+#endif // _BIT_BARREL_WRITER_H_

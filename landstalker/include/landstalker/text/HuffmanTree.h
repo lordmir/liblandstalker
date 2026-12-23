@@ -1,5 +1,5 @@
-#ifndef _HUFFMAN_TREE_
-#define _HUFFMAN_TREE_
+#ifndef _HUFFMAN_TREE_H_
+#define _HUFFMAN_TREE_H_
 
 #include <unordered_map>
 #include <cstdint>
@@ -56,4 +56,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // _HUFFMAN_TREE_
+#endif // _HUFFMAN_TREE_H_

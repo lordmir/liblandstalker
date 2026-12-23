@@ -1,5 +1,5 @@
-#ifndef TILEMAP3DCOMPRESSOR_H
-#define TILEMAP3DCOMPRESSOR_H
+#ifndef _TILEMAP_3D_COMPRESSOR_H_
+#define _TILEMAP_3D_COMPRESSOR_H_
 
 #include <cstdint>
 #include <cstddef>
@@ -109,4 +109,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // TILEMAP3DCOMPRESSOR_H
+#endif // _TILEMAP_3D_COMPRESSOR_H_

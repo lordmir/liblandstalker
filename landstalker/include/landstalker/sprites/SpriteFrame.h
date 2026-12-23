@@ -1,5 +1,5 @@
-#ifndef SPRITE_FRAME_H
-#define SPRITE_FRAME_H
+#ifndef _SPRITE_FRAME_H_
+#define _SPRITE_FRAME_H_
 
 #include <cstdint>
 #include <vector>
@@ -103,4 +103,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // SPRITE_FRAME_H
+#endif // _SPRITE_FRAME_H_

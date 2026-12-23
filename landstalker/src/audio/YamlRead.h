@@ -1,5 +1,5 @@
-#ifndef _AUDIO_YAML_READ_H_
-#define _AUDIO_YAML_READ_H_
+#ifndef _YAML_READ_H_
+#define _YAML_READ_H_
 
 #include <string>
 
@@ -13,4 +13,4 @@ int ReadYamlInt(const YAML::Node& node, const std::string& context, int min, int
 
 } // namespace Landstalker
 
-#endif // _AUDIO_YAML_READ_H_
+#endif // _YAML_READ_H_

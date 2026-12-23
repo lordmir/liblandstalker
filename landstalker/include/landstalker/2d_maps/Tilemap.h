@@ -1,5 +1,5 @@
-#ifndef TILEMAP_H
-#define TILEMAP_H
+#ifndef _TILEMAP_H_
+#define _TILEMAP_H_
 
 #include <cstdint>
 #include <memory>
@@ -69,4 +69,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // TILEMAP_H
+#endif // _TILEMAP_H_

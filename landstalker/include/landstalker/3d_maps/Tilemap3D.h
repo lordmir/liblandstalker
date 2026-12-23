@@ -1,5 +1,5 @@
-#ifndef TILEMAP3DCMP_H
-#define TILEMAP3DCMP_H
+#ifndef _TILEMAP_3D_H_
+#define _TILEMAP_3D_H_
 
 #include <cstdint>
 #include <cstdlib>
@@ -200,4 +200,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // TILEMAP3DCMP_H
+#endif // _TILEMAP_3D_H_

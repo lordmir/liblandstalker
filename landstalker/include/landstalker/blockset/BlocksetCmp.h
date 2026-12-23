@@ -1,5 +1,5 @@
-#ifndef _BLOCKSETCMP_H
-#define _BLOCKSETCMP_H
+#ifndef _BLOCKSET_CMP_H_
+#define _BLOCKSET_CMP_H_
 
 #include <cstdint>
 #include <vector>
@@ -20,4 +20,4 @@ private:
 
 } // namespace Landstalker
 
-#endif // _BLOCKSETCMP_H
+#endif // _BLOCKSET_CMP_H_
