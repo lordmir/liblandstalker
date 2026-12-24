@@ -94,14 +94,14 @@ const std::vector<Behaviours::CommandDefinition>& Commands()
         { CT::FOLLOW_PLAYER_NO_JUMP,     "FollowPlayerNoJump",     {{"Ticks", PT::UINT8}} },
         // Engine state (EB_Loot :1318-1442): does not read BehavParam.
         { CT::LOOT,                      "Loot",                   {} },
-        // EB_ShopItem :1444-1499: does not read BehavParam; never advances.
-        { CT::SHOP_ITEM,                 "ShopItem",               {} },
-        { CT::THROWN_SHOP_ITEM,          "ThrownShopItem",         {{"ThrowPhase", PT::UINT8}} },
+        // EB_Item :1444-1499: does not read BehavParam; never advances.
+        { CT::ITEM,                      "Item",                   {} },
+        { CT::THROWN_ITEM,               "ThrownItem",             {{"ThrowPhase", PT::UINT8}} },
         // EB_MoveUpRelative :1501-1516 / EB_MoveDownRelative :1553-1568: the countdown pauses
         // while blocked, so like $11 the byte counts steps of Speed pixels.
         { CT::MOVE_UP_RELATIVE,          "MoveUpRelative",         {{"Steps", PT::UINT8}} },
         { CT::MOVE_DOWN_RELATIVE,        "MoveDownRelative",       {{"Steps", PT::UINT8}} },
-        { CT::PUT_DOWN_SHOP_ITEM,        "PutDownShopItem",        {{"PutDownPhase", PT::UINT8}} },
+        { CT::PUT_DOWN_ITEM,             "PutDownItem",            {{"PutDownPhase", PT::UINT8}} },
         // EB_FleePlayer :824-829: counts BehavParam down every tick.
         { CT::FLEE_PLAYER,               "FleePlayer",             {{"Ticks", PT::UINT8}} },
         // EB_PlaybackInput :1716-1719 -> PlaybackInput (gamelogic/playbackinput.asm:8) does
@@ -110,7 +110,7 @@ const std::vector<Behaviours::CommandDefinition>& Commands()
         { CT::RESET_PLAYBACK,            "ResetPlayback",          {} },
         // EB_WaitForCondition :1735-1739: trigger action index (ProcessTriggerAction).
         { CT::WAIT_FOR_CONDITION,        "WaitForCondition",       {{"Condition", PT::UINT8}} },
-        { CT::PAUSE_4S,                  "Pause4s",                {} },
+        { CT::LOCK_PLAYER_INPUT,         "LockPlayerInput",        {} },
         { CT::ENABLE_GRAVITY,            "EnableGravity",          {} },
         { CT::DISABLE_GRAVITY,           "DisableGravity",         {} },
         // EB_MoveUpTimed :1546-1551 / EB_MoveDownTimed :1626-1631: blocked ticks count too.
@@ -412,11 +412,11 @@ bool Behaviours::FallsThrough(const std::vector<Command>& cmds)
         {
         case CommandType::THROWN_OBJECT:      // restore the saved behaviour or clear it
         case CommandType::PUT_DOWN_OBJECT:
-        case CommandType::THROWN_SHOP_ITEM:
-        case CommandType::PUT_DOWN_SHOP_ITEM:
+        case CommandType::THROWN_ITEM:
+        case CommandType::PUT_DOWN_ITEM:
         case CommandType::RUN_SPECIAL_AI:     // jmp j_RunEnemyAI_B
         case CommandType::LOOT:
-        case CommandType::SHOP_ITEM:
+        case CommandType::ITEM:
         case CommandType::DESPAWN_ENTITY:     // jmp j_HideSprite
         case CommandType::SPECIAL_ANIMATION:  // ends in HideSprite
         case CommandType::PROJECTILE_LEVEL:   // despawns on impact

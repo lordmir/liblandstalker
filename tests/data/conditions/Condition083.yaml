@@ -1,0 +1,4 @@
+Index: 83
+Name: PlayerAt2225SubY7
+Test:
+  player: {cell: [0x22, 0x25], sub_y: {min: 7}}

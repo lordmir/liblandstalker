@@ -1,0 +1,4 @@
+Index: 44
+Name: Sprite1HeadAt17
+Test:
+  entity: {slot: 0, hitbox_z_end_low: 0x17}

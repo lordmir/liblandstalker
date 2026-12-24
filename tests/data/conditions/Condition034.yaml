@@ -1,0 +1,4 @@
+Index: 34
+Name: AllVasesOnCounters
+Test:
+  entities: {slots: [0, 1, 2, 3, 4, 5, 6], all: {on_floor: true, ground_type: 0x0E}}

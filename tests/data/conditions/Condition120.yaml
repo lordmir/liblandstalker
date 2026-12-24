@@ -1,0 +1,4 @@
+Index: 120
+Name: HasLantern
+Test:
+  item: {id: 0x1A, carried: true}

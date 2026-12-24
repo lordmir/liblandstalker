@@ -1,0 +1,4 @@
+Index: 123
+Name: PlayerZ40
+Test:
+  player: {z: 0x40}

@@ -1,0 +1,4 @@
+Index: 138
+Name: PlayerNotHurtNotAnimating
+Test:
+  player: {hurt_timer: 0x00, special_animation: 0x00}

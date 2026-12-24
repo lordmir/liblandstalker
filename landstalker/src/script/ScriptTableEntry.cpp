@@ -1,9 +1,8 @@
 #include <landstalker/script/ScriptTableEntry.h>
 #include <landstalker/main/GameData.h>
+#include <landstalker/misc/Utils.h>
 
 #include <yaml-cpp/yaml.h>
-
-#include <codecvt>
 
 namespace Landstalker {
 
@@ -494,8 +493,7 @@ std::string ScriptTableEntry::GetName() const
 
 std::wstring ScriptTableEntry::GetWName() const
 {
-	std::wstring_convert<std::codecvt_utf8<wchar_t>> cvt;
-	return cvt.from_bytes(GetName());
+	return utf8_to_wstr(GetName());
 }
 
 bool ScriptTableEntry::GetClear() const

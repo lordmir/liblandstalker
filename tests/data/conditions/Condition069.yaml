@@ -1,0 +1,4 @@
+Index: 69
+Name: HasPurpleJewel
+Test:
+  item: {id: 0x2A, carried: true}

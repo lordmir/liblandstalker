@@ -1,0 +1,4 @@
+Index: 29
+Name: PlayerBox25_32
+Test:
+  player: {x: [0x25, 0x27], y: [0x32, 0x34]}

@@ -1,0 +1,7 @@
+Index: 11
+Name: GumiRitesSpotB
+Test:
+  - player: {cell: [0x16, 0x28], sub_y: {min: 7}}
+  - flags:
+      set: [0x012]  # GUMI_RITES_DONE
+      clear: [0x014]  # GUMI_DONE

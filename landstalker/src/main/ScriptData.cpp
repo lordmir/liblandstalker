@@ -1,11 +1,68 @@
 #include <landstalker/main/ScriptData.h>
+#include <landstalker/behaviours/ConditionCode.h>
+#include <landstalker/rooms/RoomActionCode.h>
 
 #include <landstalker/main/AsmUtils.h>
 #include <landstalker/main/RomLabels.h>
 #include <landstalker/misc/Literals.h>
 #include <landstalker/misc/Labels.h>
+#include <landstalker/misc/Utils.h>
+
+#include <set>
 
 namespace Landstalker {
+
+namespace {
+
+// The conditions as code: their names aside, which are the trigger_action labels (ConditionCode.h)
+std::optional<Conditions::ConditionMap> WithoutNames(const std::optional<Conditions::ConditionMap>& conditions)
+{
+	if (!conditions)
+	{
+		return std::nullopt;
+	}
+	auto out = *conditions;
+	for (auto& entry : out)
+	{
+		entry.second.name.clear();
+	}
+	return out;
+}
+
+bool SameCode(const std::optional<Conditions::ConditionMap>& a, const std::optional<Conditions::ConditionMap>& b)
+{
+	return WithoutNames(a) == WithoutNames(b);
+}
+
+// The trigger_action labels the conditions' names give: id -> name, for each name that isn't
+// already its condition's (Conditions::GetDefaultName). Throws, changing nothing, if a name can't
+// be a label: two conditions named the same, or a name another label already holds.
+std::map<int, std::wstring> ConditionRenames(const Conditions::ConditionMap& conditions)
+{
+	std::map<int, std::wstring> renames;
+	std::set<std::string> names;
+	for (const auto& [id, condition] : conditions)
+	{
+		if (!names.insert(condition.name).second)
+		{
+			throw std::runtime_error(Conditions::GetFileName(id) + ": the Name " + condition.name + " is another condition's");
+		}
+		if (condition.name == Conditions::GetDefaultName(id))
+		{
+			continue;
+		}
+		const std::wstring label = utf8_to_wstr(condition.name);
+		if (!Labels::IsValid(label, Labels::C_TRIGGER, id))
+		{
+			throw std::runtime_error(Conditions::GetFileName(id) + ": the Name " + condition.name +
+				" can't be its trigger_action label: another label holds it (rename that one first)");
+		}
+		renames.emplace(id, label);
+	}
+	return renames;
+}
+
+} // namespace
 
 ScriptData::ScriptData(const std::filesystem::path& asm_file)
 	: DataManager("Script Data", asm_file),
@@ -35,10 +92,12 @@ ScriptData::ScriptData(const std::filesystem::path& asm_file)
 	{
 		throw std::runtime_error(std::string("Unable to load trigger actions from \'") + asm_file.string() + '\'');
 	}
+	AsmLoadConditions();
 	if (!AsmLoadRoomActions())
 	{
 		throw std::runtime_error(std::string("Unable to load room actions from \'") + asm_file.string() + '\'');
 	}
+	AsmLoadRoomActionList();
 	if (!AsmLoadItemUse())
 	{
 		throw std::runtime_error(std::string("Unable to load item use handlers from \'") + asm_file.string() + '\'');
@@ -75,6 +134,8 @@ ScriptData::ScriptData(const Rom& rom)
 	{
 		throw std::runtime_error(std::string("Unable to load item articles from ROM"));
 	}
+	RomLoadConditions(rom);
+	RomLoadRoomActionList(rom);
 	InitCache();
 }
 
@@ -87,6 +148,25 @@ void ScriptData::UseAssemblyPaths(const std::filesystem::path& source)
 
 bool ScriptData::Save(const std::filesystem::path& dir)
 {
+	// What can't be saved is refused before anything is written
+	AsmSaveConditions(dir);
+	if (m_is_asm && RoomActionListChanged() && !m_room_actions1_filename.empty() && !m_room_actions2_filename.empty())
+	{
+		// One writer of customroomactions1/2.asm (AsmSaveRoomActions): refused here, before the
+		// other files are written, as a list no template writes is
+		if (RoomActionTableChanged())
+		{
+			throw std::runtime_error("The room actions changed both as data (rooms/room_actions.yaml) and as text: "
+				"save one change before making the other");
+		}
+		const auto read = [&](const std::filesystem::path& file)
+		{
+			const auto bytes = ReadBytes(GetBasePath() / file);
+			return std::string(bytes.begin(), bytes.end());
+		};
+		RoomActions::WriteAsm({ read(m_room_actions1_filename), read(m_room_actions2_filename) }, *m_room_action_list, m_defines,
+			m_big_tree_count_target);
+	}
 	std::filesystem::path directory = dir;
 	if (std::filesystem::exists(directory) && std::filesystem::is_regular_file(directory))
 	{
@@ -194,8 +274,16 @@ bool ScriptData::HasBeenModified() const
 	{
 		return true;
 	}
+	if (RoomActionListChanged())
+	{
+		return true;
+	}
 	if (m_is_asm && m_item_use && m_item_use_orig
 		&& *m_item_use != *m_item_use_orig)
+	{
+		return true;
+	}
+	if (!SameCode(m_conditions, m_conditions_orig))
 	{
 		return true;
 	}
@@ -225,6 +313,8 @@ void ScriptData::RefreshPendingWrites(const Rom& rom)
 	{
 		throw std::runtime_error(std::string("Unable to prepare item articles for ROM injection"));
 	}
+	RomPrepareInjectConditions(rom);
+	RomPrepareInjectRoomActionList(rom);
 }
 
 std::wstring ScriptData::GetScriptEntryDisplayName(int script_id)
@@ -309,7 +399,27 @@ std::shared_ptr<std::vector<ScriptTable::Shop>> ScriptData::GetShopTable()
 
 void ScriptData::RemapRooms(const RoomIndexMap& mapping)
 {
-	if (!IsValidRoomRenumbering(mapping) || !m_shoptable)
+	if (!IsValidRoomRenumbering(mapping))
+	{
+		return;
+	}
+	// A room action keyed on a deleted room goes with it
+	if (m_room_action_list)
+	{
+		m_room_action_list = RoomActions::RemapRooms(*m_room_action_list, [&](int64_t room) -> std::optional<int64_t>
+		{
+			if (room < 0 || room > 0xFFFF)
+			{
+				return room;
+			}
+			if (IsRoomDeleted(mapping, static_cast<uint16_t>(room)))
+			{
+				return std::nullopt;
+			}
+			return RemapRoom(mapping, static_cast<uint16_t>(room));
+		});
+	}
+	if (!m_shoptable)
 	{
 		return;
 	}
@@ -495,7 +605,297 @@ void ScriptData::SetItemArticle(uint8_t item, uint8_t article)
 
 void ScriptData::CommitAllChanges()
 {
+	m_conditions_orig = m_conditions;
+	m_room_action_list_orig = m_room_action_list;
+	if (m_big_tree_count_target)
+	{
+		m_big_tree_count = m_big_tree_count_target;
+	}
 	m_pending_writes.clear();
+}
+
+const std::optional<Conditions::ConditionMap>& ScriptData::GetConditions() const
+{
+	return m_conditions;
+}
+
+const std::string& ScriptData::GetConditionsError() const
+{
+	return m_conditions_error;
+}
+
+bool ScriptData::SetConditions(const Conditions::ConditionMap& conditions, std::string* error)
+{
+	try
+	{
+		for (const auto& [id, condition] : conditions)
+		{
+			if (condition.index != id)
+			{
+				throw std::runtime_error(Conditions::GetFileName(id) + " holds condition " + std::to_string(condition.index));
+			}
+			Conditions::Check(condition, Conditions::GetFileName(id));
+		}
+		// Names aren't code: a new name is kept as the condition's trigger_action label
+		for (const auto& [id, label] : ConditionRenames(conditions))
+		{
+			if (!Labels::Update(Labels::C_TRIGGER, id, label))
+			{
+				throw std::runtime_error(Conditions::GetFileName(id) + ": the label " + wstr_to_utf8(label) + " can't be set");
+			}
+		}
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		return false;
+	}
+	m_conditions = conditions;
+	return true;
+}
+
+std::map<std::string, std::string> ScriptData::GetConditionsYaml() const
+{
+	if (!m_conditions)
+	{
+		return {};
+	}
+	return Conditions::AllToYaml(*m_conditions);
+}
+
+bool ScriptData::ApplyConditionsYaml(const std::map<std::string, std::string>& files, std::string* error)
+{
+	try
+	{
+		const auto index = files.find(Conditions::INDEX_FILE);
+		if (index == files.cend())
+		{
+			throw std::runtime_error(std::string("There is no ") + Conditions::INDEX_FILE);
+		}
+		const auto conditions = Conditions::AllFromYaml(index->second, [&](const std::string& file) -> std::optional<std::string>
+		{
+			const auto it = files.find(file);
+			return it == files.cend() ? std::nullopt : std::optional<std::string>(it->second);
+		});
+		return SetConditions(conditions, error);
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		return false;
+	}
+}
+
+bool ScriptData::RomLoadConditions(const Rom& rom)
+{
+	// A ROM whose code differs from the templates simply has no conditions: nothing here fails the load
+	m_conditions.reset();
+	m_conditions_error.clear();
+	try
+	{
+		m_conditions = Conditions::ReadRom(rom);
+	}
+	catch (const std::exception& e)
+	{
+		m_conditions_error = e.what();
+	}
+	m_conditions_orig = m_conditions;
+	return true;
+}
+
+bool ScriptData::RomPrepareInjectConditions(const Rom& rom)
+{
+	if (!m_conditions || SameCode(m_conditions, m_conditions_orig))
+	{
+		return true;
+	}
+	// New values only, into the code they were read from: anything else is refused, saying why
+	const auto bytes = Conditions::EncodeRom(rom, *m_conditions);
+	m_pending_writes.push_back({ RomLabels::Script::CONDITION_CODE_SECTION, std::make_shared<ByteVector>(bytes.cbegin(), bytes.cend()) });
+	return true;
+}
+
+bool ScriptData::AsmLoadConditions()
+{
+	// As the ROM path: a project whose handlers differ from the templates has no conditions
+	m_conditions.reset();
+	m_conditions_error.clear();
+	try
+	{
+		if (m_trigger_actions_filename.empty() || m_trigger_jumptable_filename.empty())
+		{
+			throw std::runtime_error("the disassembly has no trigger actions (" + RomLabels::Script::TRIGGER_ACTIONS_SECTION + ")");
+		}
+		m_conditions = Conditions::ReadAsm(AsmSource::ReadLines(GetBasePath() / m_trigger_jumptable_filename),
+			AsmSource::ReadLines(GetBasePath() / m_trigger_actions_filename), m_defines);
+	}
+	catch (const std::exception& e)
+	{
+		m_conditions_error = e.what();
+	}
+	m_conditions_orig = m_conditions;
+	return true;
+}
+
+bool ScriptData::AsmSaveConditions(const std::filesystem::path& /*dir*/)
+{
+	// Only checks, so Save runs it before writing anything. A new name is already a label (SetConditions).
+	if (SameCode(m_conditions, m_conditions_orig))
+	{
+		return true;
+	}
+	// Not yet: the design's operand rewrite and generated blocks (docs/assets_format.md)
+	throw std::runtime_error("The WaitForCondition conditions changed, and this library can't write them to a disassembly yet: "
+		"edit triggeractions.asm, or keep the changes in an assets archive");
+}
+
+const std::optional<RoomActions::RoomActionList>& ScriptData::GetRoomActionList() const
+{
+	return m_room_action_list;
+}
+
+const std::string& ScriptData::GetRoomActionListError() const
+{
+	return m_room_action_list_error;
+}
+
+bool ScriptData::SetRoomActionList(const RoomActions::RoomActionList& list, std::string* error)
+{
+	try
+	{
+		RoomActions::Check(list, RoomActions::RoomNames::Numbered());
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		return false;
+	}
+	m_room_action_list = list;
+	return true;
+}
+
+std::string ScriptData::GetRoomActionsYaml(const RoomActions::Names& names) const
+{
+	if (!m_room_action_list)
+	{
+		return std::string();
+	}
+	return RoomActions::ToYaml(*m_room_action_list, names);
+}
+
+bool ScriptData::ApplyRoomActionsYaml(const std::string& text, const RoomActions::RoomNames& rooms, std::string* error)
+{
+	try
+	{
+		return SetRoomActionList(RoomActions::FromYaml(text, rooms), error);
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		return false;
+	}
+}
+
+std::optional<int64_t> ScriptData::GetBigTreeCount() const
+{
+	return m_big_tree_count;
+}
+
+void ScriptData::SetBigTreeCount(std::optional<int64_t> count)
+{
+	m_big_tree_count_target = count;
+}
+
+bool ScriptData::RoomActionListChanged() const
+{
+	if (!m_room_action_list)
+	{
+		return false;
+	}
+	if (m_room_action_list != m_room_action_list_orig)
+	{
+		return true;
+	}
+	return m_big_tree_count_target && m_big_tree_count && *m_big_tree_count_target != *m_big_tree_count;
+}
+
+bool ScriptData::RoomActionTableChanged() const
+{
+	return m_room_actions && m_room_actions_orig && m_room_actions->IsValid() && *m_room_actions != *m_room_actions_orig;
+}
+
+bool ScriptData::RomLoadRoomActionList(const Rom& rom)
+{
+	// A ROM whose chain differs from what this library reads has no room actions: the load goes on
+	m_room_action_list.reset();
+	m_room_action_list_error.clear();
+	m_big_tree_count.reset();
+	try
+	{
+		RoomActions::RomCode code;
+		m_room_action_list = RoomActions::ReadRom(rom, &code);
+		m_big_tree_count = code.big_tree_count;
+	}
+	catch (const std::exception& e)
+	{
+		m_room_action_list_error = e.what();
+	}
+	m_room_action_list_orig = m_room_action_list;
+	return true;
+}
+
+bool ScriptData::RomPrepareInjectRoomActionList(const Rom& rom)
+{
+	if (!m_room_action_list || m_room_action_list == m_room_action_list_orig)
+	{
+		return true;
+	}
+	// Each changed value's bytes, at its address
+	for (const auto& [address, bytes] : RoomActions::EncodeRom(rom, *m_room_action_list))
+	{
+		m_pending_writes.push_back({ StrPrintf("RoomActions@%06X", address), std::make_shared<ByteVector>(bytes) });
+	}
+	return true;
+}
+
+bool ScriptData::AsmLoadRoomActionList()
+{
+	// As the ROM path: a disassembly whose chain differs has no room actions
+	m_room_action_list.reset();
+	m_room_action_list_error.clear();
+	m_big_tree_count.reset();
+	try
+	{
+		if (m_room_actions1_filename.empty() || m_room_actions2_filename.empty())
+		{
+			throw std::runtime_error("the disassembly has no room actions (" + RomLabels::Script::ROOM_ACTIONS1_SECTION + ")");
+		}
+		const auto read = [&](const std::filesystem::path& file)
+		{
+			const auto bytes = ReadBytes(GetBasePath() / file);
+			return std::string(bytes.begin(), bytes.end());
+		};
+		m_room_action_list = RoomActions::ReadAsm({ read(m_room_actions1_filename), read(m_room_actions2_filename) }, m_defines,
+			&m_big_tree_count);
+	}
+	catch (const std::exception& e)
+	{
+		m_room_action_list_error = e.what();
+	}
+	m_room_action_list_orig = m_room_action_list;
+	return true;
 }
 
 bool ScriptData::LoadAsmFilenames()
@@ -961,20 +1361,55 @@ bool ScriptData::AsmSaveTriggerActions(const std::filesystem::path& dir)
 
 bool ScriptData::AsmSaveRoomActions(const std::filesystem::path& dir)
 {
-	if (!m_room_actions || !m_room_actions->IsValid()
-		|| m_room_actions1_filename.empty() || m_room_actions2_filename.empty())
+	if (m_room_actions1_filename.empty() || m_room_actions2_filename.empty())
 	{
 		return true;
 	}
-	// Regenerated (renumbered labels, standard boilerplate) but assembling to an identical binary; each
-	// file gets the standard AsmFile header comment block.
-	AsmFile hdr1, hdr2;
-	hdr1.WriteFileHeader(m_room_actions1_filename, "Custom Room Actions");
-	hdr2.WriteFileHeader(m_room_actions2_filename, "Custom Room Actions (continued)");
-	const std::string text1 = m_room_actions->EmitFile1(hdr1.ToAssembly());
-	const std::string text2 = m_room_actions->EmitFile2(hdr2.ToAssembly());
-	WriteBytes(ByteVector(text1.begin(), text1.end()), dir / m_room_actions1_filename);
-	WriteBytes(ByteVector(text2.begin(), text2.end()), dir / m_room_actions2_filename);
+	// One writer of the two files: the room actions (RoomActions::WriteAsm, splicing into the
+	// text), or the text table, whichever changed; unchanged, the files keep their text
+	// (Both changed is refused by Save before any file is written)
+	const bool list_changed = RoomActionListChanged();
+	const bool table_changed = RoomActionTableChanged();
+	const auto read = [&](const std::filesystem::path& file)
+	{
+		const auto bytes = ReadBytes(GetBasePath() / file);
+		return std::string(bytes.begin(), bytes.end());
+	};
+	const auto write = [&](const std::string& text, const std::filesystem::path& file)
+	{
+		const auto path = dir / file;
+		if (std::filesystem::exists(path))
+		{
+			const auto bytes = ReadBytes(path);
+			if (std::string(bytes.begin(), bytes.end()) == text)
+			{
+				return;
+			}
+		}
+		WriteBytes(ByteVector(text.begin(), text.end()), path);
+	};
+	if (table_changed)
+	{
+		// Regenerated (renumbered labels, standard boilerplate) but assembling to an identical binary; each
+		// file gets the standard AsmFile header comment block.
+		AsmFile hdr1, hdr2;
+		hdr1.WriteFileHeader(m_room_actions1_filename, "Custom Room Actions");
+		hdr2.WriteFileHeader(m_room_actions2_filename, "Custom Room Actions (continued)");
+		write(m_room_actions->EmitFile1(hdr1.ToAssembly()), m_room_actions1_filename);
+		write(m_room_actions->EmitFile2(hdr2.ToAssembly()), m_room_actions2_filename);
+		return true;
+	}
+	RoomActions::AsmFiles files{ read(m_room_actions1_filename), read(m_room_actions2_filename) };
+	if (list_changed)
+	{
+		files = RoomActions::WriteAsm(files, *m_room_action_list, m_defines, m_big_tree_count_target);
+		// The text table follows the text
+		m_room_actions = std::make_shared<RoomActionTable>();
+		m_room_actions->Parse(files.first, files.second, m_defines);
+		m_room_actions_orig = std::make_shared<RoomActionTable>(*m_room_actions);
+	}
+	write(files.first, m_room_actions1_filename);
+	write(files.second, m_room_actions2_filename);
 	return true;
 }
 

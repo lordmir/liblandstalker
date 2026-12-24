@@ -38,8 +38,9 @@ constexpr uint32_t FLAG_BYTES_ADDRESSABLE = 0x400;
 // bytes as hex words, "??" for a byte that may hold anything (a call whose address differs by
 // release), "{name:k}" for an operand: k is b (an immediate byte, the low byte of a word), w (a
 // word), l (a long), f (a flag: the bit number word and g_Flags address long of bset, bclr, btst
-// and bchg) or a (a flag byte: the g_Flags address long, as (g_Flags+n).l); empty for an
-// assembler-only line. mnemonic is lower case, as AsmSource reads it. Each operand as the
+// and bchg), a (a flag byte: the g_Flags address long, as (g_Flags+n).l) or q (the 1-8 of an addq
+// or subq, in bits 9-11 of its opcode word, 0 for 8: written "{name:q=XXXX}", XXXX the opcode with
+// those bits clear, which the rest of the word must be); empty for an assembler-only line. mnemonic is lower case, as AsmSource reads it. Each operand as the
 // disassembly writes it, "{name}" standing for an operand's value (e.g. "#{health}",
 // "(g_Flags+{byte}).l"), or "*" for any text.
 struct Line
@@ -73,13 +74,19 @@ struct Token
 	// Or an operand
 	std::string name;
 	char kind = 0;
+	// A q operand's opcode, its count bits clear
+	uint16_t opcode = 0;
 };
+
+// The bits of an addq or subq opcode that hold its count (1-8, 0 for 8)
+constexpr uint16_t QUICK_COUNT_BITS = 0x0E00;
+constexpr int QUICK_COUNT_SHIFT = 9;
 
 inline int FieldSize(char kind)
 {
 	switch (kind)
 	{
-	case 'b': case 'w': return 2;
+	case 'b': case 'w': case 'q': return 2;
 	case 'l': case 'a': return 4;
 	case 'f': return 6;
 	default: throw std::logic_error(std::string("unknown code shape operand kind ") + kind);
@@ -98,13 +105,31 @@ inline std::vector<Token> Tokens(const std::string& rom)
 		if (text.front() == '{')
 		{
 			const std::size_t colon = text.find(':');
-			if (colon == std::string::npos || text.back() != '}' || colon + 3 != text.size())
+			if (colon == std::string::npos || text.back() != '}' || colon + 3 > text.size())
 			{
 				throw std::logic_error("bad code shape operand " + text);
 			}
 			token.name = text.substr(1, colon - 1);
 			token.kind = text[colon + 1];
 			FieldSize(token.kind);
+			if (token.kind == 'q')
+			{
+				// "=XXXX": the opcode, its count bits clear
+				const std::string opcode = text.substr(colon + 2, text.size() - colon - 3);
+				if (opcode.size() != 5 || opcode.front() != '=' || opcode.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+				{
+					throw std::logic_error("bad code shape operand " + text);
+				}
+				token.opcode = static_cast<uint16_t>(std::stoi(opcode.substr(1), nullptr, 16));
+				if ((token.opcode & QUICK_COUNT_BITS) != 0)
+				{
+					throw std::logic_error("bad code shape operand " + text);
+				}
+			}
+			else if (colon + 3 != text.size())
+			{
+				throw std::logic_error("bad code shape operand " + text);
+			}
 		}
 		else
 		{
@@ -161,10 +186,20 @@ inline void PutBig(std::vector<uint8_t>& bytes, std::size_t at, uint32_t value, 
 }
 
 // The operand's value from its bytes, or nullopt if they can't hold one of its kind
-inline std::optional<int64_t> Decode(char kind, const std::vector<uint8_t>& bytes, std::size_t at)
+inline std::optional<int64_t> Decode(const Token& token, const std::vector<uint8_t>& bytes, std::size_t at)
 {
-	switch (kind)
+	switch (token.kind)
 	{
+	case 'q':
+	{
+		const uint32_t word = Big(bytes, at, 2);
+		if ((word & ~static_cast<uint32_t>(QUICK_COUNT_BITS)) != token.opcode)
+		{
+			return std::nullopt;
+		}
+		const int64_t count = (word & QUICK_COUNT_BITS) >> QUICK_COUNT_SHIFT;
+		return count == 0 ? 8 : count;
+	}
 	case 'b':
 		return bytes.at(at) == 0 ? std::optional<int64_t>(bytes.at(at + 1)) : std::nullopt;
 	case 'w':
@@ -196,10 +231,14 @@ inline std::optional<int64_t> Decode(char kind, const std::vector<uint8_t>& byte
 }
 
 // Writes the value; false if the operand can't hold it
-inline bool Encode(char kind, int64_t value, std::vector<uint8_t>& bytes, std::size_t at)
+inline bool Encode(const Token& token, int64_t value, std::vector<uint8_t>& bytes, std::size_t at)
 {
-	switch (kind)
+	switch (token.kind)
 	{
+	case 'q':
+		if (value < 1 || value > 8) return false;
+		PutBig(bytes, at, token.opcode | ((static_cast<uint32_t>(value) & 7) << QUICK_COUNT_SHIFT), 2);
+		return true;
 	case 'b':
 		if (value < 0 || value > 0xFF) return false;
 		PutBig(bytes, at, static_cast<uint32_t>(value), 2);
@@ -336,6 +375,18 @@ inline int64_t Evaluate(std::string text, const Defines& defines)
 	return -1;
 }
 
+// Whether two immediate operands ("#...") hold the same value, however each is written ("#$00FE",
+// "#$FE" and "#254" alike, as the disassembly may write them with or without leading zeros)
+inline bool SameImmediate(const std::string& text, const std::string& pattern, const Defines& defines)
+{
+	if (text.empty() || pattern.empty() || text.front() != '#' || pattern.front() != '#')
+	{
+		return false;
+	}
+	const int64_t have = Evaluate(text.substr(1), defines);
+	return have >= 0 && have == Evaluate(pattern.substr(1), defines);
+}
+
 // The operands' values in the ROM's code. Throws, saying where, unless every byte but the operands
 // is the shape's (and an operand given twice holds one value).
 inline Values ReadRom(const Rom& rom, const Shape& shape)
@@ -360,7 +411,7 @@ inline Values ReadRom(const Rom& rom, const Shape& shape)
 				}
 				continue;
 			}
-			const auto value = Detail::Decode(token.kind, bytes, at);
+			const auto value = Detail::Decode(token, bytes, at);
 			if (!value || (values.count(token.name) > 0 && values[token.name] != *value))
 			{
 				throw Detail::NotKnown(shape, address);
@@ -390,7 +441,7 @@ inline ByteVectorPtr EncodeRom(const Rom& rom, const Shape& shape, const Values&
 				at += token.bytes.size();
 				continue;
 			}
-			if (!Detail::Encode(token.kind, values.at(token.name), bytes, at))
+			if (!Detail::Encode(token, values.at(token.name), bytes, at))
 			{
 				throw std::runtime_error(shape.routine + "'s " + token.name + StrPrintf(" can't hold %lld",
 					static_cast<long long>(values.at(token.name))));
@@ -428,7 +479,7 @@ inline std::vector<AsmSource::CodeLine> FindAsm(const std::vector<std::string>& 
 				const auto split = Detail::Split(pattern);
 				if (!split)
 				{
-					if (text != pattern)
+					if (text != pattern && !SameImmediate(text, pattern, defines))
 					{
 						return false;
 					}

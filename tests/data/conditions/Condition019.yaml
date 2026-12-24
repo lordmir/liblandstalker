@@ -1,0 +1,4 @@
+Index: 19
+Name: PlayerYAtMost20
+Test:
+  player: {y: {max: 0x20}}

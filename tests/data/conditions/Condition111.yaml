@@ -1,0 +1,4 @@
+Index: 111
+Name: HasAxeMagic
+Test:
+  item: {id: 0x17, carried: true}

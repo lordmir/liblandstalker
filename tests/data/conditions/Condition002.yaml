@@ -1,0 +1,4 @@
+Index: 2
+Name: NoLiveEnemies
+Test:
+  entities: {all: {any: [{hostile: false}, {invincible: true}, {parked: xy}]}}

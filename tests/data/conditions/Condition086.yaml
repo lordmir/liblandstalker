@@ -1,0 +1,4 @@
+Index: 86
+Name: PlayerNearInjuredDog
+Test:
+  player: {x: [0x2E, 0x30], y: [0x15, 0x16]}

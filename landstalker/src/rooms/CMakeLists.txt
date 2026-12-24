@@ -6,6 +6,9 @@ target_sources(${MODULE_NAME} PRIVATE
     "Flags.cpp"
     "Room.cpp"
     "RoomDialogueTable.cpp"
+    "RoomActionCode.cpp"
+    "RoomActions.cpp"
     "RoomIndexMap.cpp"
+    "ViewMasks.cpp"
     "WarpList.cpp"
 )

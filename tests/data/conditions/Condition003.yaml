@@ -1,0 +1,6 @@
+Index: 3
+Name: Sprite6DefeatedOrFlag
+Test:
+  any:
+    - entity: {slot: 5, hostile: false}
+    - flags: {set: [0x053]}  # SWAMP_ORC_CHALLENGE_DONE

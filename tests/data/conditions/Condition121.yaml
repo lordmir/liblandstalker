@@ -1,0 +1,4 @@
+Index: 121
+Name: PlayerBox2E2EZ68
+Test:
+  player: {x: [0x2E, 0x2F], y: [0x2E, 0x2F], z: 0x68}

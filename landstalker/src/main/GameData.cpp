@@ -113,6 +113,7 @@ bool GameData::Save(const std::filesystem::path& dir)
 		return false;
 	}
 	std::lock_guard<std::mutex> guard(m_busy_lock);
+	SyncBigTreeCount();
 	double count = 0.0;
 	auto success = std::all_of(m_data.begin(), m_data.end(), [&](auto& d)
 		{
@@ -131,6 +132,7 @@ bool GameData::Save()
 		return false;
 	}
 	std::lock_guard<std::mutex> guard(m_busy_lock);
+	SyncBigTreeCount();
 	double count = 0.0;
 	bool success = std::all_of(m_data.begin(), m_data.end(), [&](auto& d)
 		{
@@ -140,6 +142,15 @@ bool GameData::Save()
 		});
 	SetProgress("Done", 1.0);
 	return success;
+}
+
+void GameData::SyncBigTreeCount()
+{
+	// The tree-warp clearing's scan count is RoomData's list's: a disassembly writes both
+	if (m_rd && m_scd && m_scd->GetBigTreeCount())
+	{
+		m_scd->SetBigTreeCount(static_cast<int64_t>(m_rd->GetTreeCount()));
+	}
 }
 
 PendingWrites GameData::GetPendingWrites() const

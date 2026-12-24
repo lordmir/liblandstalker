@@ -101,7 +101,19 @@ public:
 	uint16_t GetClimbDestination(uint16_t room) const;
 	std::vector<Transition> GetAllTransitionsForRoom(uint16_t room) const;
 	std::vector<Transition> GetSrcTransitionsForRoom(uint16_t room) const;
+	// Replaces the entries naming `room` (either side) with `data`, in place and in order: the
+	// k-th entry naming the room takes data[k] where it stands in the table, so an edit keeps
+	// the table's order (see GetTransitionBytes). Extra old entries are erased; extra new ones
+	// are appended. Writing back an identical list is a no-op.
 	void UpdateTransitionsForRoom(uint16_t room, const std::vector<Transition>& data);
+	// Where each of GetAllTransitionsForRoom's entries stands in the table (0 first), in the same
+	// order
+	std::vector<std::size_t> GetAllTransitionPositionsForRoom(uint16_t room) const;
+	// Where UpdateTransitionsForRoom(room, data) would put each of data's count entries (0 first)
+	std::vector<std::size_t> GetTransitionPositionsAfterUpdate(uint16_t room, std::size_t count) const;
+	// Whether the table read had an entry whose flag bit was past 7: the game takes the bit mod 8
+	// (btst on memory), as the flag kept here does, but GetTransitionBytes writes it masked
+	bool HasTransitionBitsPast7() const;
 	void SetSrcTransitionsForRoom(uint16_t room, const std::vector<Transition>& data);
 
 	void SetHasFallDestination(uint16_t room, bool enabled);
@@ -125,6 +137,7 @@ private:
 	std::map<uint16_t, uint16_t> m_fall_dests;
 	std::map<uint16_t, uint16_t> m_climb_dests;
 	std::vector<Transition> m_transitions;
+	bool m_transition_bits_past_7 = false;
 };
 
 } // namespace Landstalker

@@ -1,0 +1,4 @@
+Index: 98
+Name: AnyLiveEnemy
+Test:
+  entities: {any: {hostile: true, invincible: false, parked: {ne: xy}}}

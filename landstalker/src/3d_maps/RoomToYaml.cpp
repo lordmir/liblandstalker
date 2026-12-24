@@ -1023,6 +1023,8 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
             const auto entries = read_entries("room_transitions");
             room_transition_flags.emplace();
             room_transition_flags->reserve(entries.size());
+            std::optional<int> last_order;
+            std::vector<std::optional<int>> orders;
             for (std::size_t i = 0; i < entries.size(); ++i)
             {
                 const auto entry = entries[i];
@@ -1032,10 +1034,39 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
                 const bool on_set = ReadBool(entry, "on_flag_set", context);
                 const auto destination_name = ReadString(entry, "destination", context);
                 const auto destination = resolve_room(destination_name, context + ".destination");
+                // order: where the entry stands in RoomTransitionLookup, as exported (the engine
+                // merges the rooms' lists into the table by it). The import keeps the entries in
+                // their places in the table (RoomData::SetTransitions edits in place: a new entry
+                // goes at the end), so it must be the place the import gives the entry (below).
+                orders.emplace_back();
+                if (entry["order"].IsDefined())
+                {
+                    const int order = ReadInt(entry, "order", 0, 0xFFFF, context);
+                    if (last_order && order <= *last_order)
+                    {
+                        throw std::runtime_error(context + ".order must be past the entry before's (" +
+                            std::to_string(*last_order) + "): the list is in the table's order.");
+                    }
+                    last_order = order;
+                    orders.back() = order;
+                }
                 room_transition_flags->emplace_back(
                     on_set ? roomnum : destination,
                     on_set ? destination : roomnum,
                     flag);
+            }
+            // Each order the place the edit in place gives its entry: else the engine, which merges
+            // the lists by order, and a ROM built from them would have the table in different orders
+            const auto positions = room_data->GetTransitionPositionsAfterSet(roomnum, room_transition_flags->size());
+            for (std::size_t i = 0; i < orders.size(); ++i)
+            {
+                if (orders[i] && static_cast<std::size_t>(*orders[i]) != positions[i])
+                {
+                    throw std::runtime_error("flags.room_transitions[" + std::to_string(i) + "].order is " +
+                        std::to_string(*orders[i]) + ", but the import puts the entry at " + std::to_string(positions[i]) +
+                        " in RoomTransitionLookup: it keeps each entry where it stands (a new one goes at the end), so "
+                        "order must be that place, as an export writes it.");
+                }
             }
         }
 
@@ -1488,6 +1519,7 @@ void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
     auto sacred_tree_flags = sprite_data ? sprite_data->GetSacredTreeFlagsForRoom(index) : decltype(sprite_data->GetSacredTreeFlagsForRoom(index))();
     auto permanent_switch_flags = sprite_data ? sprite_data->GetPermanentSwitchFlagsForRoom(index) : decltype(sprite_data->GetPermanentSwitchFlagsForRoom(index))();
     auto room_transition_flags = gd->GetRoomData()->GetTransitions(index);
+    const auto room_transition_orders = gd->GetRoomData()->GetTransitionPositions(index);
     auto tileswap_flags = gd->GetRoomData()->GetNormalTileSwaps(index);
     auto locked_door_tileswap_flags = gd->GetRoomData()->GetLockedDoorTileSwaps(index);
     auto tree_warp_flags = gd->GetRoomData()->GetTreeWarp(index);
@@ -1550,9 +1582,11 @@ void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
         }
         out << YAML::EndSeq;
     }
+    // In the table's order, each with its place in it (order): see GetTransitions
     out << YAML::Key << "room_transitions" << YAML::Value << YAML::BeginSeq;
-    for(const auto& flag : room_transition_flags)
+    for(std::size_t i = 0; i < room_transition_flags.size(); ++i)
     {
+        const auto& flag = room_transition_flags[i];
         out << YAML::Flow << YAML::BeginMap;
         uint16_t dest_room = flag.src_rm == index ? flag.dst_rm : flag.src_rm;
         bool on_set = flag.src_rm == index ? true : false;
@@ -1560,6 +1594,7 @@ void RoomToYaml::EmitYaml(YAML::Emitter& out, const Room& room,
         out << YAML::Key << "flag" << YAML::Value << static_cast<int>(flag.flag);
         out << YAML::Key << "on_flag_set" << YAML::Value << on_set;
         out << YAML::Key << "destination" << YAML::Value << dest_room_data->name;
+        out << YAML::Key << "order" << YAML::Value << static_cast<int>(room_transition_orders.at(i));
         out << YAML::EndMap << YAML::Comment("Index " + std::to_string(dest_room) + " (" + Landstalker::wstr_to_utf8(dest_room_data->GetDisplayName()) + ")");
     }
     out << YAML::EndSeq;

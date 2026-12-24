@@ -1,0 +1,4 @@
+Index: 57
+Name: PlayerAt273DZ18
+Test:
+  player: {cell: [0x27, 0x3D], z: 0x18}

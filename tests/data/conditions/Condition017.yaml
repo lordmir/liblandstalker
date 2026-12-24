@@ -1,0 +1,4 @@
+Index: 17
+Name: PlayerIdleAtZ8
+Test:
+  player: {z: 0x08, action: 0x0000, previous_action: 0x0000}

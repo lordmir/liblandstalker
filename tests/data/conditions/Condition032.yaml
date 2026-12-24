@@ -1,0 +1,4 @@
+Index: 32
+Name: Sprite2SettledLeft
+Test:
+  entity: {slot: 1, fine_x: {max: 0x157}, on_floor: true, action: {no_bits: 0x003F}}

@@ -367,6 +367,7 @@ SpriteData::SpriteData(const std::filesystem::path& asm_file)
 	AsmLoadPhysicsRules();
 	AsmLoadEquipmentRules();
 	AsmLoadEnemyAiTypes();
+	AsmLoadBehaviourCodeRules();
 	InitCache();
 }
 
@@ -390,6 +391,7 @@ SpriteData::SpriteData(const Rom& rom)
 	RomLoadPhysicsRules(rom);
 	RomLoadEquipmentRules(rom);
 	RomLoadEnemyAiTypes(rom);
+	RomLoadBehaviourCodeRules(rom);
 
 	InitCache();
 }
@@ -4657,10 +4659,15 @@ const char* const MASK_KEY = "mask";
 const char* const LIFE_STOCK_ITEM_KEY = "life_stock_item";
 const char* const LIFE_STOCK_MAX_HEALTH_KEY = "life_stock_max_health";
 const char* const ITEM_LIMIT_EXEMPT_ROOM_KEY = "item_limit_exempt_room";
+const char* const OVERLAP_PARKING_SPRITE_KEY = "overlap_parking_sprite";
+const char* const LIFE_STOCK_ALARM_KEY = "life_stock_alarm";
+const char* const BEEPS_KEY = "beeps";
+const char* const SOUND_KEY = "sound";
 
 // InitialiseSprites from the Life Stock test to _itemCounted: the Life Stock hidden at the
-// maximum health or once sold, then any other item hidden past GetRemainingItemAllowedCount's
-// allowance, outside one room. Its item sprite test is the rules' item_sprite. The call marked
+// maximum health or once sold (with no sold flag, in the debug mode, its alarm: a dbf loop of
+// sounds, its count one less than the beeps), then any other item hidden past
+// GetRemainingItemAllowedCount's allowance, outside one room. Its item sprite test is the rules' item_sprite. The call marked
 // ???? is to a routine whose address differs by release.
 const CodeShape::Shape& ItemLimitShape()
 {
@@ -4674,9 +4681,9 @@ const CodeShape::Shape& ItemLimitShape()
 		{ "641a",                                 "bcc.s",   { "_lsSoldChk" } },
 		{ "4a78 0210",                            "tst.w",   { "(DebugModeEnable).w" } },
 		{ "6b5e",                                 "bmi.s",   { "_setBehaviour" } },
-		{ "3e3c 001d",                            "move.w",  { "#$001D", "d7" } },
+		{ "3e3c {life_stock_alarm_count:w}",      "move.w",  { "#{life_stock_alarm_count}", "d7" } },
 		{ "4e40",                                 "trap",    { "#$00" } },
-		{ "0052",                                 "dc.w",    { "SND_SwordHit" } },
+		{ "{life_stock_alarm_sound:w}",           "dc.w",    { "{life_stock_alarm_sound}" } },
 		{ "4eb9 0000 0272",                       "jsr",     { "(j_WaitUntilVBlank).l" } },
 		{ "51cf fff4",                            "dbf",     { "d7", "_lsBeepLoop" } },
 		{ "604a",                                 "bra.s",   { "_setBehaviour" } },
@@ -4702,14 +4709,49 @@ const CodeShape::Shape& ItemLimitShape()
 		{ "6204",                                 "bhi.s",   { "_itemCounted" } },
 		{ "12bc 007f",                            "move.b",  { "#$7F", "(a1)" } },
 		{ "4cdf 0104",                            "movem.l", { "(sp)+", "d2/a0" } },
-	}, { { "life_stock_item", "ITM_" }, { "item_sprite", "SpriteB_" } } };
+	}, { { "life_stock_item", "ITM_" }, { "item_sprite", "SpriteB_" }, { "life_stock_alarm_sound", "SND_" } } };
 	return shape;
+}
+
+// InitSpritePositions from the validation of the sprite it places (a5) to _chkGhost's parking:
+// the player in the way is lifted onto it; any other sprite in the way (a1, as CheckForCollision
+// leaves it, or 0 for a floor in the way) whose InitSpriteGraphic is the rules'
+// overlap_parking_sprite has the placed sprite moved off screen.
+const CodeShape::Shape& OverlapShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "InitSpritePositions", L::SPAWN_CODE_FILE, L::SPAWN_OVERLAP_CODE, {
+		{ "2a49",                                 "movea.l", { "a1", "a5" } },
+		{ "4eb9 0000 03bc",                       "jsr",     { "(j_ValidateSpritePosition).l" } },
+		{ "6436",                                 "bcc.s",   { "_ispPop" } },
+		{ "b3fc 00ff 5400",                       "cmpa.l",  { "#Player_X", "a1" } },
+		{ "6620",                                 "bne.s",   { "_chkGhost" } },
+		{ "4cdf 0200",                            "movem.l", { "(sp)+", "a1" } },
+		{ "3229 0054",                            "move.w",  { "HitBoxZEnd(a1)", "d1" } },
+		{ "5241",                                 "addq.w",  { "#1", "d1" } },
+		{ "33c1 00ff 5412",                       "move.w",  { "d1", "(Player_Z).l" } },
+		{ "d239 00ff 5405",                       "add.b",   { "(Player_Height).l", "d1" } },
+		{ "5301",                                 "subq.b",  { "#1", "d1" } },
+		{ "33c1 00ff 5454",                       "move.w",  { "d1", "(Player_HitBoxZEnd).l" } },
+		{ "6012",                                 "bra.s",   { "_ispNext" } },
+		{ "0c29 {overlap_parking_sprite:b} 004b", "cmpi.b",  { "#{overlap_parking_sprite}", "InitSpriteGraphic(a1)" } },
+		{ "6606",                                 "bne.s",   { "_ispPop" } },
+		{ "4eb9 001a 4408",                       "jsr",     { "(j_MoveSpriteOffscreen).l" } },
+	}, { { "overlap_parking_sprite", "SpriteB_" } } };
+	return shape;
+}
+
+CodeShape::Values OverlapValues(const SpriteData::EntitySpawnRules& rules)
+{
+	return { { "overlap_parking_sprite", rules.overlap_parking_sprite } };
 }
 
 CodeShape::Values ItemLimitValues(const SpriteData::EntitySpawnRules& rules)
 {
 	return { { "life_stock_item", rules.life_stock_item }, { "life_stock_max_health", rules.life_stock_max_health },
-		{ "item_limit_exempt_room", rules.item_limit_exempt_room }, { "item_sprite", rules.item_sprite } };
+		{ "item_limit_exempt_room", rules.item_limit_exempt_room }, { "item_sprite", rules.item_sprite },
+		{ "life_stock_alarm_count", static_cast<int64_t>(rules.life_stock_alarm_beeps) - 1 },
+		{ "life_stock_alarm_sound", rules.life_stock_alarm_sound } };
 }
 
 // Puts the item limit code's values into rules; false if its item sprite test isn't the rules'.
@@ -4718,6 +4760,8 @@ bool ReadItemLimit(const CodeShape::Values& values, SpriteData::EntitySpawnRules
 	rules.life_stock_item = static_cast<uint8_t>(values.at("life_stock_item"));
 	rules.life_stock_max_health = static_cast<uint16_t>(values.at("life_stock_max_health"));
 	rules.item_limit_exempt_room = static_cast<uint16_t>(values.at("item_limit_exempt_room"));
+	rules.life_stock_alarm_beeps = static_cast<uint32_t>(values.at("life_stock_alarm_count")) + 1;
+	rules.life_stock_alarm_sound = static_cast<uint16_t>(values.at("life_stock_alarm_sound"));
 	return values.at("item_sprite") == rules.item_sprite;
 }
 
@@ -4775,6 +4819,14 @@ std::optional<std::string> SpriteData::CheckEntitySpawnRules(const std::optional
 	if (auto e = fixed_sprite(r.chest_sprite, orig.chest_sprite, "chest"))
 	{
 		return e;
+	}
+	if (!IsSprite(r.overlap_parking_sprite))
+	{
+		return "The overlap parking sprite must be a sprite.";
+	}
+	if (!InRange(r.life_stock_alarm_beeps, 1, 0x10000))
+	{
+		return "The Life Stock alarm's beeps must be from 1 to 65536: its dbf loop counts one less, in a word.";
 	}
 	if (r.spawn_poses.size() != m_spawn_pose_sprites.size() || !std::all_of(m_spawn_pose_sprites.cbegin(),
 		m_spawn_pose_sprites.cend(), [&](uint8_t s) { return r.spawn_poses.count(s) > 0; }))
@@ -4926,6 +4978,13 @@ std::string SpriteData::GetEntitySpawnRulesYaml(const std::vector<std::string>& 
 		out << YAML::Key << ITEM_LIMIT_EXEMPT_ROOM_KEY << YAML::Value
 			<< (r.item_limit_exempt_room < room_names.size() ? room_names[r.item_limit_exempt_room] : std::to_string(r.item_limit_exempt_room));
 		out << YAML::Comment("other items past GetRemainingItemAllowedCount's allowance are hidden, but here");
+		out << YAML::Key << OVERLAP_PARKING_SPRITE_KEY << YAML::Value << GetSpriteName(r.overlap_parking_sprite);
+		out << YAML::Comment("as the room loads, a sprite placed where one spawned with it stands is moved off screen");
+		out << YAML::Key << LIFE_STOCK_ALARM_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << BEEPS_KEY << YAML::Value << r.life_stock_alarm_beeps;
+		out << YAML::Key << SOUND_KEY << YAML::Value << StrPrintf("0x%X", r.life_stock_alarm_sound);
+		out << YAML::EndMap;
+		out << YAML::Comment("a Life Stock with no sold flag, in the debug mode: a sound a frame as the room loads");
 	}
 	out << YAML::EndMap;
 	return std::string(out.c_str()) + "\n";
@@ -5004,7 +5063,7 @@ bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, const std::v
 		{
 			check_keys(root, "The entity spawn rules", { SPEEDS_KEY, FIRST_ITEM_TYPE_KEY, ITEM_KEY, CHEST_KEY, WIDE_CENTRING_KEY,
 				ANIMATION_FLAGS_OFFSET_KEY, SPAWN_POSES_KEY, ITEM_DROP_CHANCES_KEY, BEHAVIOURS_KEY, LIFE_STOCK_ITEM_KEY,
-				LIFE_STOCK_MAX_HEALTH_KEY, ITEM_LIMIT_EXEMPT_ROOM_KEY });
+				LIFE_STOCK_MAX_HEALTH_KEY, ITEM_LIMIT_EXEMPT_ROOM_KEY, OVERLAP_PARKING_SPRITE_KEY, LIFE_STOCK_ALARM_KEY });
 			EntitySpawnRules r;
 			const auto& speeds = root[SPEEDS_KEY];
 			if (!speeds.IsSequence() || speeds.size() != r.speeds.size())
@@ -5102,6 +5161,21 @@ bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, const std::v
 				return fail(std::string(ITEM_LIMIT_EXEMPT_ROOM_KEY) + " must name a room.");
 			}
 			r.item_limit_exempt_room = static_cast<uint16_t>(room_it - room_names.cbegin());
+			r.overlap_parking_sprite = read_sprite(root[OVERLAP_PARKING_SPRITE_KEY], OVERLAP_PARKING_SPRITE_KEY);
+			const auto& alarm = root[LIFE_STOCK_ALARM_KEY];
+			check_keys(alarm, LIFE_STOCK_ALARM_KEY, { BEEPS_KEY, SOUND_KEY });
+			const auto read_number = [&](const YAML::Node& node, const char* key, int min, int max)
+			{
+				int value = 0;
+				if (!node.IsScalar() || !YAML::convert<int>::decode(node, value) || !InRange(value, min, max))
+				{
+					throw std::runtime_error(std::string(LIFE_STOCK_ALARM_KEY) + '.' + key + " must be a number between " +
+						std::to_string(min) + " and " + std::to_string(max) + '.');
+				}
+				return value;
+			};
+			r.life_stock_alarm_beeps = static_cast<uint32_t>(read_number(alarm[BEEPS_KEY], BEEPS_KEY, 1, 0x10000));
+			r.life_stock_alarm_sound = static_cast<uint16_t>(read_number(alarm[SOUND_KEY], SOUND_KEY, 0, 0xFFFF));
 			rules = r;
 		}
 	}
@@ -5236,6 +5310,7 @@ bool SpriteData::RomLoadEntitySpawnRules(const Rom& rom)
 			{
 				return std::nullopt;
 			}
+			rules->overlap_parking_sprite = static_cast<uint8_t>(CodeShape::ReadRom(rom, OverlapShape()).at("overlap_parking_sprite"));
 			m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
 				static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
 		}
@@ -5251,6 +5326,7 @@ bool SpriteData::RomLoadEntitySpawnRules(const Rom& rom)
 	}
 	// Only sprites that exist can be named.
 	if (m_spawn_rules && (!IsSprite(m_spawn_rules->item_sprite) || !IsSprite(m_spawn_rules->chest_sprite) ||
+		!IsSprite(m_spawn_rules->overlap_parking_sprite) ||
 		!std::all_of(m_spawn_pose_sprites.cbegin(), m_spawn_pose_sprites.cend(), [this](uint8_t s) { return IsSprite(s); })))
 	{
 		m_spawn_rules.reset();
@@ -5274,6 +5350,7 @@ bool SpriteData::RomPrepareInjectEntitySpawnRules(const Rom& rom)
 	try
 	{
 		m_pending_writes.push_back({ SPAWN_ITEM_LIMIT_CODE, CodeShape::EncodeRom(rom, ItemLimitShape(), ItemLimitValues(*m_spawn_rules)) });
+		m_pending_writes.push_back({ SPAWN_OVERLAP_CODE, CodeShape::EncodeRom(rom, OverlapShape(), OverlapValues(*m_spawn_rules)) });
 	}
 	catch (const std::exception&)
 	{
@@ -5543,6 +5620,11 @@ bool SpriteData::AsmLoadEntitySpawnRules()
 				{
 					m_spawn_rules.reset();
 				}
+				if (m_spawn_rules)
+				{
+					m_spawn_rules->overlap_parking_sprite = static_cast<uint8_t>(
+						CodeShape::ReadAsm(spawn_lines, OverlapShape(), m_sprite_constants).at("overlap_parking_sprite"));
+				}
 				m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
 					static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
 			}
@@ -5553,6 +5635,7 @@ bool SpriteData::AsmLoadEntitySpawnRules()
 		m_spawn_rules.reset();
 	}
 	if (m_spawn_rules && (!IsSprite(m_spawn_rules->item_sprite) || !IsSprite(m_spawn_rules->chest_sprite) ||
+		!IsSprite(m_spawn_rules->overlap_parking_sprite) ||
 		!std::all_of(m_spawn_pose_sprites.cbegin(), m_spawn_pose_sprites.cend(), [this](uint8_t s) { return IsSprite(s); })))
 	{
 		m_spawn_rules.reset();
@@ -5632,6 +5715,7 @@ bool SpriteData::AsmSaveEntitySpawnRules(const std::filesystem::path& dir)
 		}
 		// After the operands above, whose lines it doesn't share: it finds its lines again.
 		changed = CodeShape::WriteAsm(lines, ItemLimitShape(), ItemLimitValues(*m_spawn_rules), m_sprite_constants) || changed;
+		changed = CodeShape::WriteAsm(lines, OverlapShape(), OverlapValues(*m_spawn_rules), m_sprite_constants) || changed;
 		if (!changed && in_place)
 		{
 			return true;
@@ -5707,7 +5791,26 @@ const char* const PHYSICS_COLLISION_KEY = "collision";
 const char* const PHYSICS_BLOCKS_PERMANENT_KEY = "non_hostile_test_blocks_permanent";
 const char* const PHYSICS_OVERLAPPING_MOVES_KEY = "overlapping_player_moves";
 const char* const PHYSICS_TEST_NON_HOSTILE = "test_non_hostile";
+const char* const PHYSICS_FLOORS_KEY = "floors";
+const char* const PHYSICS_NOLE_STAIRCASE_KEY = "nole_staircase";
+const char* const PHYSICS_UP_KEY = "up";
+const char* const PHYSICS_DOWN_KEY = "down";
+const char* const PHYSICS_SUB_Y_KEY = "sub_y";
+const char* const PHYSICS_X_KEY = "x";
+const char* const PHYSICS_Y_KEY = "y";
+const char* const PHYSICS_Z_KEY = "z";
+const char* const PHYSICS_LEVEL_KEY = "level";
+const char* const PHYSICS_FLOOR_KEY = "floor";
+const char* const PHYSICS_GODDESS_STATUE_KEY = "goddess_statue";
+const char* const PHYSICS_EFFECT_KEY = "effect";
+const char* const PHYSICS_HEALTH_KEY = "health";
+const char* const PHYSICS_SOUND_KEY = "sound";
 const char* const PHYSICS_UNTESTED = "untested";
+const char* const PHYSICS_ARRIVAL_KEY = "arrival";
+const char* const PHYSICS_PIT_DROP_KEY = "pit_drop";
+const char* const PHYSICS_PIT_FALL_RATE_KEY = "pit_fall_rate";
+const char* const PHYSICS_CLIMB_LIFT_KEY = "climb_lift";
+const char* const PHYSICS_ELEVATOR_LIFT_KEY = "elevator_lift";
 
 std::string RomAddressText(uint32_t address)
 {
@@ -6047,6 +6150,16 @@ uint8_t ReadPhysicsYamlByte(const YAML::Node& node, const std::string& what)
 	return static_cast<uint8_t>(value);
 }
 
+uint16_t ReadPhysicsYamlWord(const YAML::Node& node, const std::string& what)
+{
+	int value = 0;
+	if (!node || !node.IsScalar() || !YAML::convert<int>::decode(node, value) || !InRange(value, 0, 0xFFFF))
+	{
+		throw std::runtime_error(what + " must be a number between 0 and 65535.");
+	}
+	return static_cast<uint16_t>(value);
+}
+
 bool ReadPhysicsYamlBool(const YAML::Node& node, const std::string& what)
 {
 	bool value = false;
@@ -6055,6 +6168,259 @@ bool ReadPhysicsYamlBool(const YAML::Node& node, const std::string& what)
 		throw std::runtime_error(what + " must be true or false.");
 	}
 	return value;
+}
+
+// HandleNoleStaircase (floortypes.asm), whole: up (facing south-west), then down (_noleDown,
+// facing north-east). Each way the move's operands (x, y, z, level, floor) and those the code
+// works out from them, which StaircaseValues writes and ReadStaircase checks: the flattened
+// position's (x - z / 16, y + z / 16), HeightmapOffset's ($94 y - 2 x), the centre's and hitbox's
+// (16 x, 16 y) and the camera's (16 x - z, 16 y + z).
+const CodeShape::Shape& NoleStaircaseShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ L::PHYS_NOLE_STAIRCASE_ROUTINE, L::PHYS_FLOOR_FILE, L::PHYS_NOLE_STAIRCASE_CODE, {
+		{ "41f9 00ff 5400",                   "lea",    { "(Player_X).l", "a0" } },
+		{ "1028 0004",                        "move.b", { "Player_RotationAndSize-Player_X(a0)", "d0" } },
+		{ "0200 00c0",                        "andi.b", { "#$C0", "d0" } },
+		{ "6700 0088",                        "beq.w",  { "_noleDown" } },
+		{ "0c00 0080",                        "cmpi.b", { "#$80", "d0" } },
+		{ "6600 007e",                        "bne.w",  { "_noleDone" } },
+		{ "1028 0003",                        "move.b", { "SubY(a0)", "d0" } },
+		{ "0200 00fe",                        "andi.b", { "#$FE", "d0" } },
+		{ "0c00 {up_sub_y:b}",                "cmpi.b", { "#{up_sub_y}", "d0" } },
+		{ "6600 006e",                        "bne.w",  { "_noleDone" } },
+		{ "0610 {up_x:b}",                    "addi.b", { "#{up_x}", "(a0)" } },
+		{ "0639 {up_x_flat:b} 00ff 1124",     "addi.b", { "#{up_x_flat}", "(g_PlayerXFlattened).l" } },
+		{ "0428 {up_y:b} 0001",               "subi.b", { "#{up_y}", "Y(a0)" } },
+		{ "0439 {up_y_flat:b} 00ff 1125",     "subi.b", { "#{up_y_flat}", "(g_PlayerYFlattened).l" } },
+		{ "0668 {up_z:w} 0012",               "addi.w", { "#{up_z}", "Z(a0)" } },
+		{ "0668 {up_z:w} 0054",               "addi.w", { "#{up_z}", "HitBoxZEnd(a0)" } },
+		{ "117c {up_level:b} 0022",           "move.b", { "#{up_level}", "GroundHeight(a0)" } },
+		{ "117c {up_floor:b} 0039",           "move.b", { "#{up_floor}", "FloorHeight(a0)" } },
+		{ "0468 {up_hm:w} 0028",              "subi.w", { "#{up_hm}", "HeightmapOffset(a0)" } },
+		{ "0668 {up_cx:w} 0014",              "addi.w", { "#{up_cx}", "CentreX(a0)" } },
+		{ "0668 {up_cx:w} 0018",              "addi.w", { "#{up_cx}", "HitBoxXStart(a0)" } },
+		{ "0668 {up_cx:w} 001a",              "addi.w", { "#{up_cx}", "HitBoxXEnd(a0)" } },
+		{ "0679 {up_cam_x:w} 00ff 1200",      "addi.w", { "#{up_cam_x}", "(g_CameraFineX).l" } },
+		{ "0468 {up_cy:w} 0016",              "subi.w", { "#{up_cy}", "CentreY(a0)" } },
+		{ "0468 {up_cy:w} 001c",              "subi.w", { "#{up_cy}", "HitBoxYStart(a0)" } },
+		{ "0468 {up_cy:w} 001e",              "subi.w", { "#{up_cy}", "HitBoxYEnd(a0)" } },
+		{ "0479 {up_cam_y:w} 00ff 1202",      "subi.w", { "#{up_cam_y}", "(g_CameraFineY).l" } },
+		{ "4e75",                             "rts",    {} },
+		{ "1039 00ff 5403",                   "move.b", { "(Player_SubY).l", "d0" } },
+		{ "0200 00fe",                        "andi.b", { "#$FE", "d0" } },
+		{ "0c00 {down_sub_y:b}",              "cmpi.b", { "#{down_sub_y}", "d0" } },
+		{ "66ee",                             "bne.s",  { "_noleDone" } },
+		{ "0410 {down_x:b}",                  "subi.b", { "#{down_x}", "(a0)" } },
+		{ "0439 {down_x_flat:b} 00ff 1124",   "subi.b", { "#{down_x_flat}", "(g_PlayerXFlattened).l" } },
+		{ "0628 {down_y:b} 0001",             "addi.b", { "#{down_y}", "Y(a0)" } },
+		{ "0639 {down_y_flat:b} 00ff 1125",   "addi.b", { "#{down_y_flat}", "(g_PlayerYFlattened).l" } },
+		{ "0468 {down_z:w} 0012",             "subi.w", { "#{down_z}", "Z(a0)" } },
+		{ "0468 {down_z:w} 0054",             "subi.w", { "#{down_z}", "HitBoxZEnd(a0)" } },
+		{ "117c {down_level:b} 0022",         "move.b", { "#{down_level}", "GroundHeight(a0)" } },
+		{ "117c {down_floor:b} 0039",         "move.b", { "#{down_floor}", "FloorHeight(a0)" } },
+		{ "0668 {down_hm:w} 0028",            "addi.w", { "#{down_hm}", "HeightmapOffset(a0)" } },
+		{ "0468 {down_cx:w} 0014",            "subi.w", { "#{down_cx}", "CentreX(a0)" } },
+		{ "0468 {down_cx:w} 0018",            "subi.w", { "#{down_cx}", "HitBoxXStart(a0)" } },
+		{ "0468 {down_cx:w} 001a",            "subi.w", { "#{down_cx}", "HitBoxXEnd(a0)" } },
+		{ "0479 {down_cam_x:w} 00ff 1200",    "subi.w", { "#{down_cam_x}", "(g_CameraFineX).l" } },
+		{ "0668 {down_cy:w} 0016",            "addi.w", { "#{down_cy}", "CentreY(a0)" } },
+		{ "0668 {down_cy:w} 001c",            "addi.w", { "#{down_cy}", "HitBoxYStart(a0)" } },
+		{ "0668 {down_cy:w} 001e",            "addi.w", { "#{down_cy}", "HitBoxYEnd(a0)" } },
+		{ "0679 {down_cam_y:w} 00ff 1202",    "addi.w", { "#{down_cam_y}", "(g_CameraFineY).l" } },
+		{ "4e75",                             "rts",    {} },
+	}, {} };
+	return shape;
+}
+
+// HandleGoddessStatue (floortypes.asm) to its sound: the latch (g_PrevGroundHeight's type), the
+// standing test, the health test, then the effect, the health and the sound.
+const CodeShape::Shape& GoddessStatueShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ L::PHYS_GODDESS_STATUE_ROUTINE, L::PHYS_FLOOR_FILE, L::PHYS_GODDESS_STATUE_CODE, {
+		{ "1239 00ff 1209",                   "move.b", { "(g_PrevGroundHeight+1).l", "d1" } },
+		{ "0201 003f",                        "andi.b", { "#$3F", "d1" } },
+		{ "0c01 002e",                        "cmpi.b", { "#FLOOR_GODDESS_STATUE", "d1" } },
+		{ "675a",                             "beq.s",  { "_goddessDone" } },
+		{ "6100 005a",                        "bsr.w",  { "_chkStandingOnFloor" } },
+		{ "6454",                             "bcc.s",  { "_goddessDone" } },
+		{ "33f9 00ff 5422 00ff 1208",         "move.w", { "(Player_GroundHeight).l", "(g_PrevGroundHeight).l" } },
+		{ "3039 00ff 543e",                   "move.w", { "(Player_CurrentHealth).l", "d0" } },
+		{ "b079 00ff 547e",                   "cmp.w",  { "(Player_MaxHealth).l", "d0" } },
+		{ "673c",                             "beq.s",  { "_goddessDone" } },
+		{ "303c {effect:w}",                  "move.w", { "#{effect}", "d0" } },
+		{ "4eb9 0000 045e",                   "jsr",    { "(j_DoVisualEffect).l" } },
+		{ "4eb9 0000 02a8",                   "jsr",    { "(j_FlushDMACopyQueue).l" } },
+		{ "4eb9 0000 0242",                   "jsr",    { "(j_CopyBasePaletteToActivePalette).l" } },
+		{ "4eb9 0000 02a8",                   "jsr",    { "(j_FlushDMACopyQueue).l" } },
+		{ "303c {health:w}",                  "move.w", { "#{health}", "d0" } },
+		{ "4bf9 00ff 5400",                   "lea",    { "(Player_X).l", "a5" } },
+		{ "4eb9 0001 0338",                   "jsr",    { "(j_AddHealth).l" } },
+		{ "4eb9 0001 036c",                   "jsr",    { "(j_MarkHUDForUpdate).l" } },
+		{ "4eb9 0001 0340",                   "jsr",    { "(j_RefreshHUD).l" } },
+		{ "4e40",                             "trap",   { "#$00" } },
+		{ "{sound:w}",                        "dc.w",   { "{sound}" } },
+	}, { { "effect", "VFX_" }, { "sound", "SND_" } } };
+	return shape;
+}
+
+// SetPlayerArrivalZ (mapload.asm), whole: the pit's drop under the room's top and fall rate (mode
+// 1), the platform's lift (mode 2) and the ladder's (the other modes). The call to
+// GetHighestFloorUnder differs by release; the rest is the same code in every release.
+const CodeShape::Shape& ArrivalShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ L::PHYS_ARRIVAL_ROUTINE, L::PHYS_PLAYER_FILE, L::PHYS_ARRIVAL_CODE, {
+		{ "4241",                             "clr.w",   { "d1" } },
+		{ "1239 00ff 1131",                   "move.b",  { "(g_RoomMaxHeight).l", "d1" } },
+		{ "343c {pit_fall_rate:b}",           "move.w",  { "#{pit_fall_rate}", "d2" } },
+		{ "0401 {pit_drop:b}",                "subi.b",  { "#{pit_drop}", "d1" } },
+		{ "0c00 0001",                        "cmpi.b",  { "#$01", "d0" } },
+		{ "6700 0074",                        "beq.w",   { "_zApply" } },
+		{ "48a7 9000",                        "movem.w", { "d0/d3", "-(sp)" } },
+		{ "41f9 00ff 5400",                   "lea",     { "(Player_X).l", "a0" } },
+		{ "3e3c ffff",                        "move.w",  { "#$FFFF", "d7" } },
+		{ "6100 ????",                        "bsr.w",   { "GetHighestFloorUnder" } },
+		{ "4c9f 0009",                        "movem.w", { "(sp)+", "d0/d3" } },
+		{ "3204",                             "move.w",  { "d4", "d1" } },
+		{ "4a00",                             "tst.b",   { "d0" } },
+		{ "6738",                             "beq.s",   { "_zKeepDelta" } },
+		{ "0c00 0002",                        "cmpi.b",  { "#$02", "d0" } },
+		{ "662c",                             "bne.s",   { "_zSnapAbove" } },
+		{ "3439 00ff 5412",                   "move.w",  { "(Player_Z).l", "d2" } },
+		{ "9443",                             "sub.w",   { "d3", "d2" } },
+		{ "4241",                             "clr.w",   { "d1" } },
+		{ "1239 00ff 5422",                   "move.b",  { "(Player_GroundHeight).l", "d1" } },
+		{ "e909",                             "lsl.b",   { "#4", "d1" } },
+		{ "13c1 00ff 5439",                   "move.b",  { "d1", "(Player_FloorHeight).l" } },
+		{ "d202",                             "add.b",   { "d2", "d1" } },
+		{ "33c1 00ff 5412",                   "move.w",  { "d1", "(Player_Z).l" } },
+		{ "1439 00ff 5420",                   "move.b",  { "(Player_FallRate).l", "d2" } },
+		{ "0601 {elevator_lift:b}",           "addi.b",  { "#{elevator_lift}", "d1" } },
+		{ "6024",                             "bra.s",   { "_zApply" } },
+		{ "{climb_lift:q=5001}",              "addq.b",  { "#{climb_lift}", "d1" } },
+		{ "4242",                             "clr.w",   { "d2" } },
+		{ "601e",                             "bra.s",   { "_zApply" } },
+		{ "3439 00ff 5412",                   "move.w",  { "(Player_Z).l", "d2" } },
+		{ "4244",                             "clr.w",   { "d4" } },
+		{ "1839 00ff 5439",                   "move.b",  { "(Player_FloorHeight).l", "d4" } },
+		{ "9444",                             "sub.w",   { "d4", "d2" } },
+		{ "13c1 00ff 5439",                   "move.b",  { "d1", "(Player_FloorHeight).l" } },
+		{ "d242",                             "add.w",   { "d2", "d1" } },
+		{ "1439 00ff 5420",                   "move.b",  { "(Player_FallRate).l", "d2" } },
+		{ "33c1 00ff 5412",                   "move.w",  { "d1", "(Player_Z).l" } },
+		{ "d239 00ff 5405",                   "add.b",   { "(Player_Height).l", "d1" } },
+		{ "5301",                             "subq.b",  { "#1", "d1" } },
+		{ "33c1 00ff 5454",                   "move.w",  { "d1", "(Player_HitBoxZEnd).l" } },
+		{ "13c2 00ff 5420",                   "move.b",  { "d2", "(Player_FallRate).l" } },
+		{ "4e75",                             "rts",     {} },
+	}, {} };
+	return shape;
+}
+
+CodeShape::Values ArrivalValues(const SpriteData::PhysicsRules& r)
+{
+	return { { "pit_drop", r.arrival.pit_drop }, { "pit_fall_rate", r.arrival.pit_fall_rate },
+		{ "climb_lift", r.arrival.climb_lift }, { "elevator_lift", r.arrival.elevator_lift } };
+}
+
+void ReadArrivalRules(const CodeShape::Values& values, SpriteData::PhysicsRules& r)
+{
+	r.arrival.pit_drop = static_cast<uint8_t>(values.at("pit_drop"));
+	r.arrival.pit_fall_rate = static_cast<uint8_t>(values.at("pit_fall_rate"));
+	r.arrival.climb_lift = static_cast<uint8_t>(values.at("climb_lift"));
+	r.arrival.elevator_lift = static_cast<uint8_t>(values.at("elevator_lift"));
+}
+
+// The operands of one way of the staircase, given its prefix ("up_" or "down_")
+void StaircaseValues(const SpriteData::PhysicsRules::StaircaseMove& m, const std::string& way, CodeShape::Values& values)
+{
+	const int64_t x = m.x;
+	const int64_t y = m.y;
+	const int64_t z = m.z;
+	values[way + "sub_y"] = m.sub_y;
+	values[way + "x"] = x;
+	values[way + "x_flat"] = x - z / 16;
+	values[way + "y"] = y;
+	values[way + "y_flat"] = y + z / 16;
+	values[way + "z"] = z;
+	values[way + "level"] = m.level;
+	values[way + "floor"] = m.floor;
+	values[way + "hm"] = 0x94 * y - 2 * x;
+	values[way + "cx"] = 16 * x;
+	values[way + "cam_x"] = 16 * x - z;
+	values[way + "cy"] = 16 * y;
+	values[way + "cam_y"] = 16 * y + z;
+}
+
+CodeShape::Values NoleStaircaseValues(const SpriteData::PhysicsRules& r)
+{
+	CodeShape::Values values;
+	StaircaseValues(r.staircase_up, "up_", values);
+	StaircaseValues(r.staircase_down, "down_", values);
+	return values;
+}
+
+CodeShape::Values GoddessStatueValues(const SpriteData::PhysicsRules& r)
+{
+	return { { "effect", r.statue_effect }, { "health", r.statue_health }, { "sound", r.statue_sound } };
+}
+
+// One way of the staircase from the code's operands: throws unless the operands that follow from
+// x, y and z are as StaircaseValues works them out
+SpriteData::PhysicsRules::StaircaseMove ReadStaircase(const CodeShape::Values& values, const std::string& way)
+{
+	SpriteData::PhysicsRules::StaircaseMove m;
+	m.sub_y = static_cast<uint8_t>(values.at(way + "sub_y"));
+	m.x = static_cast<uint8_t>(values.at(way + "x"));
+	m.y = static_cast<uint8_t>(values.at(way + "y"));
+	m.z = static_cast<uint16_t>(values.at(way + "z"));
+	m.level = static_cast<uint8_t>(values.at(way + "level"));
+	m.floor = static_cast<uint8_t>(values.at(way + "floor"));
+	CodeShape::Values derived;
+	StaircaseValues(m, way, derived);
+	for (const auto& [name, value] : derived)
+	{
+		if (values.at(name) != value)
+		{
+			throw std::runtime_error(RomLabels::Sprites::PHYS_NOLE_STAIRCASE_ROUTINE + " (" + RomLabels::Sprites::PHYS_FLOOR_FILE +
+				") isn't the code this library knows: its " + name + " operand doesn't follow from the move's x, y and z");
+		}
+	}
+	return m;
+}
+
+void ReadFloorRules(const CodeShape::Values& staircase, const CodeShape::Values& statue, SpriteData::PhysicsRules& r)
+{
+	r.staircase_up = ReadStaircase(staircase, "up_");
+	r.staircase_down = ReadStaircase(staircase, "down_");
+	r.statue_effect = static_cast<uint16_t>(statue.at("effect"));
+	r.statue_health = static_cast<uint16_t>(statue.at("health"));
+	r.statue_sound = static_cast<uint16_t>(statue.at("sound"));
+}
+
+// Why a staircase move can't be held by the code's operands, or nullopt if it can
+std::optional<std::string> StaircaseProblem(const SpriteData::PhysicsRules::StaircaseMove& m, const std::string& way)
+{
+	const std::string what = "The Nole staircase's " + way + " move";
+	if (m.z % 16 != 0)
+	{
+		return what + "'s z must be a multiple of 16: the flattened position moves by z / 16.";
+	}
+	if (m.z / 16 > m.x)
+	{
+		return what + "'s z must be at most 16 x: the camera's x moves by 16 x - z.";
+	}
+	if (m.y + m.z / 16 > 0xFF)
+	{
+		return what + "'s y + z / 16 must be at most 255: the flattened y moves by that much, in a byte.";
+	}
+	if (0x94 * m.y < 2 * m.x)
+	{
+		return what + "'s y must be at least x / 74: HeightmapOffset moves by $94 y - 2 x.";
+	}
+	return std::nullopt;
 }
 
 // Why the writable rules can't be held by the code's operands, or nullopt if they can.
@@ -6072,6 +6438,18 @@ std::optional<std::string> PhysicsValuesProblem(const SpriteData::PhysicsRules& 
 	if (std::any_of(r.fall_steps.cbegin(), r.fall_steps.cend(), [](uint8_t step) { return step == 0; }))
 	{
 		return std::string("Every fall step must be at least 1: a step of 0 would stall a fall forever.");
+	}
+	if (auto problem = StaircaseProblem(r.staircase_up, "up"))
+	{
+		return problem;
+	}
+	if (auto problem = StaircaseProblem(r.staircase_down, "down"))
+	{
+		return problem;
+	}
+	if (r.arrival.climb_lift < 1 || r.arrival.climb_lift > 8)
+	{
+		return std::string("The ladder's arrival lift must be from 1 to 8: it is an addq's count.");
 	}
 	return std::nullopt;
 }
@@ -6173,6 +6551,33 @@ std::string SpriteData::GetPhysicsRulesYaml() const
 			<< (r.overlapping_player_moves == PhysicsRules::OverlappingMoves::TEST_NON_HOSTILE ? PHYSICS_TEST_NON_HOSTILE : PHYSICS_UNTESTED);
 		out << YAML::Comment("read-only: " + RomLabels::Sprites::PHYS_FIX_COLL_2 + " (" + PHYSICS_TEST_NON_HOSTILE + " or " + PHYSICS_UNTESTED + ")");
 		out << YAML::EndMap;
+		out << YAML::Key << PHYSICS_FLOORS_KEY << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << PHYSICS_NOLE_STAIRCASE_KEY << YAML::Value << YAML::BeginMap;
+		for (const auto& [key, move] : { std::pair{ PHYSICS_UP_KEY, &r.staircase_up }, std::pair{ PHYSICS_DOWN_KEY, &r.staircase_down } })
+		{
+			out << YAML::Key << key << YAML::Value << YAML::Flow << YAML::BeginMap;
+			out << YAML::Key << PHYSICS_SUB_Y_KEY << YAML::Value << static_cast<int>(move->sub_y);
+			out << YAML::Key << PHYSICS_X_KEY << YAML::Value << static_cast<int>(move->x);
+			out << YAML::Key << PHYSICS_Y_KEY << YAML::Value << static_cast<int>(move->y);
+			out << YAML::Key << PHYSICS_Z_KEY << YAML::Value << static_cast<int>(move->z);
+			out << YAML::Key << PHYSICS_LEVEL_KEY << YAML::Value << static_cast<int>(move->level);
+			out << YAML::Key << PHYSICS_FLOOR_KEY << YAML::Value << static_cast<int>(move->floor);
+			out << YAML::EndMap;
+		}
+		out << YAML::EndMap;
+		out << YAML::Key << PHYSICS_GODDESS_STATUE_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << PHYSICS_EFFECT_KEY << YAML::Value << static_cast<int>(r.statue_effect);
+		out << YAML::Key << PHYSICS_HEALTH_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.statue_health);
+		out << YAML::Key << PHYSICS_SOUND_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.statue_sound);
+		out << YAML::EndMap;
+		out << YAML::EndMap;
+		out << YAML::Key << PHYSICS_ARRIVAL_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << PHYSICS_PIT_DROP_KEY << YAML::Value << static_cast<int>(r.arrival.pit_drop);
+		out << YAML::Key << PHYSICS_PIT_FALL_RATE_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.arrival.pit_fall_rate) << YAML::Dec;
+		out << YAML::Key << PHYSICS_CLIMB_LIFT_KEY << YAML::Value << static_cast<int>(r.arrival.climb_lift);
+		out << YAML::Key << PHYSICS_ELEVATOR_LIFT_KEY << YAML::Value << static_cast<int>(r.arrival.elevator_lift);
+		out << YAML::EndMap;
+		out << YAML::Comment("SetPlayerArrivalZ: down a pit, up a ladder, carried up");
 	}
 	out << YAML::EndMap;
 	return std::string(out.c_str()) + "\n";
@@ -6200,7 +6605,8 @@ bool SpriteData::ApplyPhysicsRulesYaml(const std::string& yaml, std::string* err
 		}
 		if (root.size() > 0)
 		{
-			CheckPhysicsYamlKeys(root, "The physics rules", { PHYSICS_PLAYER_KEY, PHYSICS_GRAVITY_KEY, PHYSICS_HITBOX_KEY, PHYSICS_COLLISION_KEY });
+			CheckPhysicsYamlKeys(root, "The physics rules", { PHYSICS_PLAYER_KEY, PHYSICS_GRAVITY_KEY, PHYSICS_HITBOX_KEY, PHYSICS_COLLISION_KEY,
+				PHYSICS_FLOORS_KEY, PHYSICS_ARRIVAL_KEY });
 			PhysicsRules r;
 			const auto& player = root[PHYSICS_PLAYER_KEY];
 			CheckPhysicsYamlKeys(player, PHYSICS_PLAYER_KEY, { PHYSICS_SIZE_KEY, PHYSICS_HEIGHT_KEY });
@@ -6245,6 +6651,37 @@ bool SpriteData::ApplyPhysicsRulesYaml(const std::string& yaml, std::string* err
 				return fail(in(PHYSICS_COLLISION_KEY, PHYSICS_OVERLAPPING_MOVES_KEY) + " must be " + PHYSICS_TEST_NON_HOSTILE +
 					" or " + PHYSICS_UNTESTED + '.');
 			}
+			const auto& floors = root[PHYSICS_FLOORS_KEY];
+			CheckPhysicsYamlKeys(floors, PHYSICS_FLOORS_KEY, { PHYSICS_NOLE_STAIRCASE_KEY, PHYSICS_GODDESS_STATUE_KEY });
+			const auto& staircase = floors[PHYSICS_NOLE_STAIRCASE_KEY];
+			const std::string staircase_at = in(PHYSICS_FLOORS_KEY, PHYSICS_NOLE_STAIRCASE_KEY);
+			CheckPhysicsYamlKeys(staircase, staircase_at, { PHYSICS_UP_KEY, PHYSICS_DOWN_KEY });
+			for (const auto& [key, move] : { std::pair{ PHYSICS_UP_KEY, &r.staircase_up }, std::pair{ PHYSICS_DOWN_KEY, &r.staircase_down } })
+			{
+				const auto& node = staircase[key];
+				const std::string at = staircase_at + '.' + key;
+				CheckPhysicsYamlKeys(node, at, { PHYSICS_SUB_Y_KEY, PHYSICS_X_KEY, PHYSICS_Y_KEY, PHYSICS_Z_KEY, PHYSICS_LEVEL_KEY,
+					PHYSICS_FLOOR_KEY });
+				move->sub_y = ReadPhysicsYamlByte(node[PHYSICS_SUB_Y_KEY], at + '.' + PHYSICS_SUB_Y_KEY);
+				move->x = ReadPhysicsYamlByte(node[PHYSICS_X_KEY], at + '.' + PHYSICS_X_KEY);
+				move->y = ReadPhysicsYamlByte(node[PHYSICS_Y_KEY], at + '.' + PHYSICS_Y_KEY);
+				move->z = ReadPhysicsYamlWord(node[PHYSICS_Z_KEY], at + '.' + PHYSICS_Z_KEY);
+				move->level = ReadPhysicsYamlByte(node[PHYSICS_LEVEL_KEY], at + '.' + PHYSICS_LEVEL_KEY);
+				move->floor = ReadPhysicsYamlByte(node[PHYSICS_FLOOR_KEY], at + '.' + PHYSICS_FLOOR_KEY);
+			}
+			const auto& statue = floors[PHYSICS_GODDESS_STATUE_KEY];
+			const std::string statue_at = in(PHYSICS_FLOORS_KEY, PHYSICS_GODDESS_STATUE_KEY);
+			CheckPhysicsYamlKeys(statue, statue_at, { PHYSICS_EFFECT_KEY, PHYSICS_HEALTH_KEY, PHYSICS_SOUND_KEY });
+			r.statue_effect = ReadPhysicsYamlWord(statue[PHYSICS_EFFECT_KEY], statue_at + '.' + PHYSICS_EFFECT_KEY);
+			r.statue_health = ReadPhysicsYamlWord(statue[PHYSICS_HEALTH_KEY], statue_at + '.' + PHYSICS_HEALTH_KEY);
+			r.statue_sound = ReadPhysicsYamlWord(statue[PHYSICS_SOUND_KEY], statue_at + '.' + PHYSICS_SOUND_KEY);
+			const auto& arrival = root[PHYSICS_ARRIVAL_KEY];
+			CheckPhysicsYamlKeys(arrival, PHYSICS_ARRIVAL_KEY, { PHYSICS_PIT_DROP_KEY, PHYSICS_PIT_FALL_RATE_KEY, PHYSICS_CLIMB_LIFT_KEY,
+				PHYSICS_ELEVATOR_LIFT_KEY });
+			r.arrival.pit_drop = ReadPhysicsYamlByte(arrival[PHYSICS_PIT_DROP_KEY], in(PHYSICS_ARRIVAL_KEY, PHYSICS_PIT_DROP_KEY));
+			r.arrival.pit_fall_rate = ReadPhysicsYamlByte(arrival[PHYSICS_PIT_FALL_RATE_KEY], in(PHYSICS_ARRIVAL_KEY, PHYSICS_PIT_FALL_RATE_KEY));
+			r.arrival.climb_lift = ReadPhysicsYamlByte(arrival[PHYSICS_CLIMB_LIFT_KEY], in(PHYSICS_ARRIVAL_KEY, PHYSICS_CLIMB_LIFT_KEY));
+			r.arrival.elevator_lift = ReadPhysicsYamlByte(arrival[PHYSICS_ELEVATOR_LIFT_KEY], in(PHYSICS_ARRIVAL_KEY, PHYSICS_ELEVATOR_LIFT_KEY));
 			rules = r;
 		}
 	}
@@ -6268,7 +6705,9 @@ bool SpriteData::RomLoadPhysicsRules(const Rom& rom)
 	m_physics_rules_error.clear();
 	try
 	{
-		const auto rules = ReadRomPhysicsRules(rom);
+		auto rules = ReadRomPhysicsRules(rom);
+		ReadFloorRules(CodeShape::ReadRom(rom, NoleStaircaseShape()), CodeShape::ReadRom(rom, GoddessStatueShape()), rules);
+		ReadArrivalRules(CodeShape::ReadRom(rom, ArrivalShape()), rules);
 		CheckLoadedPhysicsValues(rules);
 		if (!IsSprite(rules.flat_top_sprite))
 		{
@@ -6309,6 +6748,16 @@ bool SpriteData::RomPrepareInjectPhysicsRules(const Rom& rom)
 	m_pending_writes.push_back({ L::PHYS_PLAYER_SIZE, WordBytes(r.player_size) });
 	m_pending_writes.push_back({ L::PHYS_PLAYER_HEIGHT, WordBytes(r.player_height) });
 	m_pending_writes.push_back({ L::PHYS_FALL_ACCEL_SECTION, std::make_shared<ByteVector>(r.fall_steps.cbegin(), r.fall_steps.cend()) });
+	try
+	{
+		m_pending_writes.push_back({ L::PHYS_NOLE_STAIRCASE_CODE, CodeShape::EncodeRom(rom, NoleStaircaseShape(), NoleStaircaseValues(r)) });
+		m_pending_writes.push_back({ L::PHYS_GODDESS_STATUE_CODE, CodeShape::EncodeRom(rom, GoddessStatueShape(), GoddessStatueValues(r)) });
+		m_pending_writes.push_back({ L::PHYS_ARRIVAL_CODE, CodeShape::EncodeRom(rom, ArrivalShape(), ArrivalValues(r)) });
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
 	return true;
 }
 
@@ -6460,6 +6909,7 @@ bool SpriteData::AsmLoadPhysicsRules()
 		};
 		r.player_size = byte(code.size.operands.front().substr(1), L::PHYS_PLAYER_ROUTINE + "'s player size", 0);
 		r.player_height = byte(code.height.operands.front().substr(1), L::PHYS_PLAYER_ROUTINE + "'s player height", 0);
+		ReadArrivalRules(CodeShape::ReadAsm(player_lines, ArrivalShape(), m_sprite_constants), r);
 		std::size_t i = 0;
 		for (const auto& line : code.fall_steps)
 		{
@@ -6480,6 +6930,10 @@ bool SpriteData::AsmLoadPhysicsRules()
 			throw std::runtime_error(StrPrintf("the flat-top sprite (%d) isn't a sprite", r.flat_top_sprite));
 		}
 		CheckAsmCollisionVariants(read(L::PHYS_COLLISION_FILE), read(L::PHYS_MOVEMENT_FILE), value);
+		const auto floor_lines = read(L::PHYS_FLOOR_FILE);
+		ReadFloorRules(CodeShape::ReadAsm(floor_lines, NoleStaircaseShape(), m_sprite_constants),
+			CodeShape::ReadAsm(floor_lines, GoddessStatueShape(), m_sprite_constants), r);
+		CheckLoadedPhysicsValues(r);
 		const auto [coll1, coll2] = AsmReadCollisionBuildOptions();
 		r.non_hostile_test_blocks_permanent = coll1;
 		r.overlapping_player_moves = coll2 ? PhysicsRules::OverlappingMoves::TEST_NON_HOSTILE : PhysicsRules::OverlappingMoves::UNTESTED;
@@ -6537,6 +6991,7 @@ bool SpriteData::AsmSavePhysicsRules(const std::filesystem::path& dir)
 				player_changed = true;
 			}
 		}
+		player_changed = CodeShape::WriteAsm(player_lines, ArrivalShape(), ArrivalValues(r), m_sprite_constants) || player_changed;
 		std::size_t i = 0;
 		for (const auto& line : code.fall_steps)
 		{
@@ -6577,7 +7032,15 @@ bool SpriteData::AsmSavePhysicsRules(const std::filesystem::path& dir)
 		{
 			return false;
 		}
-		return true;
+		const bool floors_unchanged = r.staircase_up == m_physics_rules_orig->staircase_up &&
+			r.staircase_down == m_physics_rules_orig->staircase_down && r.statue_effect == m_physics_rules_orig->statue_effect &&
+			r.statue_health == m_physics_rules_orig->statue_health && r.statue_sound == m_physics_rules_orig->statue_sound;
+		return CodeShape::PatchAsmFile(dir, GetBasePath(), L::PHYS_FLOOR_FILE, floors_unchanged, [&](std::vector<std::string>& lines)
+		{
+			const bool staircase = CodeShape::WriteAsm(lines, NoleStaircaseShape(), NoleStaircaseValues(r), m_sprite_constants);
+			const bool statue = CodeShape::WriteAsm(lines, GoddessStatueShape(), GoddessStatueValues(r), m_sprite_constants);
+			return staircase || statue;
+		});
 	}
 	catch (const std::exception&)
 	{
@@ -9223,6 +9686,88 @@ bool SpriteData::AsmSaveEnemyAiTypes(const std::filesystem::path& dir)
 	{
 	}
 	return false;
+}
+
+namespace {
+
+// EB_ActivateSwitch, whole (spritebehaviours.asm), as every release has it but for the calls'
+// displacements
+const CodeShape::Shape& SwitchSoundShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "EB_ActivateSwitch", L::BEHAVIOUR_CODE_FILE, L::SWITCH_SOUND_CODE, {
+		{ "6100 ????",      "bsr.w", { "EB_TurnSW" } },
+		{ "6100 ????",      "bsr.w", { "RefreshSpriteFacing" } },
+		{ "4e40",           "trap",  { "#$00" } },
+		{ "{sound:w}",      "dc.w",  { "{sound}" } },
+		{ "6000 ????",      "bra.w", { "ProcessNextCmd" } },
+	}, { { "sound", "SND_" } } };
+	return shape;
+}
+
+} // namespace
+
+const std::optional<SpriteData::BehaviourCodeRules>& SpriteData::GetBehaviourCodeRules() const
+{
+	return m_behaviour_code_rules;
+}
+
+const std::string& SpriteData::GetBehaviourCodeRulesError() const
+{
+	return m_behaviour_code_rules_error;
+}
+
+std::string SpriteData::GetBehaviourCodeRulesYaml() const
+{
+	YAML::Emitter out;
+	out << YAML::BeginMap;
+	if (m_behaviour_code_rules)
+	{
+		out << YAML::Key << "switch_sound" << YAML::Value << StrPrintf("0x%02X", m_behaviour_code_rules->switch_sound);
+		out << YAML::Comment("EB_ActivateSwitch plays this (trap #0)");
+	}
+	out << YAML::EndMap;
+	return std::string(out.c_str()) + "\n";
+}
+
+void SpriteData::RomLoadBehaviourCodeRules(const Rom& rom)
+{
+	// Code that differs from the stock routine (a modified ROM) simply has no rules
+	m_behaviour_code_rules.reset();
+	m_behaviour_code_rules_error.clear();
+	try
+	{
+		const auto values = CodeShape::ReadRom(rom, SwitchSoundShape());
+		m_behaviour_code_rules = BehaviourCodeRules{ static_cast<uint16_t>(values.at("sound")) };
+	}
+	catch (const std::exception& e)
+	{
+		m_behaviour_code_rules.reset();
+		m_behaviour_code_rules_error = e.what();
+	}
+}
+
+void SpriteData::AsmLoadBehaviourCodeRules()
+{
+	m_behaviour_code_rules.reset();
+	m_behaviour_code_rules_error.clear();
+	try
+	{
+		// The sound is an SND_* constant, among the disassembly's defines
+		const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+		const auto& shape = SwitchSoundShape();
+		const auto values = CodeShape::ReadAsm(AsmSource::ReadLines(GetBasePath() / shape.file), shape, defines);
+		if (values.at("sound") > 0xFFFF)
+		{
+			throw std::runtime_error("EB_ActivateSwitch's sound isn't a word");
+		}
+		m_behaviour_code_rules = BehaviourCodeRules{ static_cast<uint16_t>(values.at("sound")) };
+	}
+	catch (const std::exception& e)
+	{
+		m_behaviour_code_rules.reset();
+		m_behaviour_code_rules_error = e.what();
+	}
 }
 
 } // namespace Landstalker

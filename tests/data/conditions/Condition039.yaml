@@ -1,0 +1,7 @@
+Index: 39
+Name: KaylaRoomEntry
+Test:
+  player: {x: [0x18, 0x19], y: 0x0D}
+Then:
+  - sound: 0x16  # <16> Hey, It's Your Turn!
+  - set: {player: {walk_backwards: true}}

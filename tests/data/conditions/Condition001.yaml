@@ -1,0 +1,4 @@
+Index: 1
+Name: SomethingStandsOnMe
+Test:
+  bodies: {any: {standing_on: self}}

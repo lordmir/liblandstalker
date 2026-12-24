@@ -1,0 +1,4 @@
+Index: 130
+Name: Sprite2Removed
+Test:
+  entity: {slot: 1, parked: true}

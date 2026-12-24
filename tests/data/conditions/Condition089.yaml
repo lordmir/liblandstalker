@@ -1,0 +1,4 @@
+Index: 89
+Name: PlayerX23Y15_16
+Test:
+  player: {x: 0x23, y: [0x15, 0x16]}

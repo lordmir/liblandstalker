@@ -1,0 +1,185 @@
+# The room actions every release's code holds (DoCustomRoomActions), as
+# rooms/room_actions.yaml holds them: reviewed against customroomactions1.asm and 2
+room_actions:
+  - original_room: Room630  # Mercator/Center/630 Ver1 (First Visit)
+    continue: true
+    do:
+      - clear_flag: 0x14B  # CASINO_CORRIDOR_DONE
+  - room: Room426  # Overworld/01 - Massan, Waterfall Shrine/426 Outside Waterfall Shrine
+    if: {not: {player: {y: [0x22, 0x27]}}}
+    then:
+      - hide: [0, 1]
+  - room: Room601  # Gumi/Gumi - Outside/601 Ver1 (Sacrifical Rites)
+    if: {flags: {clear: [0x012]}}  # GUMI_RITES_DONE
+    then:
+      - end_list: 2
+  - room: Room028  # Swamp Shrine/4F/028 Orc King Room
+    if: {flags: {set: [0x015]}}  # SWAMP_SHRINE_BOSS_DEAD
+    then:
+      - end_list: 0
+  - room: Room449  # Overworld/03 - Gumi, Ryuma, Mercator/449 Gumi 3 (Landslide)
+    if: {flags: {set: [0x016]}}  # GUMI_LANDSLIDE_CLEARED
+    then:
+      - set: {entity: {slot: 1, cell: [0x21, 0x19], z: 0x00}}
+  - room: Room183  # Ryuma/183 Thieves' Hideout
+    if: {player: {y: 0x0F}}
+    then:
+      - hide: [1]
+    else:
+      - hide: [3]
+  - room: Room185  # Thieves' Hideout/1F/Entrance Room/185 Ver1 (water)
+    if: {player: {y: {min: 0x24}}}
+    then:
+      - hide: [7]
+    else:
+      - hide: [5]
+  - room: Room186  # Thieves' Hideout/1F/Entrance Room/186 Ver2 (no water)
+    if: {player: {y: {min: 0x24}}}
+    then:
+      - hide: [7]
+    else:
+      - hide: [5]
+  - room: Room593  # Massan/593 Mayor's Hut
+    if: {flags: {set: [0x007]}}  # MASSAN_MAYOR_SLEEP
+    then:
+      - hide: [2]
+      - set: {entity: {slot: 0, cell: [0x10, 0x12]}}
+      - if: {flags: {clear: [0x004]}}  # MASSAN_RESCUE_DONE
+        then:
+          - set: {entity: {slot: 0, facing: NE}}
+          - set: {entity: {slot: 1, cell: [0x12, 0x0F], facing: NW}}
+        else:
+          - set: {entity: {slot: 0, facing: SE}}
+          - set: {entity: {slot: 1, cell: [0x12, 0x10], facing: SW}}
+  - room: Room709  # Mercator/Center/Interior/709 Old Woman's House, 2F
+    if: {flags: {set: [0x01B]}}  # JAR_LADY_MOVED
+    then:
+      - set: {entity: {slot: 7, cell: [0x1F, 0x23], z: 0x10}}
+  - room: Room631  # Mercator/Center/631 Ver2 (Pre-Crypt)
+    if: {flags: {set: [0x0A4]}}  # MERCATOR_DUNGEON_DOOR_OPEN
+    then:
+      - set: {entity: {slot: 0, cell: [0x33, 0x36]}}
+  - room: Room642  # Mercator/Harbour/Main Harbour/642 Ver2 (After Ship Arrives)
+    if: {flags: {set: [0x0A5]}}  # HARBOUR_NPC_MOVED
+    then:
+      - set: {entity: {slot: 4, cell: [0x1E, 0x1A], z: 0x10}}
+  - room: Room056  # Mercator Castle/1F/Entrance Hall/056 Ver2 (Banquet)
+    if: {flags: {set: [0x0A0]}}  # CASTLE_GUARDS_MOVED
+    then:
+      - set: {entity: {slot: 0, cell: [0x22, 0x18]}}
+      - set: {entity: {slot: 1, cell: [0x25, 0x18]}}
+  - room: Room647  # Mercator Crypt/647 Main Hallway
+    if: {flags: {set: [0x0A8, 0x0A9, 0x0AA, 0x0AB, 0x0AC, 0x0AD, 0x0AE, 0x0AF]}}  # CRYPT_GHOST_BETTY_ROSS, CRYPT_GHOST_RUBY_SILENT, CRYPT_GHOST_ROOM3, CRYPT_GHOST_MARIA_HYSTERICA, CRYPT_GHOST_JIM_BRIGHT, CRYPT_GHOST_LARSON_E, CRYPT_GHOST_DIRK_THE_DARK, CRYPT_GHOST_WHODINI
+    then:
+      - set_flag: 0x0B3  # CRYPT_ALL_GHOSTS_DONE
+      - if: {player: {x: {min: 0x21}}}
+        then:
+          - hide: [0, 1]
+        else:
+          - if: {flags: {clear: [0x0A6]}}  # CRYPT_BOSS_DEAD
+            then:
+              - hide: [2, 3]
+            else:
+              - end_list: 1
+    else:
+      - end_list: 1
+  - room: Room060  # Mercator Castle/1F/Main Hall/060 Ver2 (Banquet)
+    if: {flags: {set: [0x0A0]}}  # CASTLE_GUARDS_MOVED
+    then:
+      - set: {entity: {slot: 0, cell: [0x16, 0x19], z: 0x10, facing: SW}}
+  - room: Room007  # Swamp Shrine/1F/007 EkeEke Room
+    if: {flags: {set: [0x052]}}  # SWAMP_EKEEKE_PRIZE_TAKEN
+    then:
+      - set: {entity: {slot: 0, z: 0x10}}
+  - room: Room044  # Mercator Castle/B1F/044 Cell 4 (Empty with Hidden Door)
+    if: {any: [{flags: {clear: [0x105]}}, {flags: {set: [0x139]}}]}  # CASTLE_DUNGEON_ESCAPE, PRISONER_RELEASED
+    then:
+      - hide: [0]
+    else:
+      - if: {flags: {set: [0x107]}}  # PRISON_CELL_NPC_MOVED
+        then:
+          - set: {entity: {slot: 0, cell: [0x0F, 0x10]}}
+  - room: Room644  # Mercator/Harbour/Main Harbour/644 Ver4 (After Lighthouse Repaired)
+    if:
+      - flags: {clear: [0x155]}  # HARBOUR_SUNSTONE_SCENE
+      - player: {x: {max: 0x24}, facing: NE}
+    then:
+      - set: {entity: {slot: 0, facing: SW, behaviour_word: 0x0000}}
+  - room: Room236  # Verla Mine/B1F/236 Lava Hall with Orcs
+    if: {flags: {set: [0x140]}}  # VERLA_MINE_PATH_NPCS
+    then:
+      - set: {entity: {slot: 0, cell: [0x0D, 0x11]}}
+      - set: {entity: {slot: 1, cell: [0x0D, 0x15]}}
+  - room: Room651  # Mercator Crypt/651 Armlet Room
+    if: {flags: {set: [0x0A6]}}  # CRYPT_BOSS_DEAD
+    then:
+      - set: {entity: {slot: 1, z: 0x20}}
+  - room: Room694  # Mercator/Center/Interior/694 Old Woman's House, 1F
+    if: {flag_number: {low: 0x09D, bits: 3, value: {min: 3}}}
+    then:
+      - set: {entity: {slot: 1, z: 0x00}}
+  - room: Room661  # Mercator/Harbour/Wholesale Shop B1F/661 Ver2 (Items)
+    if: {flags: {set: [0x154]}}  # WHOLESALER_STOCK_ALL
+    then:
+      - set: {entities: {slots: [8, 9, 10, 11, 0, 1, 2, 3], parked: x}}
+    else:
+      - if: {flags: {clear: [0x153]}}  # WHOLESALER_STOCK_BACK
+        then:
+          - set: {entities: {slots: [0, 1, 2, 3], parked: x}}
+        else:
+          - set: {entities: {slots: [8, 9, 10, 11], parked: x}}
+  - room: Room486  # Mountainous Region/Overground/486 Northeast (Godess Statue, Bridge)
+    if: {flags: {set: [0x156]}}  # GOLAS_EYE_USED
+    then:
+      - set: {entity: {slot: 0, cell: [0x36, 0x2D]}}
+  - room: Room148  # King Nole's Cave/1F/148 Outside
+    if: {flags: {set: [0x156]}}  # GOLAS_EYE_USED
+    then:
+      - set: {entity: {slot: 1, cell: [0x1B, 0x2B]}}
+  - tree_warp_clearing: {music: 0x1D, flag: 0x127, scan: 15}  # <1D> Beneath the Mysterious Tree, TREE_WARPS_OPEN
+  - room: Room242  # Verla Mine/B1F/242 Second Boss Room
+    if: {flags: {set: [0x137]}}  # VERLA_MINE_BOSS2_DEAD
+    then:
+      - set: {entity: {slot: 0, hidden: false}}
+  - room: Room480  # Helga's Hut/1F/480 Entrance
+    if: {flags: {set: [0x13E]}}  # WITCHES_HUT_AWAKE
+    then:
+      - set: {entity: {slot: 2, hidden: false}}
+  - room: Room665  # Mercator/Center/Casino/665 Chicken Race
+    if: {not: {pad: {port: 2, state: 0xE0}}}
+    then:
+      - retype: {slots: [1, 2, 3, 4], type: 0x0F, graphic: 0x4F, palette: 3, height: 0x0B, rotation_and_size: 0xC8}
+  - room: Room414  # Labyrinth/B2F/414 Tree Guard Room
+    if: {flags: {set: [0x14C]}}  # TREE_GUARD_DONE
+    then:
+      - set: {entity: {slot: 0, cell: [0x17, 0x18], facing: NW}}
+  - room: Room036  # Mercator Castle/B1F/036 Dungeon Exit Door
+    if: {flags: {set: [0x105]}}  # CASTLE_DUNGEON_ESCAPE
+    then:
+      - set: {entity: {slot: 2, cell: [0x13, 0x1A], z: 0x00}}
+      - set: {entity: {slot: 1, cell: [0x10, 0x1A], z: 0x00}}
+      - set: {entity: {slot: 0, cell: [0x11, 0x1B]}}
+  - room: Room409  # Labyrinth/B5F/409 Second Raft Room
+    if: {flags: {set: [0x159]}}  # RAFT2_BUILT
+    then:
+      - set: {entity: {slot: 0, hidden: false}}
+  - room: Room410  # Labyrinth/B6F/410 Spinner
+    if: {flags: {set: [0x1C0]}}  # LABYRINTH_SPINNER_DEAD
+    then:
+      - set: {entity: {slot: 1, hidden: false}}
+  - room: Room404  # Labyrinth/B7F/404 Ifrit
+    if: {flags: {set: [0x1C5]}}  # LABYRINTH_IFRIT_DEAD
+    then:
+      - set: {entity: {slot: 0, hidden: false}}
+  - room: Room417  # Labyrinth/B3F/417 Miro
+    if: {flags: {set: [0x1C2]}}  # LABYRINTH_MIRO_DEAD
+    then:
+      - set: {entity: {slot: 0, hidden: false}}
+  - room: Room751  # Mir's Tower/1F/751 Entrance
+    if: {playback: {word: 0x00FE}}
+    then:
+      - set: {playback: {word: 0x0000}}
+  - room: Room643  # Mercator/Harbour/Main Harbour/643 Ver3 (After Lighthouse Broken)
+    if: {flags: {set: [0x0A5]}}  # HARBOUR_NPC_MOVED
+    then:
+      - set: {entity: {slot: 8, cell: [0x1E, 0x1A], z: 0x10}}

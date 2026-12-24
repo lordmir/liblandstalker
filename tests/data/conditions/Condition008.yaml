@@ -1,0 +1,5 @@
+Index: 8
+Name: ProsperoApproach
+Test:
+  - flags: {clear: [0x011]}  # WATERFALL_PROSPERO
+  - player: {x: 0x35, y: [0x1D, 0x1E]}

@@ -1,0 +1,4 @@
+Index: 61
+Name: PlayerY11LowerHalf
+Test:
+  player: {y: 0x11, sub_y: {min: 9}}

@@ -698,7 +698,7 @@ public:
 		std::array<uint16_t, DROP_PROBABILITY_COUNT> item_drop_chances = {};
 		// The behaviour scripts the entities load (_setBehaviour and _loadBehaviour). An item
 		// whose behaviour's low byte (byte 7 of its room entry) is 0 loads item_behaviour
-		// instead (move.b 1(a2),d2 / bne.s / move.w #BHVS_SHOP_ITEM,d2): the test ignores the
+		// instead (move.b 1(a2),d2 / bne.s / move.w #BHVS_ITEM,d2): the test ignores the
 		// index's two high bits. Each entity that loads stagger_behaviour (cmpi.w #1,d0) has the
 		// phase stagger subtracted from its BehavParam, the byte after its script's first
 		// command byte; the stagger, cleared as the room loads, then becomes
@@ -718,12 +718,24 @@ public:
 		uint8_t life_stock_item = 0;
 		uint16_t life_stock_max_health = 0;
 		uint16_t item_limit_exempt_room = 0;
+		// As the room loads, a sprite placed where another already stands whose graphic as it
+		// spawned is overlap_parking_sprite is moved off screen (InitSpritePositions, after the
+		// failed ValidateSpritePosition: cmpi.b #SpriteB_Ghost,InitSpriteGraphic(a1) on the
+		// sprite in the way, then jsr (j_MoveSpriteOffscreen).l on the one being placed).
+		uint8_t overlap_parking_sprite = 0;
+		// A Life Stock kept for want of a sold flag (CheckIfLifestockSold's carry) sounds an alarm
+		// in the game's debug mode (tst.w (DebugModeEnable).w; bmi.s _setBehaviour): sound
+		// life_stock_alarm_sound (trap #0), then a frame's wait (WaitUntilVBlank),
+		// life_stock_alarm_beeps times (move.w #beeps - 1,d7; dbf: 1-65536).
+		uint32_t life_stock_alarm_beeps = 0;
+		uint16_t life_stock_alarm_sound = 0;
 
 		bool operator==(const EntitySpawnRules& rhs) const
 		{
 			return item_behaviour == rhs.item_behaviour && stagger_behaviour == rhs.stagger_behaviour &&
+				life_stock_alarm_beeps == rhs.life_stock_alarm_beeps && life_stock_alarm_sound == rhs.life_stock_alarm_sound &&
 				life_stock_item == rhs.life_stock_item && life_stock_max_health == rhs.life_stock_max_health &&
-				item_limit_exempt_room == rhs.item_limit_exempt_room &&
+				item_limit_exempt_room == rhs.item_limit_exempt_room && overlap_parking_sprite == rhs.overlap_parking_sprite &&
 				stagger_step == rhs.stagger_step && stagger_mask == rhs.stagger_mask &&
 				speeds == rhs.speeds && first_item_type == rhs.first_item_type && item_sprite == rhs.item_sprite &&
 				item_animation_mask == rhs.item_animation_mask && item_animation_shift == rhs.item_animation_shift &&
@@ -784,6 +796,8 @@ public:
 	//   life_stock_item: 62
 	//   life_stock_max_health: 0x62FF
 	//   item_limit_exempt_room: Room421
+	//   overlap_parking_sprite: SpriteGfx024
+	//   life_stock_alarm: {beeps: 30, sound: 0x52}
 	// An empty map if there are no rules. Rooms are named by room_names, indexed by room (as
 	// RoomData::GetRoomlist names them); SpriteData doesn't hold the rooms.
 	std::string GetEntitySpawnRulesYaml(const std::vector<std::string>& room_names) const;
@@ -827,6 +841,51 @@ public:
 		// (FIX_COLL_2). Read-only: it is the code's shape.
 		OverlappingMoves overlapping_player_moves = OverlappingMoves::TEST_NON_HOSTILE;
 
+		// A move of HandleNoleStaircase (floortypes.asm), the spiral staircase that takes the
+		// player half a room up or down. Up: facing south-west with SubY (its low bit ignored:
+		// andi.b #$FE) at sub_y, X + x, Y - y and Z + z; down: facing north-east, X - x, Y + y and
+		// Z - z (X and Y as bytes, Z as a word). Then GroundHeight's high byte is level and
+		// FloorHeight floor (its type byte is left as it was). The code also moves what follows
+		// from x, y and z by as much (the hitbox, HeightmapOffset, the camera and the flattened
+		// position), so z must be a multiple of 16 no more than 16 x, y + z / 16 at most 255, and
+		// $94 y at least 2 x: those operands are written from these values.
+		struct StaircaseMove
+		{
+			uint8_t sub_y = 0;
+			uint8_t x = 0;
+			uint8_t y = 0;
+			uint16_t z = 0;
+			uint8_t level = 0;
+			uint8_t floor = 0;
+			bool operator==(const StaircaseMove& rhs) const = default;
+		};
+		StaircaseMove staircase_up;
+		StaircaseMove staircase_down;
+		// HandleGoddessStatue (floortypes.asm): stepping onto the statue's floor (standing on it,
+		// from a cell of another type: g_PrevGroundHeight) with health below the maximum shows
+		// visual effect statue_effect (DoVisualEffect's index), gives statue_health (AddHealth) and
+		// plays statue_sound (trap #0).
+		uint16_t statue_effect = 0;
+		uint16_t statue_health = 0;
+		uint16_t statue_sound = 0;
+
+		// SetPlayerArrivalZ (mapload.asm): how high the player arrives in the room LoadRoom_0
+		// loads, by how they came. Down a pit (mode 1), pit_drop under the room's top
+		// (g_RoomMaxHeight - pit_drop, subi.b: in a byte), falling at pit_fall_rate
+		// (move.w #pit_fall_rate,d2; its low byte goes into FallRate). Up a ladder (any mode
+		// but 0-2), climb_lift above the highest floor under them (addq.b: 1-8, in a byte), not
+		// falling. Carried up by a platform (mode 2), elevator_lift more than their height above
+		// the last room's top, over the floor of their cell (addi.b: in a byte).
+		struct Arrival
+		{
+			uint8_t pit_drop = 0;
+			uint8_t pit_fall_rate = 0;
+			uint8_t climb_lift = 0;
+			uint8_t elevator_lift = 0;
+			bool operator==(const Arrival& rhs) const = default;
+		};
+		Arrival arrival;
+
 		bool operator==(const PhysicsRules& rhs) const = default;
 	};
 
@@ -855,6 +914,12 @@ public:
 	//   collision:
 	//     non_hostile_test_blocks_permanent: true
 	//     overlapping_player_moves: test_non_hostile
+	//   floors:
+	//     nole_staircase:
+	//       up: {sub_y: 8, x: 17, y: 28, z: 112, level: 9, floor: 144}
+	//       down: {sub_y: 6, x: 17, y: 28, z: 112, level: 2, floor: 32}
+	//     goddess_statue: {effect: 5, health: 0xFFFF, sound: 0x5A}
+	//   arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1, elevator_lift: 7}
 	// overlapping_player_moves is test_non_hostile or untested. An empty map if there are no rules.
 	std::string GetPhysicsRulesYaml() const;
 	// Replaces the rules with those in the YAML, which must give every key (or be empty, if there
@@ -943,6 +1008,23 @@ public:
 	// are none). Refuses (returns false, changing nothing, with the reason in error if given)
 	// YAML that does not parse, adds a key, or holds types CheckEnemyAiTypes rejects.
 	bool ApplyEnemyAiTypesYaml(const std::string& yaml, std::string* error = nullptr);
+
+	// What the behaviour commands' handlers keep in their code (spritebehaviours.asm): the sound
+	// EB_ActivateSwitch plays (trap #0; dc.w SND_Switch), a sound command word. Read only: the
+	// same in every release.
+	struct BehaviourCodeRules
+	{
+		uint16_t switch_sound = 0;
+		bool operator==(const BehaviourCodeRules&) const = default;
+	};
+	// nullopt if EB_ActivateSwitch did not have the expected instructions when the project was
+	// loaded (a modified ROM or disassembly); GetBehaviourCodeRulesError says why.
+	const std::optional<BehaviourCodeRules>& GetBehaviourCodeRules() const;
+	const std::string& GetBehaviourCodeRulesError() const;
+	// The rules as YAML, e.g. for the US release:
+	//   switch_sound: 0x6C
+	// (with a comment saying what it is). An empty map if there are no rules.
+	std::string GetBehaviourCodeRulesYaml() const;
 
 	// Behaviour scripts by id, each under its canonical name (Behaviours::GetScriptName); the
 	// display name is GetBehaviourDisplayName. None if they couldn't be read when the project was
@@ -1081,6 +1163,8 @@ private:
 	bool RomPrepareInjectEquipmentRules(const Rom& rom);
 	bool RomLoadEnemyAiTypes(const Rom& rom);
 	bool AsmLoadEnemyAiTypes();
+	void RomLoadBehaviourCodeRules(const Rom& rom);
+	void AsmLoadBehaviourCodeRules();
 	bool AsmSaveEnemyAiTypes(const std::filesystem::path& dir);
 	bool RomPrepareInjectEnemyAiTypes(const Rom& rom);
 
@@ -1200,6 +1284,8 @@ private:
 	std::optional<std::vector<uint8_t>> m_enemy_ai_types;
 	std::optional<std::vector<uint8_t>> m_enemy_ai_types_orig;
 	std::string m_enemy_ai_types_error;
+	std::optional<BehaviourCodeRules> m_behaviour_code_rules;
+	std::string m_behaviour_code_rules_error;
 	// The colour pairs of SwordPalSwaps and ArmourPalSwaps when the rules were read.
 	std::size_t m_sword_palette_pairs = 0;
 	std::size_t m_armour_palette_pairs = 0;

@@ -1,0 +1,7 @@
+Index: 56
+Name: CryptRoom7Phase
+Test:
+  - entity: {slot: 0, hostile: false}
+  - entities: {slots: [1, 2, 3], all: {hostile: true}}
+Then:
+  - hide: [1, 2, 3]

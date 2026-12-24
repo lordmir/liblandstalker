@@ -1,0 +1,4 @@
+Index: 43
+Name: PlayerX15Sub8
+Test:
+  player: {x: 0x15, sub_x: 8}

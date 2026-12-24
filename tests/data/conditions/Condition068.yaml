@@ -1,0 +1,4 @@
+Index: 68
+Name: Sprite4HealthBelow100
+Test:
+  entity: {slot: 3, health: {max: 99}}

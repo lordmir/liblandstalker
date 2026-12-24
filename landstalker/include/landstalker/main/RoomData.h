@@ -285,11 +285,26 @@ public:
     std::vector<WarpList::Transition> GetSrcTransitions(uint16_t room) const;
     void SetTransitions(uint16_t room, const std::vector<WarpList::Transition>& data);
     void SetSrcTransitions(uint16_t room, const std::vector<WarpList::Transition>& data);
+    // Where each of GetTransitions(room)'s entries stands in RoomTransitionLookup (0 first), in
+    // the same order: the table's order, which CheckForRoomTransition depends on
+    std::vector<std::size_t> GetTransitionPositions(uint16_t room) const;
+    // Where SetTransitions(room, data) would put each of data's count entries, in data's order
+    std::vector<std::size_t> GetTransitionPositionsAfterSet(uint16_t room, std::size_t count) const;
+    // Empty if CheckForRoomTransition and GetOriginalRoomNum (roomwarps.asm), which give
+    // RoomTransitionLookup its meaning, were the stock code when the project loaded (from a ROM:
+    // the bytes, but for the table's two lea displacements; from the disassembly: the
+    // instructions), and every entry's flag bit was 0-7; else why not.
+    const std::string& GetRoomTransitionsError() const;
 
     bool IsShop(uint16_t room) const;
     void SetShop(uint16_t room, bool is_shop);
     bool IsTree(uint16_t room) const;
     void SetTree(uint16_t room, bool is_tree);
+    // The big-tree rooms (has_warp_tree): BigTreeLocations, which the tree-warp clearing room
+    // action scans with its own count (RoomActions::RomBigTreeCount). A ROM's code keeps that
+    // count: RefreshPendingWrites throws for another number of rooms. A disassembly's is written
+    // with the list (GameData::Save passes it to ScriptData).
+    std::size_t GetTreeCount() const;
     bool HasLifestockSaleFlag(uint16_t room) const;
     uint16_t GetLifestockSaleFlag(uint16_t room) const;
     void SetLifestockSaleFlag(uint16_t room, uint16_t flag);
@@ -478,6 +493,37 @@ public:
     // key, gives one twice, or holds values CheckRoomMusic rejects.
     bool ApplyRoomMusicYaml(const std::string& yaml, std::string* error = nullptr);
 
+    // What the code that applies the rooms' tile swaps keeps as its operands (CheckTreeWarpFlags,
+    // mapflagchanges.asm): as a room loads, an entry of the tree warp table for it applies the tree
+    // warp's swap (move.b #$08,d0: a swap id, the TileSwaps entry's trigger + 1, shifted left 3) if
+    // the gate flag (TestFlag FLAG_TREE_WARPS_OPEN) is set, and the entry's flag and the next.
+    // And whether DoTileSwap (spriterender.asm) zeroes g_PendingBlockCopies while it queues a
+    // swap's blocks (the FIX_TS_GLITCH build option: the US, European, German and French releases),
+    // so that an HBlank in the middle of it sends nothing; the Japanese release and the beta don't,
+    // so such an HBlank sends the copies queued before and empties the queue, and the count put
+    // back after has the next HBlank send, past the swap's later blocks, entries no longer queued
+    // (stray blocks on screen). Read only.
+    struct TileSwapRules
+    {
+        uint16_t tree_warp_gate_flag = 0;
+        uint8_t tree_warp_trigger = 0; // A TileSwap::trigger, 0-31
+        bool clears_pending_block_copies = true;
+        bool operator==(const TileSwapRules&) const = default;
+    };
+    // nullopt if CheckTreeWarpFlags or DoTileSwap's start did not have the expected instructions
+    // when the project was loaded (a modified ROM or disassembly; a disassembly whose build options
+    // don't say FIX_TS_GLITCH), or CheckTreeWarpFlags' swap id isn't one a TileSwaps entry can
+    // have (8 to $100, a multiple of 8); GetTileSwapRulesError says why.
+    const std::optional<TileSwapRules>& GetTileSwapRules() const;
+    const std::string& GetTileSwapRulesError() const;
+    // The rules as YAML, e.g. for the US release:
+    //   tree_warp:
+    //     gate_flag: 0x127
+    //     trigger: 0
+    //   clears_pending_block_copies: true
+    // (with comments saying what each is). An empty map if there are no rules.
+    std::string GetTileSwapRulesYaml() const;
+
     // The game's saved state as its code lays it out and keeps values for, the code's operands
     // and the save's RAM blocks (SaveGameRamPtrs, savegame.asm). Flags are ids, bit id & 7 of
     // byte id >> 3 of the flag RAM (g_Flags); items are item ids (an item entity's type -
@@ -516,6 +562,14 @@ public:
         // UpdateEkeEkeHUD: the HUD shows this item's count (move.b #ITM_EKEEKE,d0). Read only:
         // GetItem and the item routines refresh the HUD for their own items.
         uint8_t hud_item = 0;
+        // The ROM header's DebugModeEnable word ($FFFF in every release): not code, but the
+        // word the code's debug paths test (tst.w (DebugModeEnable).w), each in its own way:
+        // e.g. InitialiseSprites beeps for a Life Stock with no sold flag unless it is negative
+        // (bmi.s), and PlayerTalk opens the debug menu only while it is clear. Read from the
+        // header's two bytes in a ROM, and from the dc.w that defines its label in the
+        // disassembly (in whichever file the release's entry point includes that defines it);
+        // written back to both.
+        uint16_t debug_mode_enable = 0;
 
         bool operator==(const GameStateRules&) const = default;
     };
@@ -597,6 +651,7 @@ public:
     //     max_health_gain: 0x100
     //     health_gain: 0x100
     //   hud_item: 0
+    //   debug_mode_enable: 0xFFFF
     // (with comments saying what each is). An empty map if there are no rules.
     std::string GetGameStateRulesYaml() const;
     // Replaces the rules with those in the YAML, which must give every key once (or be empty, if
@@ -654,6 +709,7 @@ private:
     bool AsmLoadMiscData();
     bool AsmLoadRoomEffects();
     bool AsmLoadRoomMusic();
+    void AsmLoadTileSwapRules();
     bool AsmLoadGameState();
 
     bool RomLoadRoomData(const Rom& rom);
@@ -669,6 +725,9 @@ private:
     bool RomLoadMiscData(const Rom& rom);
     bool RomLoadRoomEffects(const Rom& rom);
     bool RomLoadRoomMusic(const Rom& rom);
+    void RomLoadTileSwapRules(const Rom& rom);
+    void RomCheckRoomTransitionCode(const Rom& rom);
+    void AsmCheckRoomTransitionCode();
     bool RomLoadGameState(const Rom& rom);
 
     bool AsmSaveMaps(const std::filesystem::path& dir);
@@ -826,6 +885,9 @@ private:
     std::optional<RoomMusic> m_room_music;
     std::optional<RoomMusic> m_room_music_orig;
     std::string m_room_music_error;
+    std::optional<TileSwapRules> m_tile_swap_rules;
+    std::string m_tile_swap_rules_error;
+    std::string m_room_transitions_error;
     std::optional<GameStateRules> m_game_state_rules;
     std::optional<GameStateRules> m_game_state_rules_orig;
     std::string m_game_state_rules_error;

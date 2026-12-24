@@ -1,0 +1,4 @@
+Index: 82
+Name: PlayerXAtLeast2CRow25
+Test:
+  player: {x: {min: 0x2C}, y: 0x25}

@@ -10,6 +10,8 @@
 #include <landstalker/script/ItemUseTable.h>
 #include <landstalker/script/ScriptTable.h>
 #include <landstalker/rooms/RoomIndexMap.h>
+#include <landstalker/behaviours/Conditions.h>
+#include <landstalker/rooms/RoomActions.h>
 
 namespace Landstalker {
 
@@ -92,6 +94,43 @@ public:
     std::shared_ptr<ItemUseTable> GetItemUse();
     void SetItemUse(const ItemUseTable& table);
 
+    // The conditions behaviour scripts' WaitForCondition waits on, read from the code (Conditions::ReadRom,
+    // ConditionCode.h; from a disassembly, the same templates matched against triggeractions.asm's
+    // text). None if they couldn't be read (GetConditionsError says why); the rest of the project
+    // loads regardless.
+    const std::optional<Conditions::ConditionMap>& GetConditions() const;
+    const std::string& GetConditionsError() const;
+    // Replaces them, refusing (false, with error set) any condition Conditions::Check refuses.
+    // Names aren't code: a condition's new Name becomes its trigger_action label at once (refused,
+    // changing nothing, if two conditions share a name or another label holds it), and a change of
+    // names alone writes nothing. Writing them back to a ROM takes new values only
+    // (Conditions::EncodeRom): RefreshPendingWrites throws, saying why, for anything else. A
+    // disassembly takes no code changes yet: Save(dir) throws before writing any file.
+    bool SetConditions(const Conditions::ConditionMap& conditions, std::string* error = nullptr);
+    // As the archive's files: conditions.yaml and Condition<NNN>.yaml (Conditions::AllToYaml), and
+    // back (Conditions::AllFromYaml: strict)
+    std::map<std::string, std::string> GetConditionsYaml() const;
+    bool ApplyConditionsYaml(const std::map<std::string, std::string>& files, std::string* error = nullptr);
+
+    // The room actions (rooms/room_actions.yaml), read from the code (RoomActions::ReadRom,
+    // RoomActionCode.h; from a disassembly, the same templates matched against
+    // customroomactions1.asm and customroomactions2.asm). None if they couldn't be read
+    // (GetRoomActionListError says why); the rest of the project loads regardless. A ROM takes new
+    // values only (RoomActions::EncodeRom): RefreshPendingWrites throws, saying why, for anything
+    // else. A disassembly takes any change its templates can write (RoomActions::WriteAsm):
+    // Save(dir) throws, before writing these files, for one they can't.
+    const std::optional<RoomActions::RoomActionList>& GetRoomActionList() const;
+    const std::string& GetRoomActionListError() const;
+    // Replaces them, refusing (false, with error set) a list RoomActions::Check refuses
+    bool SetRoomActionList(const RoomActions::RoomActionList& list, std::string* error = nullptr);
+    // As the archive's file (RoomActions::ToYaml), and back (RoomActions::FromYaml: strict)
+    std::string GetRoomActionsYaml(const RoomActions::Names& names) const;
+    bool ApplyRoomActionsYaml(const std::string& text, const RoomActions::RoomNames& rooms, std::string* error = nullptr);
+    // The tree-warp clearing's count of big-tree rooms as the code holds it (move.w #count-1,d7),
+    // and the count to write it with: RoomData's has_warp_tree rooms (GameData::Save sets it)
+    std::optional<int64_t> GetBigTreeCount() const;
+    void SetBigTreeCount(std::optional<int64_t> count);
+
     bool HasItemArticles() const;
     uint8_t GetItemArticle(uint8_t item) const;
     void SetItemArticle(uint8_t item, uint8_t article);
@@ -111,6 +150,17 @@ private:
     bool AsmLoadRoomActions();
     bool AsmLoadItemUse();
     bool AsmLoadItemArticles();
+
+    bool AsmLoadConditions();
+    bool AsmSaveConditions(const std::filesystem::path& dir);
+    bool RomLoadConditions(const Rom& rom);
+    bool RomPrepareInjectConditions(const Rom& rom);
+
+    bool AsmLoadRoomActionList();
+    bool RomLoadRoomActionList(const Rom& rom);
+    bool RomPrepareInjectRoomActionList(const Rom& rom);
+    bool RoomActionListChanged() const;
+    bool RoomActionTableChanged() const;
 
     bool RomLoadScript(const Rom& rom);
     bool RomLoadItemArticles(const Rom& rom);
@@ -196,6 +246,16 @@ private:
 
     std::shared_ptr<ItemUseTable> m_item_use;
     std::shared_ptr<ItemUseTable> m_item_use_orig;
+
+    std::optional<Conditions::ConditionMap> m_conditions;
+    std::optional<Conditions::ConditionMap> m_conditions_orig;
+    std::string m_conditions_error;
+
+    std::optional<RoomActions::RoomActionList> m_room_action_list;
+    std::optional<RoomActions::RoomActionList> m_room_action_list_orig;
+    std::string m_room_action_list_error;
+    std::optional<int64_t> m_big_tree_count;
+    std::optional<int64_t> m_big_tree_count_target;
 
     std::optional<std::vector<uint8_t>> m_itemarticles;
     std::optional<std::vector<uint8_t>> m_itemarticles_orig;

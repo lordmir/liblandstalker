@@ -1,0 +1,4 @@
+Index: 128
+Name: PlayerAt2116ZAtLeastA0
+Test:
+  player: {cell: [0x21, 0x16], z: {min: 0xA0}}

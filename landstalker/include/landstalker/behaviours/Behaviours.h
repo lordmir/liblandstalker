@@ -74,16 +74,16 @@ public:
         RUN_SPECIAL_AI             = 0x2B,
         FOLLOW_PLAYER_NO_JUMP      = 0x2C,
         LOOT                       = 0x2D, // engine state: dropped money bag/item box
-        SHOP_ITEM                  = 0x2E,
-        THROWN_SHOP_ITEM           = 0x2F, // engine state: $10 for a shop item
+        ITEM                       = 0x2E,
+        THROWN_ITEM                = 0x2F, // engine state: $10 for an item ($2E)
         MOVE_UP_RELATIVE           = 0x30,
         MOVE_DOWN_RELATIVE         = 0x31,
-        PUT_DOWN_SHOP_ITEM         = 0x32, // engine state: $16 for a shop item
+        PUT_DOWN_ITEM              = 0x32, // engine state: $16 for an item ($2E)
         FLEE_PLAYER                = 0x33,
         PLAYBACK_INPUT             = 0x34,
         RESET_PLAYBACK             = 0x35,
         WAIT_FOR_CONDITION         = 0x36,
-        PAUSE_4S                   = 0x37,
+        LOCK_PLAYER_INPUT          = 0x37,
         ENABLE_GRAVITY             = 0x38,
         DISABLE_GRAVITY            = 0x39,
         MOVE_UP_TIMED              = 0x3A,
@@ -222,7 +222,7 @@ public:
     static void Validate(const Command& cmd, int command_count = -1);
 
     // True if the game can run past the script's last command: no handler stops it there (the
-    // commands that never advance are GoToInstruction, RunSpecialAI, Loot, ShopItem,
+    // commands that never advance are GoToInstruction, RunSpecialAI, Loot, Item,
     // DespawnEntity, SpecialAnimation, ProjectileLevel, the four engine-state object commands
     // and Pause 0), so LoadNextCmd moves on into the next script's bytes and runs them. An
     // empty script falls through at once. Follows gotos; tolerates invalid ones (an editor may

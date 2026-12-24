@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <landstalker/misc/Labels.h>
 #include <filesystem>
+#include <random>
 #include <string>
 
 using namespace Landstalker;
@@ -9,6 +10,11 @@ class LabelsTest : public ::testing::Test {
 protected:
     void SetUp() override {
         Labels::InitDefaults();
+        // One file per case and run: ctest runs each case in its own process, in parallel with -j,
+        // and other builds' runs may share the temp folder.
+        temp_path = (std::filesystem::temp_directory_path() /
+            ("landstalker_labels_test_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) +
+             "_" + std::to_string(std::random_device{}()) + ".yaml")).string();
     }
 
     void TearDown() override {
@@ -17,12 +23,12 @@ protected:
         Labels::InitDefaults();
     }
 
-    static std::string TempPath() {
-        return (std::filesystem::temp_directory_path() / "landstalker_labels_test.yaml").string();
+    const std::string& TempPath() const {
+        return temp_path;
     }
 
     // Saves, wipes the table, reloads, and hands back whatever survived.
-    static std::optional<std::wstring> RoundTrip(const std::wstring& category, int id) {
+    std::optional<std::wstring> RoundTrip(const std::wstring& category, int id) const {
         Labels::SaveData(TempPath());
         Labels::InitDefaults();
         Labels::LoadData(TempPath());
@@ -32,6 +38,9 @@ protected:
     // Ids well clear of the defaults, and paths that cannot collide with them - IsValid
     // enforces uniqueness against every existing label, parent paths included.
     static constexpr int TEST_ID = 900;
+
+private:
+    std::string temp_path;
 };
 
 TEST_F(LabelsTest, PlainLabelRoundTrips) {

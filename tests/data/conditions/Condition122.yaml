@@ -1,0 +1,4 @@
+Index: 122
+Name: PlayerBox1611Z38
+Test:
+  player: {x: [0x16, 0x17], y: [0x11, 0x12], z: 0x38}

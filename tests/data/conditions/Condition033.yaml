@@ -1,0 +1,15 @@
+Index: 33
+Name: Sprite2OnWhichSprite
+Cases:
+  - when:
+      entity: {slot: 1, standing_on: 2}
+    do:
+      - set_flag: 0x009  # SCRATCH_BIT1
+  - when:
+      entity: {slot: 1, standing_on: 3}
+    do:
+      - set_flag: 0x00A  # SCRATCH_BIT2
+  - when:
+      entity: {slot: 1, standing_on: 4}
+    do:
+      - set_flag: 0x00B  # SCRATCH_BIT3

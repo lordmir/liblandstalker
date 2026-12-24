@@ -16,6 +16,8 @@ namespace Landstalker {
 using ByteVector = std::vector<uint8_t>;
 using ByteVectorPtr = std::shared_ptr<ByteVector>;
 using ConstByteVectorPtr = std::shared_ptr<const ByteVector>;
+// Each write's name is a RomOffsets section or address, or "Name@XXXXXX": bytes at their own
+// address (hex), as a value written in place in code (RoomActions::EncodeRom)
 using PendingWrites = std::vector<std::pair<std::string, ConstByteVectorPtr>>;
 
 class DataManager

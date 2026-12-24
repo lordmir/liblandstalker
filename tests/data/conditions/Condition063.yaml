@@ -1,0 +1,4 @@
+Index: 63
+Name: PlayerZ20Floor20
+Test:
+  player: {z: 0x20, floor: 0x20}

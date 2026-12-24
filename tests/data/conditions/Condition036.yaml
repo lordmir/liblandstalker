@@ -1,0 +1,4 @@
+Index: 36
+Name: PlayerExact121B88
+Test:
+  player: {cell: [0x12, 0x1B], sub_x: 8, sub_y: 8}

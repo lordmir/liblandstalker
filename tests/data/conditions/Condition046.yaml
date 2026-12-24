@@ -1,0 +1,4 @@
+Index: 46
+Name: PlayerRow19Floor20
+Test:
+  player: {y: 0x19, floor: 0x20}

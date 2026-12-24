@@ -1,0 +1,4 @@
+Index: 58
+Name: HasArmlet
+Test:
+  item: {id: 0x1F, carried: true}

@@ -1,0 +1,362 @@
+# The room actions' templates' patterns, one per code shape (gen_room_action_templates.py), keyed
+# by the shape's first entry (E00: the chain's first branch). Each gives:
+#   ids:       the entries of that shape (checked against the code)
+#   pattern:   the entry as rooms/room_actions.yaml holds it (docs/assets_format.md), without its
+#              room or original_room (the guard's), in its normal form, with holes as the
+#              conditions' (condition_templates.yaml): "=name", "=name:facing". "=guard" is the
+#              guard's value: the tree-warp clearing's music.
+#   read, write, where, alias: as the conditions' (condition_templates.yaml)
+#   preferred: true for the shape a new entry is written with when another shape gives the same
+#              YAML (the absolute writes, which the tree-warp clearing's a5 can't reach)
+# The generator adds the binders of sprite addresses (slot seN from address eN) and of Sprite1
+# (a0) offsets (sdN from dN).
+# The code's limits are each a where: a slot is 0-14; a word or a byte the code writes or tests
+# fixed is written fixed (write) and read back fixed, so a value the code can't hold is refused.
+
+E00:
+  ids: [E00]
+  pattern: |
+    continue: true
+    do:
+      - clear_flag: =f1
+
+E01:
+  ids: [E01]
+  read: [[ymax, "y2-1"]]
+  write: [[y2, "ymax+1"]]
+  where:
+    - ["k1>=0&&k1<=14&&k2>=0&&k2<=14", "names a sprite slot past the game's 15 (0-14)"]
+    - ["ymax>=y1", "tests a range the code holds as y < low or y >= high + 1 (low must not be past high)"]
+  pattern: |
+    if: {not: {player: {y: [=y1, =ymax]}}}
+    then:
+      - hide: [=k1, =k2]
+
+E02:
+  ids: [E02]
+  write: [[v1, "0xFFFF"]]
+  pattern: |
+    if: {flags: {clear: [=f1]}}
+    then:
+      - end_list: =se1
+
+E03:
+  ids: [E03]
+  write: [[v1, "0xFFFF"]]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - end_list: =se1
+
+E04:
+  ids: [E04]
+  alias: {se2: se1}
+  read: [[cx, "v1>>8"], [cy, "v1&255"]]
+  write: [[v1, "cx*256+cy"]]
+  preferred: true
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =se1, cell: [=cx, =cy], z: 0}}
+
+E05:
+  ids: [E05]
+  where:
+    - ["k1>=0&&k1<=14&&k2>=0&&k2<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {player: {y: =y1}}
+    then:
+      - hide: [=k2]
+    else:
+      - hide: [=k1]
+
+E06:
+  ids: [E06, E07]
+  where:
+    - ["k1>=0&&k1<=14&&k2>=0&&k2<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {player: {y: {min: =y1}}}
+    then:
+      - hide: [=k2]
+    else:
+      - hide: [=k1]
+
+E08:
+  ids: [E08]
+  read:
+    - [flag0, "fb1*8+7"]
+    - [cx1, "v1>>8"]
+    - [cy1, "v1&255"]
+    - [cx2, "v2>>8"]
+    - [cy2, "v2&255"]
+    - [cx3, "v3>>8"]
+    - [cy3, "v3&255"]
+    - [fa2, "q2>>6"]
+    - [fa3, "q3>>6"]
+  write:
+    - [fb1, "flag0>>3"]
+    - [v1, "cx1*256+cy1"]
+    - [v2, "cx2*256+cy2"]
+    - [v3, "cx3*256+cy3"]
+    - [q1, "0xC0"]
+    - [q2, "fa2<<6"]
+    - [q3, "fa3<<6"]
+  where:
+    - ["(flag0&7)==7", "tests its flag as the top bit of its byte (tst.b; bpl): the flag must be 8n + 7"]
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+    - ["fa2>=0&&fa2<=3&&fa3>=0&&fa3<=3", "must be a facing"]
+  pattern: |
+    if: {flags: {set: [=flag0]}}
+    then:
+      - hide: [=k1]
+      - set: {entity: {slot: =se1, cell: [=cx1, =cy1]}}
+      - if: {flags: {clear: [=f1]}}
+        then:
+          - set: {entity: {slot: =se1, facing: NE}}
+          - set: {entity: {slot: =se2, cell: [=cx2, =cy2], facing: NW}}
+        else:
+          - set: {entity: {slot: =se1, facing: =fa2:facing}}
+          - set: {entity: {slot: =se3, cell: [=cx3, =cy3], facing: =fa3:facing}}
+
+E09:
+  ids: [E09, E11, E35]
+  read: [[cx, "q1>>8"], [cy, "q1&255"]]
+  write: [[q1, "cx*256+cy"]]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, cell: [=cx, =cy], z: =q2}}
+
+E10:
+  ids: [E10, E22, E23]
+  read: [[cx, "q1>>8"], [cy, "q1&255"]]
+  write: [[q1, "cx*256+cy"]]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, cell: [=cx, =cy]}}
+
+E12:
+  ids: [E12, E18]
+  read: [[cx1, "q1>>8"], [cy1, "q1&255"], [cx2, "q2>>8"], [cy2, "q2&255"]]
+  write: [[q1, "cx1*256+cy1"], [q2, "cx2*256+cy2"]]
+  where:
+    - ["k1>=0&&k1<=14&&k2>=0&&k2<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, cell: [=cx1, =cy1]}}
+      - set: {entity: {slot: =k2, cell: [=cx2, =cy2]}}
+
+E13:
+  ids: [E13]
+  read: [[all8, "flags(fb1,v1)"]]
+  write: [[fb1, "fbyte(all8)"], [v1, "fmask(all8)"], [q1, "0xFFFF"]]
+  where:
+    - ["fbyte(all8)>=0&&fmask(all8)==255", "tests all eight flags of one byte (cmpi.b #$FF): the list must be a byte's eight flags"]
+    - ["k1>=0&&k1<=14&&k2>=0&&k2<=14&&k3>=0&&k3<=14&&k4>=0&&k4<=14&&k5>=0&&k5<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flags: {set: =all8}}
+    then:
+      - set_flag: =f1
+      - if: {player: {x: {min: =x1}}}
+        then:
+          - hide: [=k1, =k2]
+        else:
+          - if: {flags: {clear: [=f2]}}
+            then:
+              - hide: [=k3, =k4]
+            else:
+              - end_list: =k5
+    else:
+      - end_list: =k5
+
+E14:
+  ids: [E14]
+  read: [[cx, "q1>>8"], [cy, "q1&255"]]
+  write: [[q1, "cx*256+cy"]]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+    - ["q3>=0&&q3<=3", "must be a facing"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, cell: [=cx, =cy], z: =q2, facing: =q3:facing}}
+
+E15:
+  ids: [E15, E19]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, z: =q1}}
+
+E16:
+  ids: [E16]
+  read: [[cx, "q1>>8"], [cy, "q1&255"]]
+  write: [[q1, "cx*256+cy"]]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {any: [{flags: {clear: [=f1]}}, {flags: {set: [=f2]}}]}
+    then:
+      - hide: [=k1]
+    else:
+      - if: {flags: {set: [=f3]}}
+        then:
+          - set: {entity: {slot: =k1, cell: [=cx, =cy]}}
+
+E17:
+  ids: [E17]
+  write: [[m1, "0xC0"]]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+    - ["q1>=0&&q1<=3", "must be a facing"]
+  pattern: |
+    if:
+      - flags: {clear: [=f1]}
+      - player: {x: {max: =x1}, facing: NE}
+    then:
+      - set: {entity: {slot: =k1, facing: =q1:facing, behaviour_word: 0}}
+
+E20:
+  ids: [E20]
+  read:
+    - [lowbit, "log2(m1&-m1)"]
+    - [low, "fb1*8+log2(m1&-m1)"]
+    - [bits, "log2((m1>>log2(m1&-m1))+1)"]
+    - [min, "c1>>log2(m1&-m1)"]
+  write:
+    - [fb1, "low>>3"]
+    - [m1, "((1<<bits)-1)<<(low&7)"]
+    - [c1, "min<<(low&7)"]
+  where:
+    - ["bits>=1&&(low&7)+bits<=8", "tests flags the code reads as one byte (andi.b): low to low + bits - 1 must be in one byte"]
+    - ["min>=1&&min<(1<<bits)", "tests value >= min (cmpi.b; bcs): min must be 1 to the largest the flags hold"]
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flag_number: {low: =low, bits: =bits, value: {min: =min}}}
+    then:
+      - set: {entity: {slot: =k1, z: =q1}}
+
+E21:
+  ids: [E21]
+  write: [[v1, "0x7F"], [v2, "0x7F"], [v3, "0x7F"], [v4, "0x7F"], [v5, "0x7F"], [v6, "0x7F"], [v7, "0x7F"], [v8, "0x7F"]]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entities: {slots: [=sd1, =sd2, =sd3, =sd4, 0, =sd5, =sd6, =sd7], parked: x}}
+    else:
+      - if: {flags: {clear: [=f2]}}
+        then:
+          - set: {entities: {slots: [0, =sd5, =sd6, =sd7], parked: x}}
+        else:
+          - set: {entities: {slots: [=sd1, =sd2, =sd3, =sd4], parked: x}}
+
+E24:
+  ids: [E24]
+  read: [[scan, "n1+1"]]
+  write: [[n1, "scan-1"]]
+  where:
+    - ["scan>=1&&scan<=15", "scans the game's 15 slots at most (moveq #scan - 1,d7)"]
+  pattern: |
+    tree_warp_clearing: {music: =guard, flag: =f1, scan: =scan}
+
+E25:
+  ids: [E25, E26]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, hidden: false}}
+
+E27:
+  ids: [E27]
+  alias:
+    sd5: sd1
+    sd6: sd2
+    sd7: sd3
+    sd8: sd4
+    sd9: sd1
+    sd10: sd2
+    sd11: sd3
+    sd12: sd4
+    sd13: sd1
+    sd14: sd2
+    sd15: sd3
+    sd16: sd4
+    sd17: sd1
+    sd18: sd2
+    sd19: sd3
+    sd20: sd4
+    sd21: sd1
+    sd22: sd2
+    sd23: sd3
+    sd24: sd4
+  write:
+    - [v2, "v1"]
+    - [v3, "v1"]
+    - [v4, "v1"]
+    - [v6, "v5"]
+    - [v7, "v5"]
+    - [v8, "v5"]
+    - [v9, "0x60"]
+    - [v10, "0x60"]
+    - [v11, "0x60"]
+    - [v12, "0x60"]
+    - [v14, "v13"]
+    - [v15, "v13"]
+    - [v16, "v13"]
+    - [v18, "v17"]
+    - [v19, "v17"]
+    - [v20, "v17"]
+  pattern: |
+    if: {not: {pad: {port: 2, state: =c1}}}
+    then:
+      - retype: {slots: [=sd1, =sd2, =sd3, =sd4], type: =v5, graphic: =v1, palette: 3, height: =v13, rotation_and_size: =v17}
+
+E28:
+  ids: [E28]
+  read: [[cx, "q1>>8"], [cy, "q1&255"]]
+  write: [[q1, "cx*256+cy"]]
+  where:
+    - ["k1>=0&&k1<=14", "names a sprite slot past the game's 15 (0-14)"]
+    - ["q2>=0&&q2<=3", "must be a facing"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, cell: [=cx, =cy], facing: =q2:facing}}
+
+E29:
+  ids: [E29]
+  read: [[cx1, "q1>>8"], [cy1, "q1&255"], [cx2, "q3>>8"], [cy2, "q3&255"], [cx3, "q5>>8"], [cy3, "q5&255"]]
+  write: [[q1, "cx1*256+cy1"], [q3, "cx2*256+cy2"], [q5, "cx3*256+cy3"]]
+  where:
+    - ["k1>=0&&k1<=14&&k2>=0&&k2<=14&&k3>=0&&k3<=14", "names a sprite slot past the game's 15 (0-14)"]
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =k1, cell: [=cx1, =cy1], z: =q2}}
+      - set: {entity: {slot: =k2, cell: [=cx2, =cy2], z: =q4}}
+      - set: {entity: {slot: =k3, cell: [=cx3, =cy3]}}
+
+E30:
+  ids: [E30, E31, E32, E33]
+  preferred: true
+  pattern: |
+    if: {flags: {set: [=f1]}}
+    then:
+      - set: {entity: {slot: =se1, hidden: false}}
+
+E34:
+  ids: [E34]
+  pattern: |
+    if: {playback: {word: =pb1}}
+    then:
+      - set: {playback: {word: 0}}

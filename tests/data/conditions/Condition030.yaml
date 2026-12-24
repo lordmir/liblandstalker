@@ -1,0 +1,4 @@
+Index: 30
+Name: NothingStandsOnMe_2
+Test:
+  bodies: {none: {standing_on: self}}

@@ -1,0 +1,4 @@
+Index: 78
+Name: PlayerRow0FXAtLeast12
+Test:
+  player: {x: {min: 0x12}, y: 0x0F}

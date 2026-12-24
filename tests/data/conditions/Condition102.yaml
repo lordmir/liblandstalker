@@ -1,0 +1,4 @@
+Index: 102
+Name: PlayerX15_16Row10
+Test:
+  player: {x: [0x15, 0x16], y: 0x10}

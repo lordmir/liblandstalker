@@ -1,0 +1,4 @@
+Index: 31
+Name: Sprite2OnSprite3to5
+Test:
+  entity: {slot: 1, standing_on: [2, 3, 4]}

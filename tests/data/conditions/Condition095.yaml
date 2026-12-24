@@ -1,0 +1,4 @@
+Index: 95
+Name: ScratchFlags0to3Set
+Test:
+  flags: {set: [0x008, 0x009, 0x00A, 0x00B]}  # SCRATCH_EVENT_DONE, SCRATCH_BIT1, SCRATCH_BIT2, SCRATCH_BIT3

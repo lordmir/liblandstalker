@@ -1,0 +1,7 @@
+Index: 22
+Name: GoddessStatueStep
+Test:
+  player: {cell: [0x18, 0x19], sub_x: {max: 6}}
+Then:
+  - sound: 0x59  # <59> Rumble
+  - set: {self: {not_solid: false}}

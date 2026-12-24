@@ -1,0 +1,5 @@
+Index: 105
+Name: WholesalerCounter
+Test:
+  - flags: {clear: [0x154]}  # WHOLESALER_STOCK_ALL
+  - player: {x: [0x22, 0x24], y: 0x20, z: {min: 0x40}, facing: NE}

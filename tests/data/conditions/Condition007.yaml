@@ -1,0 +1,4 @@
+Index: 7
+Name: PlayerOnRow0F
+Test:
+  player: {y: 0x0F}

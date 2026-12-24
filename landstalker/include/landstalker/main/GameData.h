@@ -142,6 +142,8 @@ public:
     std::shared_ptr<Tilemap2DEntry> GetTilemap(const std::string& name) const;
 
 private:
+    // Passes RoomData's big-tree count to ScriptData (the tree-warp clearing's scan) before a save
+    void SyncBigTreeCount();
     template <class Source>
     bool OpenManagers(const Source& source, const std::string& from, bool partial);
     template <class Manager, class Source>

@@ -1,0 +1,12 @@
+Index: 54
+Name: JimBrightAreaLatch
+Cases:
+  - when:
+      flags: {set: [0x0AC]}  # CRYPT_GHOST_JIM_BRIGHT
+    result: not_met
+  - when:
+      player: {cell: {one_of: [[0x13, 0x17], [0x14, 0x16], [0x13, 0x15], [0x13, 0x13], [0x14, 0x12], [0x13, 0x11]]}}
+    do:
+      - set_flag: 0x0AC  # CRYPT_GHOST_JIM_BRIGHT
+    result: not_met
+Otherwise: met

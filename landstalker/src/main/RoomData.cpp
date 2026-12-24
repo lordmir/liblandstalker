@@ -1,5 +1,6 @@
 #include <landstalker/main/RoomData.h>
 
+#include <array>
 #include <set>
 #include <cassert>
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <landstalker/misc/Literals.h>
 #include <landstalker/misc/Labels.h>
 #include "CodeShape.h"
+#include <landstalker/rooms/RoomActionCode.h>
 
 
 namespace Landstalker {
@@ -212,6 +214,8 @@ RoomData::RoomData(const std::filesystem::path& asm_file)
     AsmLoadRoomEffects();
     AsmLoadGameState();
     AsmLoadRoomMusic();
+    AsmLoadTileSwapRules();
+    AsmCheckRoomTransitionCode();
     CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
     ResetTilesetDefaultPalettes();
@@ -264,6 +268,8 @@ RoomData::RoomData(const Rom& rom)
     RomLoadRoomEffects(rom);
     RomLoadGameState(rom);
     RomLoadRoomMusic(rom);
+    RomLoadTileSwapRules(rom);
+    RomCheckRoomTransitionCode(rom);
     CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
     ResetTilesetDefaultPalettes();
@@ -2350,6 +2356,21 @@ void RoomData::SetSrcTransitions(uint16_t room, const std::vector<WarpList::Tran
     m_warps.SetSrcTransitionsForRoom(room, data);
 }
 
+std::vector<std::size_t> RoomData::GetTransitionPositions(uint16_t room) const
+{
+    return m_warps.GetAllTransitionPositionsForRoom(room);
+}
+
+std::vector<std::size_t> RoomData::GetTransitionPositionsAfterSet(uint16_t room, std::size_t count) const
+{
+    return m_warps.GetTransitionPositionsAfterUpdate(room, count);
+}
+
+const std::string& RoomData::GetRoomTransitionsError() const
+{
+    return m_room_transitions_error;
+}
+
 bool RoomData::IsShop(uint16_t room) const
 {
     return m_shop_list.count(room) > 0;
@@ -2370,6 +2391,11 @@ void RoomData::SetShop(uint16_t room, bool is_shop)
 bool RoomData::IsTree(uint16_t room) const
 {
     return m_big_tree_list.count(room) > 0;
+}
+
+std::size_t RoomData::GetTreeCount() const
+{
+    return m_big_tree_list.size();
 }
 
 void RoomData::SetTree(uint16_t room, bool is_tree)
@@ -4175,6 +4201,19 @@ bool RoomData::RomPrepareInjectGfxSwapData(const Rom& rom)
 
 bool RoomData::RomPrepareInjectMiscData(const Rom& rom)
 {
+    // The tree-warp clearing room action scans BigTreeLocations with its own count (move.w
+    // #count-1,d7, DoCustomRoomActions): a ROM's code keeps it, so the list keeps its length
+    if (m_big_tree_list != m_big_tree_list_orig)
+    {
+        const auto count = RoomActions::RomBigTreeCount(rom);
+        if (count && static_cast<int64_t>(m_big_tree_list.size()) != *count)
+        {
+            throw std::runtime_error(StrPrintf("has_warp_tree: %zu rooms are big-tree rooms, and the ROM's tree-warp clearing "
+                "(DoCustomRoomActions) scans %lld: a ROM's code keeps its count. Keep %lld big-tree rooms, or change them in a "
+                "disassembly project or an assets archive.", m_big_tree_list.size(), static_cast<long long>(*count),
+                static_cast<long long>(*count)));
+        }
+    }
     auto shop_bytes = std::make_shared<ByteVector>(EncodeFromSet(m_shop_list, true));
     auto lifestock_bytes = std::make_shared<ByteVector>(EncodeFromMap(m_lifestock_sold_flags));
     auto tree_bytes = std::make_shared<ByteVector>(EncodeFromSet(m_big_tree_list, false));
@@ -6198,6 +6237,82 @@ std::vector<RamBlock> ReadAsmSaveBlocks(const std::vector<std::string>& lines, c
     throw fail();
 }
 
+// DebugModeEnable, the ROM header's word (RomLabels::Rooms::STATE_DEBUG_MODE_ENABLE): its section's
+// two bytes
+uint32_t RomDebugModeEnableAddress(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    if (!rom.section_exists(L::STATE_DEBUG_MODE_ENABLE) || rom.get_section(L::STATE_DEBUG_MODE_ENABLE).size() != 2)
+    {
+        throw std::runtime_error("this library has no address for the ROM header's " + L::STATE_DEBUG_MODE_ENABLE);
+    }
+    return rom.get_section(L::STATE_DEBUG_MODE_ENABLE).begin;
+}
+
+// Where the disassembly defines DebugModeEnable: the file (from the base path) of the first include
+// of the release's entry point whose label line defines it, the line and its dc.w, and the value
+struct AsmHeaderWord
+{
+    std::string file;
+    AsmSource::CodeLine code;
+    uint16_t value = 0;
+};
+
+// The DebugModeEnable definition in lines (a file's): its dc.w, or nullopt if no line defines the
+// label. Throws if the line isn't one word the defines evaluate.
+std::optional<std::pair<AsmSource::CodeLine, uint16_t>> FindAsmDebugModeEnable(const std::vector<std::string>& lines,
+    const CS::Defines& defines, const std::string& file)
+{
+    const std::string& label = RomLabels::Rooms::STATE_DEBUG_MODE_ENABLE;
+    for (std::size_t i = 0; i < lines.size(); ++i)
+    {
+        std::string name;
+        if (!IsLabelLine(lines[i], &name) || name != label)
+        {
+            continue;
+        }
+        // The label's column blanked, so that the operand's place is the line's
+        const std::string text = std::string(name.size() + 1, ' ') + lines[i].substr(name.size() + 1);
+        const auto code = AsmSource::ParseCodeLine(text, i);
+        const int64_t value = code && code->mnemonic == "dc.w" && code->operands.size() == 1 ? CS::Evaluate(code->operands[0], defines) : -1;
+        if (value < 0 || value > 0xFFFF)
+        {
+            throw std::runtime_error(label + " (" + file + ") isn't defined as one word (dc.w)");
+        }
+        return std::pair{ *code, static_cast<uint16_t>(value) };
+    }
+    return std::nullopt;
+}
+
+AsmHeaderWord ReadAsmDebugModeEnable(const std::filesystem::path& main_asm, const std::filesystem::path& base,
+    const CS::Defines& defines)
+{
+    const auto lines = AsmSource::ReadLines(main_asm);
+    for (std::size_t i = 0; i < lines.size(); ++i)
+    {
+        // Its includes, each its own line (some after a label, as Defines: is)
+        std::string name;
+        const std::string text = IsLabelLine(lines[i], &name) ? std::string(name.size() + 1, ' ') + lines[i].substr(name.size() + 1)
+                                                              : lines[i];
+        const auto code = AsmSource::ParseCodeLine(text, i);
+        if (!code || code->mnemonic != "include" || code->operands.size() != 1 || code->operands[0].size() < 2 ||
+            code->operands[0].front() != '"' || code->operands[0].back() != '"')
+        {
+            continue;
+        }
+        const std::string file = code->operands[0].substr(1, code->operands[0].size() - 2);
+        if (!std::filesystem::exists(base / file))
+        {
+            continue;
+        }
+        if (const auto found = FindAsmDebugModeEnable(AsmSource::ReadLines(base / file), defines, file))
+        {
+            return { file, found->first, found->second };
+        }
+    }
+    throw std::runtime_error(main_asm.filename().string() + " includes no file that defines " + RomLabels::Rooms::STATE_DEBUG_MODE_ENABLE);
+}
+
 const RamBlock& SaveBlock(const std::vector<RamBlock>& blocks, int64_t address, const std::string& what)
 {
     const auto it = std::find_if(blocks.cbegin(), blocks.cend(), [&](const RamBlock& block) { return block.address == address; });
@@ -6434,6 +6549,7 @@ const char* const STATE_ITEM_KEY = "item";
 const char* const STATE_MAX_HEALTH_GAIN_KEY = "max_health_gain";
 const char* const STATE_HEALTH_GAIN_KEY = "health_gain";
 const char* const STATE_HUD_ITEM_KEY = "hud_item";
+const char* const STATE_DEBUG_MODE_ENABLE_KEY = "debug_mode_enable";
 const char* const NEW_LOCATION_KEY = "location";
 const char* const NEW_HEALTH_KEY = "health";
 const char* const NEW_MAX_HEALTH_KEY = "max_health";
@@ -6628,6 +6744,9 @@ std::string RoomData::GetGameStateRulesYaml() const
         out << YAML::EndMap;
         out << YAML::Key << STATE_HUD_ITEM_KEY << YAML::Value << static_cast<int>(r.hud_item);
         out << YAML::Comment("UpdateEkeEkeHUD: the HUD shows this item's count");
+        out << YAML::Key << STATE_DEBUG_MODE_ENABLE_KEY << YAML::Value << WordHex(r.debug_mode_enable);
+        out << YAML::Comment("DebugModeEnable, the ROM header's word: the debug paths test it (e.g. the Life Stock alarm "
+            "unless negative, the debug menu while clear)");
     }
     out << YAML::EndMap;
     return std::string(out.c_str()) + "\n";
@@ -6656,7 +6775,7 @@ bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* err
         {
             RequireStateKeys(root, "The game state's rules", { STATE_FLAGS_KEY, STATE_INVENTORY_ITEMS_KEY, STATE_CHESTS_KEY,
                 STATE_ROOMS_VISITED_KEY, STATE_ROOM_LOAD_KEY, STATE_GOLD_LIMIT_KEY, STATE_SWORD_CHARGE_KEY, STATE_LIFE_STOCK_KEY,
-                STATE_HUD_ITEM_KEY });
+                STATE_HUD_ITEM_KEY, STATE_DEBUG_MODE_ENABLE_KEY });
             const auto& load = root[STATE_ROOM_LOAD_KEY];
             RequireStateKeys(load, STATE_ROOM_LOAD_KEY, { STATE_SCRATCH_KEY, STATE_DUEL_FLAG_KEY });
             const auto& life = root[STATE_LIFE_STOCK_KEY];
@@ -6675,6 +6794,8 @@ bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* err
                 "life_stock.max_health_gain", 0xFFFF));
             r.life_stock_health_gain = static_cast<uint16_t>(ReadStateNumber(life[STATE_HEALTH_GAIN_KEY], "life_stock.health_gain", 0xFFFF));
             r.hud_item = static_cast<uint8_t>(ReadStateNumber(root[STATE_HUD_ITEM_KEY], STATE_HUD_ITEM_KEY, 0xFF));
+            r.debug_mode_enable = static_cast<uint16_t>(ReadStateNumber(root[STATE_DEBUG_MODE_ENABLE_KEY],
+                STATE_DEBUG_MODE_ENABLE_KEY, 0xFFFF));
             rules = r;
         }
     }
@@ -6919,6 +7040,7 @@ bool RoomData::RomLoadGameState(const Rom& rom)
             values[shape] = CS::ReadRom(rom, *shape);
         }
         auto rules = MakeGameStateRules(ReadRomSaveBlocks(rom), values);
+        rules.debug_mode_enable = rom.read<uint16_t>(RomDebugModeEnableAddress(rom));
         if (const auto problem = GameStateRulesProblem(rules))
         {
             throw std::runtime_error(*problem);
@@ -6977,6 +7099,11 @@ bool RoomData::RomPrepareInjectGameState(const Rom& rom)
             }
             ReadRomSaveBlocks(rom);
             PutGameStateRules(*m_game_state_rules, values);
+            // The header's word, big-endian
+            RomDebugModeEnableAddress(rom);
+            const uint16_t debug = m_game_state_rules->debug_mode_enable;
+            m_pending_writes.push_back({ RomLabels::Rooms::STATE_DEBUG_MODE_ENABLE, std::make_shared<ByteVector>(ByteVector{
+                static_cast<uint8_t>(debug >> 8), static_cast<uint8_t>(debug & 0xFF) }) });
         }
         if (m_new_game_rules)
         {
@@ -7029,6 +7156,7 @@ bool RoomData::AsmLoadGameState()
             values[shape] = CS::ReadAsm(lines(shape->file), *shape, defines);
         }
         auto rules = MakeGameStateRules(ReadAsmSaveBlocks(lines(L::STATE_SAVE_CODE_FILE), defines), values);
+        rules.debug_mode_enable = ReadAsmDebugModeEnable(GetAsmFilename(), GetBasePath(), defines).value;
         if (const auto problem = GameStateRulesProblem(rules))
         {
             throw std::runtime_error(*problem);
@@ -7127,12 +7255,418 @@ bool RoomData::AsmSaveGameState(const std::filesystem::path& dir)
                 return changed;
             }) && ok;
         }
+        if (state)
+        {
+            // The header's DebugModeEnable, where the release's entry point's includes define it:
+            // its dc.w's operand, in hex as the disassembly writes it
+            const auto header = ReadAsmDebugModeEnable(GetAsmFilename(), GetBasePath(), defines);
+            const uint16_t value = m_game_state_rules->debug_mode_enable;
+            ok = CS::PatchAsmFile(dir, GetBasePath(), header.file, unchanged, [&](std::vector<std::string>& lines)
+            {
+                const auto found = FindAsmDebugModeEnable(lines, defines, header.file);
+                if (!found)
+                {
+                    throw std::runtime_error(header.file + " no longer defines " + RomLabels::Rooms::STATE_DEBUG_MODE_ENABLE);
+                }
+                if (found->second == value)
+                {
+                    return false;
+                }
+                AsmSource::ReplaceOperand(lines, found->first, StrPrintf("$%04X", value));
+                return true;
+            }) && ok;
+        }
         return ok;
     }
     catch (const std::exception&)
     {
     }
     return false;
+}
+
+namespace {
+
+// CheckTreeWarpFlags from its entry to move.b #$08,d0 (mapflagchanges.asm), as every release has it
+const CodeShape::Shape& TreeWarpSwapShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CodeShape::Shape shape{ "CheckTreeWarpFlags", L::TILE_SWAP_CODE_FILE, L::TREE_WARP_SWAP_CODE, {
+        { "41fa ????",          "lea",      { "TreeWarpGfxSwapFlags(pc)", "a0" } },
+        { "0839 {gate:f}",      "testflag", { "{gate}" } },
+        { "673a",               "beq.s",    { "_twDone" } },
+        { "3010",               "move.w",   { "(a0)", "d0" } },
+        { "6b36",               "bmi.s",    { "_twDone" } },
+        { "b079 00ff 1204",     "cmp.w",    { "(g_CurrentRoom).l", "d0" } },
+        { "662a",               "bne.s",    { "_twNext" } },
+        { "1028 0002",          "move.b",   { "2(a0)", "d0" } },
+        { "4880",               "ext.w",    { "d0" } },
+        { "1228 0003",          "move.b",   { "3(a0)", "d1" } },
+        { "0201 0007",          "andi.b",   { "#$07", "d1" } },
+        { "0331 0000",          "btst",     { "d1", "(a1,d0.w)" } },
+        { "6716",               "beq.s",    { "_twNext" } },
+        { "5201",               "addq.b",   { "#1", "d1" } },
+        { "0331 0000",          "btst",     { "d1", "(a1,d0.w)" } },
+        { "670e",               "beq.s",    { "_twNext" } },
+        { "103c {swap:b}",      "move.b",   { "#{swap}", "d0" } },
+    }, { { "gate", "FLAG_" } } };
+    return shape;
+}
+
+// The rules from the shape's operands. LoadTileSwap (subi.b #$08,d0, then cmp.b $E(a0),d0)
+// finds the entry whose byte $E is the swap id - 8: a trigger << 3, so a swap id that isn't a
+// multiple of 8 finds none (the game hangs).
+RoomData::TileSwapRules MakeTileSwapRules(const CodeShape::Values& values, std::optional<uint16_t> flag_count)
+{
+    RoomData::TileSwapRules rules;
+    rules.tree_warp_gate_flag = static_cast<uint16_t>(values.at("gate"));
+    const int64_t swap = values.at("swap");
+    if ((swap & 7) != 0)
+    {
+        throw std::runtime_error(StrPrintf("CheckTreeWarpFlags' swap id $%02X isn't a multiple of 8: no tile swap has it",
+            static_cast<int>(swap)));
+    }
+    rules.tree_warp_trigger = static_cast<uint8_t>(((swap - 8) >> 3) & 0x1F);
+    if (flag_count && rules.tree_warp_gate_flag >= *flag_count)
+    {
+        throw std::runtime_error(StrPrintf("CheckTreeWarpFlags' gate flag 0x%03X is not one of the game's %d flags",
+            rules.tree_warp_gate_flag, *flag_count));
+    }
+    return rules;
+}
+
+// DoTileSwap's start (spriterender.asm): move.b (g_PendingBlockCopies).l,(g_SavedBlockCopies).l,
+// then with FIX_TS_GLITCH clr.b (g_PendingBlockCopies).l, then movem.w d0,-(sp)
+constexpr std::array<uint16_t, 5> DTS_SAVE_PENDING = { 0x13F9, 0x00FF, 0x1128, 0x00FF, 0x115A };
+constexpr std::array<uint16_t, 3> DTS_CLEAR_PENDING = { 0x4239, 0x00FF, 0x1128 };
+constexpr std::array<uint16_t, 2> DTS_PUSH_D0 = { 0x48A7, 0x8000 };
+
+// Whether the ROM's DoTileSwap clears g_PendingBlockCopies (the FIX_TS_GLITCH build). Throws
+// unless its start is one of the two builds' code.
+bool RomClearsPendingBlockCopies(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    const uint32_t at = rom.get_address(L::DO_TILE_SWAP_CODE);
+    const auto words_at = [&](uint32_t address, const auto& words)
+    {
+        for (std::size_t i = 0; i < words.size(); ++i)
+        {
+            if (rom.read<uint16_t>(static_cast<uint32_t>(address + 2 * i)) != words[i])
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const uint32_t next = static_cast<uint32_t>(at + 2 * DTS_SAVE_PENDING.size());
+    if (words_at(at, DTS_SAVE_PENDING))
+    {
+        if (words_at(next, DTS_PUSH_D0))
+        {
+            return false;
+        }
+        if (words_at(next, DTS_CLEAR_PENDING) && words_at(static_cast<uint32_t>(next + 2 * DTS_CLEAR_PENDING.size()), DTS_PUSH_D0))
+        {
+            return true;
+        }
+    }
+    throw std::runtime_error(StrPrintf("%s (%s) at $%06X isn't the code this library knows (the block copy queue's save, and "
+        "its clear under %s)", L::DO_TILE_SWAP_ROUTINE.c_str(), L::DO_TILE_SWAP_CODE_FILE.c_str(), at, L::TS_GLITCH_FIX.c_str()));
+}
+
+// The value of build option name (an /e NAME=value define) for the disassembly's entry point
+// asm_file: its build in base's build list (BUILD_LIST_FILE's Builds, the one whose Source is
+// asm_file's name), else asm_file's header line ";; BUILDOPTS = ... /e NAME=value;...". Throws,
+// saying what was tried, if neither gives it.
+int64_t AsmBuildOption(const std::filesystem::path& asm_file, const std::filesystem::path& base, const std::string& name)
+{
+    const std::string source = asm_file.filename().string();
+    std::string tried;
+    const auto list = base / RomLabels::Sprites::BUILD_LIST_FILE;
+    if (std::filesystem::exists(list))
+    {
+        try
+        {
+            const YAML::Node builds = YAML::LoadFile(list.string())["Builds"];
+            bool listed = false;
+            if (builds && builds.IsMap())
+            {
+                for (const auto& build : builds)
+                {
+                    const auto& entry = build.second;
+                    if (!entry.IsMap() || !entry["Source"] || entry["Source"].as<std::string>() != source)
+                    {
+                        continue;
+                    }
+                    listed = true;
+                    if (entry["Defines"] && entry["Defines"].IsMap() && entry["Defines"][name])
+                    {
+                        const int64_t value = AsmFile::ParseValue(entry["Defines"][name].as<std::string>(), {});
+                        if (value >= 0)
+                        {
+                            return value;
+                        }
+                    }
+                    tried = RomLabels::Sprites::BUILD_LIST_FILE + "'s " + build.first.as<std::string>() + " build doesn't define " + name;
+                    break;
+                }
+            }
+            if (!listed)
+            {
+                tried = RomLabels::Sprites::BUILD_LIST_FILE + " has no build whose Source is " + source;
+            }
+        }
+        catch (const std::exception& e)
+        {
+            tried = RomLabels::Sprites::BUILD_LIST_FILE + " can't be read (" + e.what() + ")";
+        }
+    }
+    else
+    {
+        tried = "there is no " + RomLabels::Sprites::BUILD_LIST_FILE;
+    }
+    for (const auto& line : AsmSource::ReadLines(asm_file))
+    {
+        const auto text = Trim(line);
+        if (text.empty())
+        {
+            continue;
+        }
+        if (text.front() != ';')
+        {
+            break;
+        }
+        const std::size_t key = text.find("BUILDOPTS");
+        const std::size_t options = key == std::string::npos ? key : text.find("/e", key);
+        if (options == std::string::npos)
+        {
+            continue;
+        }
+        const std::size_t begin = text.find_first_not_of(" \t", options + 2);
+        const std::string defines = begin == std::string::npos ? std::string() : text.substr(begin, text.find_first_of(" \t", begin) - begin);
+        std::size_t pos = 0;
+        while (pos < defines.size())
+        {
+            const std::size_t end = std::min(defines.find(';', pos), defines.size());
+            const std::string define = defines.substr(pos, end - pos);
+            if (define.rfind(name + "=", 0) == 0)
+            {
+                const int64_t value = AsmFile::ParseValue(define.substr(name.size() + 1), {});
+                if (value >= 0)
+                {
+                    return value;
+                }
+            }
+            pos = end + 1;
+        }
+        break;
+    }
+    throw std::runtime_error(source + " doesn't say which build it is, so its " + name + " is unknown: " + tried +
+        ", and its header has no \";; BUILDOPTS = ... /e " + name + "=n\" line giving it");
+}
+
+// Whether the disassembly's DoTileSwap clears g_PendingBlockCopies: its code (the clear, under if
+// FIX_TS_GLITCH), and the build's FIX_TS_GLITCH. Throws unless the code is the stock code and the
+// build says.
+bool AsmClearsPendingBlockCopies(const std::filesystem::path& asm_file, const std::filesystem::path& base)
+{
+    namespace L = RomLabels::Rooms;
+    const auto code = AsmSource::FindRoutine(AsmSource::ReadLines(base / L::DO_TILE_SWAP_CODE_FILE), L::DO_TILE_SWAP_ROUTINE);
+    const auto is = [&](std::size_t i, const std::string& mnemonic, const std::vector<std::string>& operands)
+    {
+        return i < code.size() && code[i].mnemonic == mnemonic && code[i].operands == operands;
+    };
+    if (!is(0, "move.b", { "(g_PendingBlockCopies).l", "(g_SavedBlockCopies).l" }) || !is(1, "if", { L::TS_GLITCH_FIX }) ||
+        !is(2, "clr.b", { "(g_PendingBlockCopies).l" }) || !is(3, "endif", {}) || !is(4, "movem.w", { "d0", "-(sp)" }))
+    {
+        throw std::runtime_error(L::DO_TILE_SWAP_ROUTINE + " (" + L::DO_TILE_SWAP_CODE_FILE + ") isn't the code this library knows "
+            "(the block copy queue's save, and its clear under if " + L::TS_GLITCH_FIX + ")");
+    }
+    return AsmBuildOption(asm_file, base, L::TS_GLITCH_FIX) != 0;
+}
+
+} // namespace
+
+const std::optional<RoomData::TileSwapRules>& RoomData::GetTileSwapRules() const
+{
+    return m_tile_swap_rules;
+}
+
+const std::string& RoomData::GetTileSwapRulesError() const
+{
+    return m_tile_swap_rules_error;
+}
+
+std::string RoomData::GetTileSwapRulesYaml() const
+{
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    if (m_tile_swap_rules)
+    {
+        const auto& r = *m_tile_swap_rules;
+        out << YAML::Key << "tree_warp" << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << "gate_flag" << YAML::Value << FlagHex(r.tree_warp_gate_flag);
+        out << YAML::Comment("a room's tree warp entry applies its swap only while this flag is set" +
+            (FlagComment(r.tree_warp_gate_flag).empty() ? std::string() : " (" + FlagComment(r.tree_warp_gate_flag) + ")"));
+        out << YAML::Key << "trigger" << YAML::Value << static_cast<int>(r.tree_warp_trigger);
+        out << YAML::Comment("the room's tile swap it applies (move.b #$08,d0: the trigger + 1, << 3)");
+        out << YAML::EndMap;
+        out << YAML::Key << "clears_pending_block_copies" << YAML::Value << r.clears_pending_block_copies;
+        out << YAML::Comment("read-only: " + RomLabels::Rooms::TS_GLITCH_FIX + " (DoTileSwap zeroes the block copy queue's count "
+            "while it queues a swap's blocks, so an HBlank then can't leave the queue out of step and stray blocks on screen)");
+    }
+    out << YAML::EndMap;
+    return std::string(out.c_str()) + "\n";
+}
+
+void RoomData::RomLoadTileSwapRules(const Rom& rom)
+{
+    // Code that differs from the stock routine (a modified ROM) simply has no rules
+    m_tile_swap_rules.reset();
+    m_tile_swap_rules_error.clear();
+    try
+    {
+        m_tile_swap_rules = MakeTileSwapRules(CodeShape::ReadRom(rom, TreeWarpSwapShape()), GetFlagCount());
+        m_tile_swap_rules->clears_pending_block_copies = RomClearsPendingBlockCopies(rom);
+    }
+    catch (const std::exception& e)
+    {
+        m_tile_swap_rules.reset();
+        m_tile_swap_rules_error = e.what();
+    }
+}
+
+void RoomData::AsmLoadTileSwapRules()
+{
+    m_tile_swap_rules.reset();
+    m_tile_swap_rules_error.clear();
+    try
+    {
+        // The flag is a FLAG_* constant, among the disassembly's defines
+        const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        const auto& shape = TreeWarpSwapShape();
+        m_tile_swap_rules = MakeTileSwapRules(CodeShape::ReadAsm(ReadLines(GetBasePath() / shape.file), shape, defines),
+            GetFlagCount());
+        m_tile_swap_rules->clears_pending_block_copies = AsmClearsPendingBlockCopies(GetAsmFilename(), GetBasePath());
+    }
+    catch (const std::exception& e)
+    {
+        m_tile_swap_rules.reset();
+        m_tile_swap_rules_error = e.what();
+    }
+}
+
+namespace {
+
+// CheckForRoomTransition (roomwarps.asm:286-308), as every release has it: the table's order is
+// what it means (every entry whose room is the room so far and whose flag is set replaces it), so
+// a project whose code differs can't say what its table does. table: the lea's displacement to
+// RoomTransitionLookup.
+const CodeShape::Shape& RoomTransitionCheckShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CodeShape::Shape shape{ L::CHECK_ROOM_TRANSITION_ROUTINE, L::ROOM_TRANSITION_CODE_FILE, L::ROOM_TRANSITION_CHECK_CODE, {
+        { "48e7 60c0",      "movem.l", { "d1-d2/a0-a1", "-(sp)" } },
+        { "41fa {table:w}", "lea",     { "RoomTransitionLookup(pc)", "a0" } },
+        { "43f9 00ff 1000", "lea",     { "(g_Flags).l", "a1" } },
+        { "3210",           "move.w",  { "(a0)", "d1" } },
+        { "6b1c",           "bmi.s",   { "*" } },
+        { "b240",           "cmp.w",   { "d0", "d1" } },
+        { "6614",           "bne.s",   { "*" } },
+        { "4241",           "clr.w",   { "d1" } },
+        { "1228 0004",      "move.b",  { "4(a0)", "d1" } },
+        { "1428 0005",      "move.b",  { "5(a0)", "d2" } },
+        { "0531 1000",      "btst",    { "d2", "(a1,d1.w)" } },
+        { "6704",           "beq.s",   { "*" } },
+        { "3028 0002",      "move.w",  { "2(a0)", "d0" } },
+        { "5c88",           "addq.l",  { "#6", "a0" } },
+        { "60e0",           "bra.s",   { "*" } },
+        { "4cdf 0306",      "movem.l", { "(sp)+", "d1-d2/a0-a1" } },
+        { "4e75",           "rts",     {} },
+    }, {} };
+    return shape;
+}
+
+// GetOriginalRoomNum (roomwarps.asm:316-338), likewise: the room of the last entry naming the room
+// as its variant, whatever its flag
+const CodeShape::Shape& RoomTransitionOriginalShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CodeShape::Shape shape{ L::GET_ORIGINAL_ROOM_ROUTINE, L::ROOM_TRANSITION_CODE_FILE, L::ROOM_TRANSITION_ORIGINAL_CODE, {
+        { "48e7 70c0",      "movem.l", { "d1-d3/a0-a1", "-(sp)" } },
+        { "3600",           "move.w",  { "d0", "d3" } },
+        { "41fa {table:w}", "lea",     { "RoomTransitionLookup(pc)", "a0" } },
+        { "43f9 00ff 1000", "lea",     { "(g_Flags).l", "a1" } },
+        { "3228 0002",      "move.w",  { "2(a0)", "d1" } },
+        { "6b0a",           "bmi.s",   { "*" } },
+        { "b240",           "cmp.w",   { "d0", "d1" } },
+        { "6602",           "bne.s",   { "*" } },
+        { "3610",           "move.w",  { "(a0)", "d3" } },
+        { "5c88",           "addq.l",  { "#6", "a0" } },
+        { "60f0",           "bra.s",   { "*" } },
+        { "3003",           "move.w",  { "d3", "d0" } },
+        { "4cdf 030e",      "movem.l", { "(sp)+", "d1-d3/a0-a1" } },
+        { "4e75",           "rts",     {} },
+    }, {} };
+    return shape;
+}
+
+// Where each routine's lea displacement (its extension word) is, from the routine's start
+constexpr uint32_t ROOM_TRANSITION_CHECK_TABLE_DISPLACEMENT = 6;
+constexpr uint32_t ROOM_TRANSITION_ORIGINAL_TABLE_DISPLACEMENT = 8;
+
+} // namespace
+
+void RoomData::RomCheckRoomTransitionCode(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    m_room_transitions_error.clear();
+    try
+    {
+        // Both routines must be the stock code, but for the displacement of their lea to the table,
+        // which moves with it (RomPrepareInjectWarpData): each must reach the table this library read
+        const auto check = [&](const CodeShape::Shape& shape, uint32_t displacement)
+        {
+            const auto values = CodeShape::ReadRom(rom, shape);
+            const uint32_t extension = rom.get_section(shape.address).begin + displacement;
+            const auto target = static_cast<uint32_t>(extension + static_cast<int16_t>(values.at("table")));
+            if (rom.section_exists(L::ROOM_TRANSITIONS) && target != rom.get_section(L::ROOM_TRANSITIONS).begin)
+            {
+                throw std::runtime_error(shape.routine + " (" + shape.file + StrPrintf(") reads a table at $%06X, not ", target) +
+                    L::ROOM_TRANSITIONS + StrPrintf(" at $%06X", rom.get_section(L::ROOM_TRANSITIONS).begin));
+            }
+        };
+        check(RoomTransitionCheckShape(), ROOM_TRANSITION_CHECK_TABLE_DISPLACEMENT);
+        check(RoomTransitionOriginalShape(), ROOM_TRANSITION_ORIGINAL_TABLE_DISPLACEMENT);
+        if (m_warps.HasTransitionBitsPast7())
+        {
+            throw std::runtime_error(L::ROOM_TRANSITIONS + " has a flag bit past 7, which the game takes mod 8");
+        }
+    }
+    catch (const std::exception& e)
+    {
+        m_room_transitions_error = e.what();
+    }
+}
+
+void RoomData::AsmCheckRoomTransitionCode()
+{
+    namespace L = RomLabels::Rooms;
+    m_room_transitions_error.clear();
+    try
+    {
+        for (const auto* shape : { &RoomTransitionCheckShape(), &RoomTransitionOriginalShape() })
+        {
+            CodeShape::FindAsm(ReadLines(GetBasePath() / shape->file), *shape, {});
+        }
+        if (m_warps.HasTransitionBitsPast7())
+        {
+            throw std::runtime_error(L::ROOM_TRANSITIONS + " has a flag bit past 7, which the game takes mod 8");
+        }
+    }
+    catch (const std::exception& e)
+    {
+        m_room_transitions_error = e.what();
+    }
 }
 
 } // namespace Landstalker

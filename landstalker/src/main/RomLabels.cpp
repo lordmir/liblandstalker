@@ -37,6 +37,16 @@ namespace RomLabels
 		const std::string TRIGGER_ACTIONS_SECTION("BehaviourTriggerFuncs");
 		const std::string TRIGGER_JUMPTABLE_SECTION("BehaviourTriggerJumpTable");
 		const std::string TRIGGER_ACTION_DISPATCH_LABEL("TriggerActionJumpTable");
+		const std::string CONDITION_DISPATCH("ProcessTriggerAction");
+		const std::string CONDITION_MET("TriggerActionMet");
+		const std::string CONDITION_NOT_MET("TriggerActionNotMet");
+		const std::string CONDITION_DEAD("ProcessDialogueScriptAction");
+		const std::string CONDITION_CODE_SECTION("TriggerActionCode");
+		const std::string CONDITION_WAIT_COMMAND("EB_WaitForCondition");
+		const std::string CONDITION_WAIT_NEXT("ProcessNextCmdImmediately_2");
+		const std::string CONDITION_GET_ITEM_QTY("j_GetItemQtyAndMaxQty");
+		const std::string CONDITION_CHEST_OPENED("j_CheckIfChestOpened");
+		const std::string CONDITION_HIDE_SPRITE("j_HideSprite");
 
 		const std::string ROOM_ACTIONS1_SECTION("CustomRoomActions1");
 		const std::string ROOM_ACTIONS2_SECTION("CustomRoomActions2");
@@ -202,6 +212,8 @@ namespace RomLabels
 		const std::string SPAWN_STAGGER_STEP("SpawnStaggerStep");
 		const std::string SPAWN_STAGGER_MASK("SpawnStaggerMask");
 		const std::string SPAWN_ITEM_LIMIT_CODE("SpawnItemLimitCode");
+		const std::string SPAWN_OVERLAP_CODE("SpawnOverlapCode");
+		const std::string SWITCH_SOUND_CODE("ActivateSwitchCode");
 		const std::string SPAWN_SPEED_ROUTINE("SpeedLUT");
 		const std::string SPAWN_CHEST_ROUTINE("LookupSpriteGfxIndex");
 		const std::string SPAWN_POSE_ROUTINE("SetSpriteRotationAnimFlags");
@@ -234,6 +246,12 @@ namespace RomLabels
 		const std::string PHYS_COMMIT_LABEL("_%sCommit");
 		const std::string PHYS_FIX_COLL_1("FIX_COLL_1");
 		const std::string PHYS_FIX_COLL_2("FIX_COLL_2");
+		const std::string PHYS_NOLE_STAIRCASE_CODE("PhysNoleStaircaseCode");
+		const std::string PHYS_GODDESS_STATUE_CODE("PhysGoddessStatueCode");
+		const std::string PHYS_NOLE_STAIRCASE_ROUTINE("HandleNoleStaircase");
+		const std::string PHYS_GODDESS_STATUE_ROUTINE("HandleGoddessStatue");
+		const std::string PHYS_ARRIVAL_CODE("PhysArrivalCode");
+		const std::string PHYS_ARRIVAL_ROUTINE("SetPlayerArrivalZ");
 		const std::string EQUIP_FIRST_BREASTPLATE("EquipFirstBreastplate");
 		const std::string EQUIP_SWORD_PAL_ITEMS_SECTION("SwordPalSwapIdxSection");
 		const std::string EQUIP_ARMOUR_PAL_ITEMS_SECTION("ArmourPalSwapIdxSection");
@@ -277,12 +295,14 @@ namespace RomLabels
 		const std::string DAMAGE_CONSTANTS_FILE("code/include/constants/damage.inc");
 		const std::string SPAWN_CODE_FILE("code/maps/loadroomsprites.asm");
 		const std::string SPRITE_CONSTANTS_FILE("code/include/constants/sprites.inc");
+		const std::string BEHAVIOUR_CODE_FILE("code/sprites/spritebehaviours.asm");
 		const std::string ENEMY_AI_FILE("code/gamelogic/ai/enemyaidispatch.asm");
 		const std::string PHYS_PLAYER_FILE("code/maps/mapload.asm");
 		const std::string PHYS_GRAVITY_FILE("code/gamelogic/gravity.asm");
 		const std::string PHYS_HITBOX_FILE("code/maps/loadroomsprites.asm");
 		const std::string PHYS_COLLISION_FILE("code/gamelogic/collision.asm");
 		const std::string PHYS_MOVEMENT_FILE("code/gamelogic/playermovement.asm");
+		const std::string PHYS_FLOOR_FILE("code/gamelogic/floortypes.asm");
 		const std::string BUILD_LIST_FILE("build.yaml");
 		const std::string EQUIP_DEFENCE_FILE("code/inventory/inventorymenu.asm");
 		const std::string EQUIP_PAL_FILE("code/misc/equipmentpaletteswap.asm");
@@ -657,6 +677,8 @@ namespace RomLabels
 		const std::string CLIMB_TABLE_LEA_LOC("ClimbTableLeaLoc");
 		const std::string TRANSITION_TABLE_LEA_LOC1("TransitionTableLeaLoc1");
 		const std::string TRANSITION_TABLE_LEA_LOC2("TransitionTableLeaLoc2");
+		const std::string CHECK_ROOM_TRANSITION_ROUTINE("CheckForRoomTransition");
+		const std::string GET_ORIGINAL_ROOM_ROUTINE("GetOriginalRoomNum");
 		const std::string ROOM_DATA_SECTION("RoomDataSection");
 		const std::string CHEST_SECTION("ChestSection");
 
@@ -699,6 +721,13 @@ namespace RomLabels
 		const std::string ROOM_MUSIC_TABLE_LOAD("RoomMusicLUTLoad");
 		const std::string ROOM_MUSIC_TABLE_SECTION("RoomMusicLUTSection");
 		const std::string ROOM_MUSIC_CODE("LoadRoomMusicCode");
+		const std::string TREE_WARP_SWAP_CODE("CheckTreeWarpFlagsCode");
+		const std::string DO_TILE_SWAP_CODE("DoTileSwapCode");
+		const std::string DO_TILE_SWAP_ROUTINE("DoTileSwap");
+		const std::string DO_TILE_SWAP_CODE_FILE("code/gamelogic/spriterender.asm");
+		const std::string TS_GLITCH_FIX("FIX_TS_GLITCH");
+		const std::string ROOM_TRANSITION_CHECK_CODE("CheckForRoomTransitionCode");
+		const std::string ROOM_TRANSITION_ORIGINAL_CODE("GetOriginalRoomNumCode");
 		const std::string STATE_SAVE_RAM_PTRS("SaveGameRamPtrsTable");
 		const std::string STATE_LOAD_GAME_NEW("LoadGameNewCode");
 		const std::string STATE_CLEAR_GAME_DATA("ClearGameDataCode");
@@ -714,6 +743,7 @@ namespace RomLabels
 		const std::string STATE_INTRO_END("Csa0113Code");
 		const std::string STATE_INIT_LOAD_GAME("InitLoadGameStateSubCode");
 		const std::string STATE_HUD_ITEM("UpdateEkeEkeHUDCode");
+		const std::string STATE_DEBUG_MODE_ENABLE("DebugModeEnable");
 
 		const std::string DOOR_OFFSET_TABLE_FILE("assets_packed/roomdata/misc/doorlookup.bin");
 		const std::string DOOR_TABLE_FILE("assets_packed/roomdata/misc/doortable.bin");
@@ -747,6 +777,8 @@ namespace RomLabels
 		const std::string TILE_ANIM_CODE_FILE("code/maps/animtilesets.asm");
 		const std::string WARP_PAD_CODE_FILE("code/gamelogic/floortypes.asm");
 		const std::string ROOM_MUSIC_CODE_FILE("code/maps/mapload.asm");
+		const std::string TILE_SWAP_CODE_FILE("code/maps/mapflagchanges.asm");
+		const std::string ROOM_TRANSITION_CODE_FILE("code/maps/roomwarps.asm");
 		const std::string STATE_SAVE_CODE_FILE("code/system/savegame.asm");
 		const std::string STATE_STATS_CODE_FILE("code/gamelogic/playerstats.asm");
 		const std::string STATE_ITEMS_CODE_FILE("code/scripthandling/scriptfuncs_items.asm");

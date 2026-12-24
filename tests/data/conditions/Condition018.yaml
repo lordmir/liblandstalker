@@ -1,0 +1,4 @@
+Index: 18
+Name: PlayerYAtLeast27
+Test:
+  player: {y: {min: 0x27}}

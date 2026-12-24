@@ -1,0 +1,4 @@
+Index: 117
+Name: PlayerX36EvenRow
+Test:
+  player: {x: 0x36, y: {no_bits: 0x01}, sub_x: {max: 7}}

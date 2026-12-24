@@ -1,0 +1,5 @@
+Index: 49
+Name: CryptRoom1Phase2
+Test:
+  - entity: {slot: 1, hostile: false}
+  - entity: {slot: 2, hostile: true}

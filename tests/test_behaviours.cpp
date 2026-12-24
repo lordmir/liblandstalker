@@ -149,8 +149,8 @@ TEST(BehaviourCommands, NamesFollowTheHandlers)
     EXPECT_EQ(Behaviours::GetCommandById(0x3F).name, "MoveUpUntilCollision");
     EXPECT_EQ(Behaviours::GetCommandById(0x53).name, "DisableWalkBackwards");
     EXPECT_EQ(Behaviours::GetCommandById(0x54).name, "EnableWalkBackwards");
-    EXPECT_EQ(Behaviours::GetCommandById(0x2F).name, "ThrownShopItem");
-    EXPECT_EQ(Behaviours::GetCommandById(0x32).name, "PutDownShopItem");
+    EXPECT_EQ(Behaviours::GetCommandById(0x2F).name, "ThrownItem");
+    EXPECT_EQ(Behaviours::GetCommandById(0x32).name, "PutDownItem");
     EXPECT_EQ(Behaviours::GetCommandById(0x67).name, "ProjectileLevel");
 }
 
@@ -181,8 +181,8 @@ TEST(BehaviourCommands, IdenticalMeaningsHaveIdenticalParameters)
         EXPECT_EQ(Behaviours::GetCommand(c).params, ticks) << Behaviours::GetCommand(c).name;
     }
     // $2F/$32 share $10/$16's handlers (spritebehaviourjumptable.asm).
-    EXPECT_EQ(Behaviours::GetCommand(CT::THROWN_OBJECT).params, Behaviours::GetCommand(CT::THROWN_SHOP_ITEM).params);
-    EXPECT_EQ(Behaviours::GetCommand(CT::PUT_DOWN_OBJECT).params, Behaviours::GetCommand(CT::PUT_DOWN_SHOP_ITEM).params);
+    EXPECT_EQ(Behaviours::GetCommand(CT::THROWN_OBJECT).params, Behaviours::GetCommand(CT::THROWN_ITEM).params);
+    EXPECT_EQ(Behaviours::GetCommand(CT::PUT_DOWN_OBJECT).params, Behaviours::GetCommand(CT::PUT_DOWN_ITEM).params);
     EXPECT_TRUE(Behaviours::GetCommand(CT::LOOT).params.empty());
     for (CT c : { CT::MOVE_UP_ABSOLUTE, CT::MOVE_DOWN_ABSOLUTE, CT::MOVE_TO_Z_POS_IMM })
     {
@@ -485,8 +485,8 @@ TEST(BehaviourYaml, StrictStructure)
 
 TEST(BehaviourYaml, EngineStateCommandsMatchTheirHandlers)
 {
-    EXPECT_EQ(YamlToBytes(Script("- ThrownObject:\n    ThrowPhase: 23\n- ThrownShopItem:\n    ThrowPhase: 0\n"
-                                 "- PutDownObject:\n    PutDownPhase: 255\n- PutDownShopItem:\n    PutDownPhase: 0\n- Loot\n")),
+    EXPECT_EQ(YamlToBytes(Script("- ThrownObject:\n    ThrowPhase: 23\n- ThrownItem:\n    ThrowPhase: 0\n"
+                                 "- PutDownObject:\n    PutDownPhase: 255\n- PutDownItem:\n    PutDownPhase: 0\n- Loot\n")),
         (std::vector<uint8_t>{ 0x10, 23, 0x2F, 0, 0x16, 0xFF, 0x32, 0, 0x2D }));
 }
 
@@ -623,11 +623,11 @@ TEST(BehaviourFallThrough, ScriptsTheGameRunsPastAreFound)
     EXPECT_TRUE(Behaviours::FallsThrough(V{ Make(CT::PAUSE, { 1 }) }));
     EXPECT_TRUE(Behaviours::FallsThrough(V{ Make(CT::REPEAT_BEGIN, { 3 }), Make(CT::JUMP, {}), Make(CT::REPEAT_END, {}) }));
     // Commands whose handler never advances.
-    for (CT stop : { CT::RUN_SPECIAL_AI, CT::LOOT, CT::SHOP_ITEM, CT::DESPAWN_ENTITY, CT::PROJECTILE_LEVEL })
+    for (CT stop : { CT::RUN_SPECIAL_AI, CT::LOOT, CT::ITEM, CT::DESPAWN_ENTITY, CT::PROJECTILE_LEVEL })
     {
         EXPECT_FALSE(Behaviours::FallsThrough(V{ Make(CT::JUMP, {}), Make(stop, {}) })) << Behaviours::GetCommand(stop).name;
     }
-    for (CT stop : { CT::THROWN_OBJECT, CT::PUT_DOWN_OBJECT, CT::THROWN_SHOP_ITEM, CT::PUT_DOWN_SHOP_ITEM, CT::SPECIAL_ANIMATION })
+    for (CT stop : { CT::THROWN_OBJECT, CT::PUT_DOWN_OBJECT, CT::THROWN_ITEM, CT::PUT_DOWN_ITEM, CT::SPECIAL_ANIMATION })
     {
         EXPECT_FALSE(Behaviours::FallsThrough(V{ Make(stop, { 0 }) })) << Behaviours::GetCommand(stop).name;
     }

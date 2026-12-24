@@ -1,0 +1,710 @@
+# The WaitForCondition templates' patterns, one per code shape (gen_condition_templates.py),
+# keyed by the shape's first handler. Each gives:
+#   ids:     the handlers of that shape (checked against the code)
+#   pattern: the condition as a YAML file holds it (docs/assets_format.md), in its normal form,
+#            with holes: "=name" (a whole value), "=name:facing" (a facing, NE/SE/SW/NW),
+#            "${name}" (a number inside a reference: quote the scalar holding it, as a flow map
+#            can't hold a bare "{")
+#   read:    [var, expression over the holes]: how a variable is made from the code's values
+#   write:   [hole, expression over the variables]: how a hole is made from the variables; a
+#            hole without one is the variable of its name. Reading checks that writing gives the
+#            code's values back, so the code holds no value the pattern drops.
+#   where:   [expression, reason]: what the variables must satisfy for the code to hold them;
+#            a write that breaks one is refused with the reason
+#   alias:   {var: var}: slot variables of one entity (the generator's own binders read each
+#            sprite address as a slot)
+# The generator adds the binders of sprite addresses (slot sN from address eN), of slot offsets
+# (tN from dN), of SpriteUnderneath words (oN / poN from uN / puN) and of X:Y words (xcN, ycN
+# from xyN; sxcN, sycN from sxyN).
+# Expressions: integers, + - * / % & | ^ << >> ~, comparisons, && || !, lists [a, b] (+ joins
+# them), and flags(byte, mask) (the flag ids of mask's bits in flag byte), fbyte(list) and
+# fmask(list) (the byte and mask of flag ids that share one byte; -1 otherwise), seq(a, b)
+# (a to b), len(list), log2(n) (-1 unless a power of two).
+
+TA_00:
+  ids: [TA_00]
+  pattern: |
+    Test:
+      entities: {slots: [=t1, =t2, =t3, =t4, =t5, =t6], any: {gravity: true}}
+    Then:
+      - set: {entities: {slots: [=t7, =t8, =t9, =t10, =t11, =t12], gravity: true}}
+      - if: {flags: {clear: [=f1]}}
+        then: [{sound: =snd1}]
+
+TA_01:
+  ids: [TA_01]
+  write: [[n1, "15"]]
+  pattern: |
+    Test:
+      bodies: {any: {standing_on: self}}
+
+TA_02:
+  ids: [TA_02]
+  write: [[n1, "14"], [k1, "255"], [k2, "0x7F7F"]]
+  pattern: |
+    Test:
+      entities: {all: {any: [{hostile: false}, {invincible: true}, {parked: xy}]}}
+
+TA_03:
+  ids: [TA_03, TA_04, TA_05]
+  pattern: |
+    Test:
+      any: [{entity: {slot: =s1, hostile: false}}, {flags: {set: [=f1]}}]
+
+TA_06:
+  ids: [TA_06, TA_1E]
+  write: [[n1, "15"]]
+  pattern: |
+    Test:
+      bodies: {none: {standing_on: self}}
+
+TA_07:
+  ids: [TA_07, TA_3E, TA_4A, TA_4C, TA_4D, TA_4F, TA_63, TA_7E]
+  pattern: |
+    Test:
+      player: {y: =y1}
+
+TA_08:
+  ids: [TA_08]
+  where: [["y2==y1+1", "tests two rows, one after the other: y must be [n, n+1]"]]
+  pattern: |
+    Test:
+      - flags: {clear: [=f1]}
+      - player: {x: =x1, y: [=y1, =y2]}
+
+TA_09:
+  ids: [TA_09]
+  pattern: |
+    Test:
+      - player: {y: =y1}
+      - playback: {word: 0}
+
+TA_0A:
+  ids: [TA_0A]
+  read: [[sya, "sy1-1"], [clr, "flags(fb1,k2)"]]
+  write: [[sy1, "sya+1"], [k1, "0xC0"], [fb1, "fbyte(clr)"], [k2, "fmask(clr)"]]
+  where: [["fbyte(clr)>=0", "tests the cleared flags as one byte's mask: they must share one flag byte"]]
+  pattern: |
+    Test:
+      - player: {y: =y1, sub_y: {max: =sya}, facing: NE}
+      - flags: {set: [=f1], clear: =clr}
+
+TA_0B:
+  ids: [TA_0B]
+  read: [[set, "flags(fb1,k1&k2)"], [clr, "flags(fb1,k1&~k2&255)"]]
+  write: [[fb1, "fbyte(set+clr)"], [k1, "fmask(set+clr)"], [k2, "fmask(set)"]]
+  where: [["fbyte(set+clr)>=0", "tests the flags as one byte's mask: they must share one flag byte"]]
+  pattern: |
+    Test:
+      - player: {cell: [=xc1, =yc1], sub_y: {min: =sy1}}
+      - flags: {set: =set, clear: =clr}
+
+TA_0C:
+  ids: [TA_0C]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], z: =z1, previous_action: 0}
+
+TA_0D:
+  ids: [TA_0D, TA_2E]
+  pattern: |
+    Test:
+      player: {y: =y1, floor: =fh1}
+
+TA_0E:
+  ids: [TA_0E]
+  pattern: |
+    Test:
+      player: {x: [=x1, =x2], y: [=y1, =y2], z: =z1, fall_jump_rate: 0}
+
+TA_0F:
+  ids: [TA_0F]
+  where: [["y2==y1+1", "tests two rows, one after the other: y must be [n, n+1]"]]
+  pattern: |
+    Test:
+      - flags: {clear: [=f1]}
+      - player: {x: =x1, y: [=y1, =y2]}
+
+TA_10:
+  ids: [TA_10]
+  where: [["sy1==sy2+1", "tests two sub-cell rows, one after the other: sub_y must be [n, n+1]"]]
+  pattern: |
+    Test:
+      player: {x: =x1, y: =y1, sub_y: [=sy2, =sy1]}
+
+TA_11:
+  ids: [TA_11, TA_15]
+  pattern: |
+    Test:
+      player: {z: =z1, action: 0, previous_action: 0}
+
+TA_12:
+  ids: [TA_12]
+  pattern: |
+    Test:
+      player: {y: {min: =y1}}
+
+TA_13:
+  ids: [TA_13, TA_23]
+  pattern: |
+    Test:
+      player: {y: {max: =y1}}
+
+TA_14:
+  ids: [TA_14]
+  read: [[xa, "k2"], [xb, "k2+1"]]
+  write: [[k1, "0xFE"], [k2, "xa"]]
+  where: [["xb==xa+1&&xa%2==0", "tests x & $FE: x must be two columns [n, n+1] from an even n"],
+          ["sy1==sy2+1", "tests two sub-cell rows, one after the other: sub_y must be [n, n+1]"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: =y1, sub_y: [=sy2, =sy1]}
+
+TA_16:
+  ids: [TA_16]
+  read: [[sxa, "sub1-1"]]
+  write: [[sub1, "sxa+1"]]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], sub_x: {max: =sxa}}
+    Then:
+      - sound: =snd1
+      - set: {self: {not_solid: false}}
+
+TA_17:
+  ids: [TA_17]
+  pattern: |
+    Test:
+      - playback: {input: =pb1}
+      - flags: {clear: [=f1]}
+
+TA_18:
+  ids: [TA_18]
+  read: [[xa, "x1-1"]]
+  write: [[x1, "xa+1"]]
+  pattern: |
+    Test:
+      player: {x: {max: =xa}}
+
+TA_19:
+  ids: [TA_19, TA_4E, TA_52]
+  pattern: |
+    Test:
+      player: {x: {min: =x1}, y: =y1}
+
+TA_1A:
+  ids: [TA_1A]
+  pattern: |
+    Test:
+      player: {x: =x1}
+    Then:
+      - sound: =snd1
+
+TA_1B:
+  ids: [TA_1B]
+  pattern: |
+    Test:
+      player: {x: =x1, y: [=y1, =y2]}
+
+TA_1C:
+  ids: [TA_1C]
+  pattern: |
+    Test:
+      player: {x: [=x1, =x2], y: =y1}
+
+TA_1D:
+  ids: [TA_1D]
+  pattern: |
+    Test:
+      player: {x: [=x1, =x2], y: [=y1, =y2]}
+
+TA_1F:
+  ids: [TA_1F]
+  alias: {s2: s1, s3: s1}
+  pattern: |
+    Test:
+      entity: {slot: =s1, standing_on: [=o1, =o2, =o3]}
+
+TA_20:
+  ids: [TA_20]
+  alias: {s2: s1, s3: s1, s4: s1, s5: s1}
+  read: [[fx, "k2*16+k3-1"]]
+  write: [[k2, "(fx+1)>>4"], [k3, "(fx+1)&15"]]
+  pattern: |
+    Test:
+      entity: {slot: =s1, fine_x: {max: =fx}, on_floor: true, action: {no_bits: =k1}}
+
+TA_21:
+  ids: [TA_21]
+  alias: {s2: s1, s3: s1}
+  read: [[g1, "fb1*8+(k1&7)"], [g2, "fb1*8+(k2&7)"], [g3, "fb1*8+(k3&7)"]]
+  write: [[fb1, "g1>>3"], [k1, "g1&7"], [k2, "g2&7"], [k3, "g3&7"]]
+  where: [["g2>>3==g1>>3&&g3>>3==g1>>3", "sets one of three bits of one flag byte: the flags must share one flag byte"]]
+  pattern: |
+    Cases:
+      - {when: {entity: {slot: =s1, standing_on: =o1}}, do: [{set_flag: =g1}]}
+      - {when: {entity: {slot: =s1, standing_on: =o2}}, do: [{set_flag: =g2}]}
+      - {when: {entity: {slot: =s1, standing_on: =o3}}, do: [{set_flag: =g3}]}
+
+TA_22:
+  ids: [TA_22]
+  read: [[sl, "seq(0,n1)"]]
+  write: [[n1, "len(sl)-1"], [k1, "0x3F"]]
+  where: [["sl==seq(0,len(sl)-1)", "scans the slots from the first: slots must be 0 to n"]]
+  pattern: |
+    Test:
+      entities: {slots: =sl, all: {on_floor: true, ground_type: =k2}}
+
+TA_24:
+  ids: [TA_24]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], sub_x: =sxc1, sub_y: =syc1}
+
+TA_25:
+  ids: [TA_25, TA_28]
+  pattern: |
+    Test:
+      player: {y: =y1, sub_y: =sy1}
+
+TA_26:
+  ids: [TA_26, TA_29, TA_2B]
+  pattern: |
+    Test:
+      player: {x: =x1, sub_x: =sub1}
+
+TA_27:
+  ids: [TA_27]
+  read: [[xa, "k2"], [xb, "k2+1"]]
+  write: [[k1, "0xFE"], [k2, "xa"]]
+  where: [["xb==xa+1&&xa%2==0", "tests x & $FE: x must be two columns [n, n+1] from an even n"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: =y1}
+    Then:
+      - sound: =snd1
+      - set: {player: {walk_backwards: true}}
+
+TA_2A:
+  ids: [TA_2A]
+  where: [["y2==y1+1", "tests two rows, one after the other: y must be [n, n+1]"]]
+  pattern: |
+    Test:
+      player: {x: =x1, y: [=y1, =y2], sub_x: =sub1}
+
+TA_2C:
+  ids: [TA_2C]
+  pattern: |
+    Test:
+      entity: {slot: =s1, hitbox_z_end_low: =k1}
+
+TA_2D:
+  ids: [TA_2D]
+  pattern: |
+    Test:
+      player: {standing_on: any}
+
+TA_2F:
+  ids: [TA_2F]
+  read: [[xa, "k2>>8"], [xb, "(k2>>8)+1"], [ya, "k2&255"], [yb, "(k2&255)+1"]]
+  write: [[k1, "0xFEFE"], [k2, "xa*256+ya"]]
+  where: [["xb==xa+1&&xa%2==0&&yb==ya+1&&ya%2==0", "tests the X:Y word & $FEFE: x and y must each be [n, n+1] from an even n"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: [=ya, =yb], z_low: =zl1}
+
+TA_30:
+  ids: [TA_30]
+  alias: {s2: s1}
+  pattern: |
+    Test:
+      - entity: {slot: =s1, hostile: false, gravity: true}
+      - entities: {slots: [=s3, =s4], all: {hostile: true}}
+
+TA_31:
+  ids: [TA_31]
+  pattern: |
+    Test:
+      - entity: {slot: =s1, hostile: false}
+      - entity: {slot: =s2, hostile: true}
+
+TA_32:
+  ids: [TA_32]
+  pattern: |
+    Test:
+      entity: {slot: =s1, hostile: false}
+
+TA_33:
+  ids: [TA_33, TA_35]
+  pattern: |
+    Test:
+      player: {action: {any_bits: =k1}}
+
+TA_34:
+  ids: [TA_34, TA_50, TA_54, TA_5A, TA_5B, TA_5C, TA_5D, TA_68, TA_6C, TA_73, TA_8B]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1]}
+
+TA_36:
+  ids: [TA_36]
+  pattern: |
+    Cases:
+      - when: {flags: {set: [=f1]}}
+        result: not_met
+      - when: {player: {cell: {one_of: [[=xc1, =yc1], [=xc2, =yc2], [=xc3, =yc3], [=xc4, =yc4], [=xc5, =yc5], [=xc6, =yc6]]}}}
+        do: [{set_flag: =f2}]
+        result: not_met
+    Otherwise: met
+
+TA_37:
+  ids: [TA_37]
+  pattern: |
+    Test:
+      entities: {slots: [=s1, =s2, =s3, =s4], any: {chest_opened: true}}
+
+TA_38:
+  ids: [TA_38]
+  pattern: |
+    Test:
+      - entity: {slot: =s1, hostile: false}
+      - entities: {slots: [=s2, =s3, =s4], all: {hostile: true}}
+    Then:
+      - hide: [=s5, =s6, =s7]
+
+TA_39:
+  ids: [TA_39]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], z: =z1}
+
+TA_3A:
+  ids: [TA_3A, TA_45, TA_60, TA_6F, TA_78]
+  pattern: |
+    Test:
+      item: {id: =item1, carried: true}
+
+TA_3B:
+  ids: [TA_3B]
+  where: [["x2==x1+1", "tests two columns, one after the other: x must be [n, n+1]"]]
+  pattern: |
+    Test:
+      player: {x: [=x1, =x2], y: =y1}
+
+TA_3C:
+  ids: [TA_3C]
+  pattern: |
+    Test:
+      any: [{flags: {set: [=f1]}}, {flags: {set: [=f2]}}]
+
+TA_3D:
+  ids: [TA_3D]
+  read: [[sya, "sy1+1"]]
+  write: [[sy1, "sya-1"]]
+  pattern: |
+    Test:
+      player: {y: =y1, sub_y: {min: =sya}}
+
+TA_3F:
+  ids: [TA_3F]
+  pattern: |
+    Test:
+      player: {z: =z1, floor: =fh1}
+
+TA_40:
+  ids: [TA_40, TA_41, TA_4B]
+  pattern: |
+    Test:
+      player: {x: =x1, y: {max: =y1}}
+
+TA_42:
+  ids: [TA_42]
+  pattern: |
+    Test:
+      player: {x: {max: =x1}, y: {max: =y1}}
+
+TA_43:
+  ids: [TA_43, TA_44, TA_6B, TA_6E, TA_7D, TA_7F, TA_87, TA_89]
+  read: [[hm, "hp1/256-1"]]
+  write: [[hp1, "(hm+1)*256"]]
+  pattern: |
+    Test:
+      entity: {slot: =s1, health: {max: =hm}}
+
+TA_46:
+  ids: [TA_46]
+  read: [[xa, "k1"], [xb, "k1+k2-1"], [ya, "k3"], [yb, "k3+k4-1"]]
+  write: [[k1, "xa"], [k2, "xb-xa+1"], [k3, "ya"], [k4, "yb-ya+1"]]
+  where: [["xb<=255&&yb<=255", "compares bytes: a range can't pass 255"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: [=ya, =yb]}
+
+TA_47:
+  ids: [TA_47]
+  read: [[xa, "k1"], [xb, "k1+k2-1"], [ya, "k3"], [yb, "k3+k4-1"]]
+  write: [[k1, "xa"], [k2, "xb-xa+1"], [k3, "ya"], [k4, "yb-ya+1"]]
+  where: [["xb<=255&&yb<=255", "compares bytes: a range can't pass 255"]]
+  pattern: |
+    Test:
+      not: {player: {x: [=xa, =xb], y: [=ya, =yb]}}
+
+TA_48:
+  ids: [TA_48]
+  pattern: |
+    Test:
+      playback: {timer: =pt1}
+
+TA_49:
+  ids: [TA_49, TA_7C, TA_84, TA_85]
+  pattern: |
+    Test:
+      player: {x: =x1}
+
+TA_51:
+  ids: [TA_51, TA_55]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], sub_x: {min: =sub1}}
+
+TA_53:
+  ids: [TA_53]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], sub_y: {min: =sy1}}
+
+TA_56:
+  ids: [TA_56]
+  read: [[xa, "k1"], [xb, "k1+k2-1"], [ya, "k4+1"], [yb, "k4+2"]]
+  write: [[k1, "xa"], [k2, "xb-xa+1"], [k3, "0xFE"], [k4, "ya-1"]]
+  where: [["xb<=255", "compares bytes: a range can't pass 255"],
+          ["yb==ya+1&&ya%2==1&&yb<=255", "tests (y - 1) & $FE: y must be two rows [n, n+1] from an odd n"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: [=ya, =yb]}
+
+TA_57:
+  ids: [TA_57]
+  read: [[xa, "k1"], [xb, "k1+k2-1"], [ya, "k4+1"], [yb, "k4+2"]]
+  write: [[k1, "xa"], [k2, "xb-xa+1"], [k3, "0xFE"], [k4, "ya-1"]]
+  where: [["xb<=255", "compares bytes: a range can't pass 255"],
+          ["yb==ya+1&&ya%2==1&&yb<=255", "tests (y - 1) & $FE: y must be two rows [n, n+1] from an odd n"]]
+  pattern: |
+    Test:
+      not: {player: {x: [=xa, =xb], y: [=ya, =yb]}}
+
+TA_58:
+  ids: [TA_58]
+  pattern: |
+    Test:
+      player: {action: {any_bits: =k1}}
+
+TA_59:
+  ids: [TA_59, TA_5E, TA_65]
+  read: [[ya, "k1"], [yb, "k1+k2-1"]]
+  write: [[k1, "ya"], [k2, "yb-ya+1"]]
+  where: [["yb<=255", "compares bytes: a range can't pass 255"]]
+  pattern: |
+    Test:
+      player: {x: =x1, y: [=ya, =yb]}
+
+TA_5F:
+  ids: [TA_5F]
+  read: [[set, "flags(fb1,k1&k2)"], [clr, "flags(fb1,k1&~k2&255)"]]
+  write: [[fb1, "fbyte(set+clr)"], [k1, "fmask(set+clr)"], [k2, "fmask(set)"]]
+  where: [["fbyte(set+clr)>=0", "tests the flags as one byte's mask: they must share one flag byte"]]
+  pattern: |
+    Test:
+      flags: {set: =set, clear: =clr}
+
+TA_61:
+  ids: [TA_61]
+  read: [[xa, "k2"], [xb, "k2+1"]]
+  write: [[k1, "0xFE"], [k2, "xa"]]
+  where: [["xb==xa+1&&xa%2==0", "tests x & $FE: x must be two columns [n, n+1] from an even n"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: =y1}
+
+TA_62:
+  ids: [TA_62]
+  write: [[n1, "14"], [k1, "255"], [k2, "0x7F7F"]]
+  pattern: |
+    Test:
+      entities: {any: {hostile: true, invincible: false, parked: {ne: xy}}}
+
+TA_64:
+  ids: [TA_64]
+  read: [[ya, "k2+1"], [yb, "k2+2"]]
+  write: [[k1, "0xFE"], [k2, "ya-1"]]
+  where: [["yb==ya+1&&ya%2==1&&yb<=255", "tests (y - 1) & $FE: y must be two rows [n, n+1] from an odd n"]]
+  pattern: |
+    Test:
+      player: {x: =x1, y: [=ya, =yb]}
+
+TA_66:
+  ids: [TA_66]
+  read: [[xa, "k1"], [xb, "k1+k2-1"]]
+  write: [[k1, "xa"], [k2, "xb-xa+1"]]
+  where: [["xb<=255", "compares bytes: a range can't pass 255"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: =y1}
+
+TA_67:
+  ids: [TA_67]
+  read: [[xa, "k1"], [xb, "k1+k2-1"]]
+  write: [[k1, "xa"], [k2, "xb-xa+1"]]
+  where: [["xb<=255", "compares bytes: a range can't pass 255"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: =y1}
+
+TA_69:
+  ids: [TA_69]
+  read: [[xa, "k1"], [xb, "k1+k2-1"]]
+  write: [[k1, "xa"], [k2, "xb-xa+1"], [k3, "0xC0"]]
+  where: [["xb<=255", "compares bytes: a range can't pass 255"]]
+  pattern: |
+    Test:
+      - flags: {clear: [=f1]}
+      - player: {x: [=xa, =xb], y: =y1, z: {min: =z1}, facing: NE}
+
+TA_6A:
+  ids: [TA_6A]
+  write: [[k1, "0x7F"], [k2, "0x7F"], [k3, "0x7F"], [k4, "0x7F"], [k5, "0x7F"], [k6, "0x7F"], [k7, "0x7F"], [k8, "0x7F"]]
+  pattern: |
+    Test:
+      entities: {slots: [0, =t1, =t2, =t3, =t4, =t5, =t6, =t7], all: {parked: true}}
+
+TA_6D:
+  ids: [TA_6D]
+  pattern: |
+    Test:
+      player: {x: {min: =x1}, y: =y1, floor: =fh1}
+
+TA_70:
+  ids: [TA_70]
+  read: [[fc, "k2>>6"]]
+  write: [[k1, "0xC0"], [k2, "fc<<6"]]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], facing: =fc:facing}
+
+TA_71:
+  ids: [TA_71]
+  pattern: |
+    Test:
+      playback: {word: =pb1}
+
+TA_72:
+  ids: [TA_72]
+  pattern: |
+    Test:
+      item: {id: =item1, count: {min: 1}}
+
+TA_74:
+  ids: [TA_74]
+  pattern: |
+    Memory:
+      last_pos: {type: cell, initial: [0, 0], scope: session}
+    Test:
+      entity: {slot: =s1, cell: {ne: memory.last_pos}}
+    Then:
+      - set: {memory: {last_pos: "entity(${s1}).cell"}}
+
+TA_75:
+  ids: [TA_75]
+  read: [[sxa, "sub1-1"], [m, "1<<bit1"]]
+  write: [[sub1, "sxa+1"], [bit1, "log2(m)"]]
+  where: [["log2(m)>=0&&m<=128", "tests one bit of the row byte (btst): y's mask must be a single bit"]]
+  pattern: |
+    Test:
+      player: {x: =x1, y: {no_bits: =m}, sub_x: {max: =sxa}}
+
+TA_76:
+  ids: [TA_76]
+  pattern: |
+    Cases:
+      - {when: [{entity: {slot: =s1, x: =k1}}, {player: {standing_on: =po1}}], do: [{set_flag: =f1}]}
+      - {when: {entity: {slot: =s1, x: =k1}}, do: [{clear_flag: =f2}]}
+      - {when: [{entity: {slot: =s2, x: =k2}}, {player: {standing_on: =po2}}], do: [{set_flag: =f1}]}
+      - {when: {entity: {slot: =s2, x: =k2}}, do: [{clear_flag: =f2}]}
+      - {when: [{entity: {slot: =s3, x: =k3}}, {player: {standing_on: =po3}}], do: [{set_flag: =f1}]}
+      - {when: {entity: {slot: =s3, x: =k3}}, do: [{clear_flag: =f2}]}
+      - {when: [{entity: {slot: =s4, x: =k4}}, {player: {standing_on: =po4}}], do: [{set_flag: =f1}]}
+      - {when: {entity: {slot: =s4, x: =k4}}, do: [{clear_flag: =f2}]}
+
+TA_77:
+  ids: [TA_77]
+  read: [[qa, "q1-1"]]
+  write: [[q1, "qa+1"]]
+  pattern: |
+    Test:
+      - flags: {set: [=f1], clear: [=f2]}
+      - player: {x: =x1}
+      - item: {id: =item1, count: {max: =qa}}
+
+TA_79:
+  ids: [TA_79]
+  read: [[xa, "k2>>8"], [xb, "(k2>>8)+1"], [ya, "k2&255"], [yb, "(k2&255)+1"]]
+  write: [[k1, "0xFEFE"], [k2, "xa*256+ya"]]
+  where: [["xb==xa+1&&xa%2==0&&yb==ya+1&&ya%2==0", "tests the X:Y word & $FEFE: x and y must each be [n, n+1] from an even n"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: [=ya, =yb], z: =z1}
+
+TA_7A:
+  ids: [TA_7A]
+  read: [[xa, "k2"], [xb, "k2+1"], [ya, "k4+1"], [yb, "k4+2"]]
+  write: [[k1, "0xFE"], [k2, "xa"], [k3, "0xFE"], [k4, "ya-1"]]
+  where: [["xb==xa+1&&xa%2==0", "tests x & $FE: x must be two columns [n, n+1] from an even n"],
+          ["yb==ya+1&&ya%2==1&&yb<=255", "tests (y - 1) & $FE: y must be two rows [n, n+1] from an odd n"]]
+  pattern: |
+    Test:
+      player: {x: [=xa, =xb], y: [=ya, =yb], z: =z1}
+
+TA_7B:
+  ids: [TA_7B]
+  pattern: |
+    Test:
+      player: {z: =z1}
+
+TA_80:
+  ids: [TA_80]
+  pattern: |
+    Test:
+      player: {cell: [=xc1, =yc1], z: {min: =z1}}
+
+TA_81:
+  ids: [TA_81, TA_82, TA_83]
+  write: [[k1, "0x7F"]]
+  pattern: |
+    Test:
+      entity: {slot: =s1, parked: true}
+
+TA_86:
+  ids: [TA_86]
+  read: [[xa, "x1-1"]]
+  write: [[x1, "xa+1"]]
+  pattern: |
+    Test:
+      - player: {x: {max: =xa}, y: =y1}
+      - item: {id: =item1, carried: true}
+      - item: {id: =item2, carried: true}
+      - item: {id: =item3, carried: true}
+
+TA_88:
+  ids: [TA_88]
+  write: [[y2, "y1+1"]]
+  where: [["x2==x1+1", "tests two columns, one after the other: x must be [n, n+1]"],
+          ["y3==y1+2", "tests three rows, one after another: y must be [n, n+2]"]]
+  pattern: |
+    Test:
+      player: {x: [=x1, =x2], y: [=y1, =y3]}
+
+TA_8A:
+  ids: [TA_8A]
+  pattern: |
+    Test:
+      player: {hurt_timer: 0, special_animation: 0}

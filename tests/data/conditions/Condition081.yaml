@@ -1,0 +1,4 @@
+Index: 81
+Name: PlayerAt262ESubX8
+Test:
+  player: {cell: [0x26, 0x2E], sub_x: {min: 8}}

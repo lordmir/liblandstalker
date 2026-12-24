@@ -9,7 +9,8 @@
 #include <fstream>
 #include <iterator>
 #include <algorithm>
-#include <codecvt>
+#include <stdexcept>
+#include <type_traits>
 
 namespace Landstalker {
 
@@ -173,16 +174,121 @@ bool StrToInt(const std::string& s, uint32_t& val)
 	return false;
 }
 
+// UTF-8 to wide strings and back, in place of std::wstring_convert and std::codecvt_utf8
+// (deprecated since C++17): well-formed UTF-8 only (no overlong forms, surrogates or code points
+// past U+10FFFF), std::range_error otherwise, as wstring_convert threw. A 32-bit wchar_t holds code
+// points; a 16-bit one (Windows) UTF-16.
 std::wstring utf8_to_wstr(const std::string& utf8)
 {
-	std::wstring_convert<std::codecvt_utf8<wchar_t>> cvt;
-	return cvt.from_bytes(utf8);
+	// The smallest code point each length may encode
+	static constexpr char32_t MIN_CODE_POINT[] = { 0, 0, 0x80, 0x800, 0x10000 };
+	std::wstring result;
+	result.reserve(utf8.size());
+	for (std::size_t i = 0; i < utf8.size();)
+	{
+		const unsigned char lead = static_cast<unsigned char>(utf8[i]);
+		std::size_t length;
+		char32_t code_point;
+		if (lead < 0x80)
+		{
+			length = 1;
+			code_point = lead;
+		}
+		else if (lead >= 0xC2 && lead < 0xE0)
+		{
+			length = 2;
+			code_point = lead & 0x1F;
+		}
+		else if (lead >= 0xE0 && lead < 0xF0)
+		{
+			length = 3;
+			code_point = lead & 0x0F;
+		}
+		else if (lead >= 0xF0 && lead < 0xF5)
+		{
+			length = 4;
+			code_point = lead & 0x07;
+		}
+		else
+		{
+			throw std::range_error("utf8_to_wstr: invalid UTF-8");
+		}
+		if (utf8.size() - i < length)
+		{
+			throw std::range_error("utf8_to_wstr: truncated UTF-8");
+		}
+		for (std::size_t k = 1; k < length; ++k)
+		{
+			const unsigned char next = static_cast<unsigned char>(utf8[i + k]);
+			if ((next & 0xC0) != 0x80)
+			{
+				throw std::range_error("utf8_to_wstr: invalid UTF-8");
+			}
+			code_point = (code_point << 6) | (next & 0x3F);
+		}
+		if (code_point < MIN_CODE_POINT[length] || code_point > 0x10FFFF || (code_point >= 0xD800 && code_point < 0xE000))
+		{
+			throw std::range_error("utf8_to_wstr: invalid UTF-8");
+		}
+		if (sizeof(wchar_t) < 4 && code_point >= 0x10000)
+		{
+			code_point -= 0x10000;
+			result += static_cast<wchar_t>(0xD800 + (code_point >> 10));
+			result += static_cast<wchar_t>(0xDC00 + (code_point & 0x3FF));
+		}
+		else
+		{
+			result += static_cast<wchar_t>(code_point);
+		}
+		i += length;
+	}
+	return result;
 }
 
 std::string wstr_to_utf8(const std::wstring& unicode)
 {
-	std::wstring_convert<std::codecvt_utf8<wchar_t>> cvt;
-	return cvt.to_bytes(unicode);
+	std::string result;
+	result.reserve(unicode.size());
+	for (std::size_t i = 0; i < unicode.size(); ++i)
+	{
+		char32_t code_point = static_cast<char32_t>(static_cast<std::make_unsigned_t<wchar_t>>(unicode[i]));
+		if (sizeof(wchar_t) < 4 && code_point >= 0xD800 && code_point < 0xDC00 && i + 1 < unicode.size())
+		{
+			const char32_t low = static_cast<char32_t>(static_cast<std::make_unsigned_t<wchar_t>>(unicode[i + 1]));
+			if (low >= 0xDC00 && low < 0xE000)
+			{
+				code_point = 0x10000 + ((code_point - 0xD800) << 10) + (low - 0xDC00);
+				++i;
+			}
+		}
+		if (code_point > 0x10FFFF || (code_point >= 0xD800 && code_point < 0xE000))
+		{
+			throw std::range_error("wstr_to_utf8: not a Unicode string");
+		}
+		if (code_point < 0x80)
+		{
+			result += static_cast<char>(code_point);
+		}
+		else if (code_point < 0x800)
+		{
+			result += static_cast<char>(0xC0 | (code_point >> 6));
+			result += static_cast<char>(0x80 | (code_point & 0x3F));
+		}
+		else if (code_point < 0x10000)
+		{
+			result += static_cast<char>(0xE0 | (code_point >> 12));
+			result += static_cast<char>(0x80 | ((code_point >> 6) & 0x3F));
+			result += static_cast<char>(0x80 | (code_point & 0x3F));
+		}
+		else
+		{
+			result += static_cast<char>(0xF0 | (code_point >> 18));
+			result += static_cast<char>(0x80 | ((code_point >> 12) & 0x3F));
+			result += static_cast<char>(0x80 | ((code_point >> 6) & 0x3F));
+			result += static_cast<char>(0x80 | (code_point & 0x3F));
+		}
+	}
+	return result;
 }
 
 std::string str_to_lower(const std::string& str)

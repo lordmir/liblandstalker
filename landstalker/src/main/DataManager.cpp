@@ -53,6 +53,12 @@ bool DataManager::InjectIntoRom(Rom& rom)
 		{
 			addr = rom.get_address(w.first);
 		}
+		else if (const auto at = w.first.rfind('@'); at != std::string::npos && at + 1 < w.first.size()
+			&& w.first.find_first_not_of("0123456789ABCDEFabcdef", at + 1) == std::string::npos)
+		{
+			// A value's bytes at their own address ("RoomActions@019B6A")
+			addr = static_cast<uint32_t>(std::stoul(w.first.substr(at + 1), nullptr, 16));
+		}
 		else
 		{
 			throw std::runtime_error("Section \"" + w.first + "\" does not exist!");

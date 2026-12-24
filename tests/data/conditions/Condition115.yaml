@@ -1,0 +1,4 @@
+Index: 115
+Name: PlayerAt2820
+Test:
+  player: {cell: [0x28, 0x20]}

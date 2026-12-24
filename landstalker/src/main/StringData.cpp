@@ -1,7 +1,6 @@
 #include <landstalker/main/StringData.h>
 
 #include <algorithm>
-#include <codecvt>
 #include <cstdio>
 #include <fstream>
 
@@ -1796,23 +1795,22 @@ bool StringData::AsmLoadSystemStrings()
 			} while (c != 0);
 		};
 
-		std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
 		std::string line;
 		file.Goto(RomLabels::Strings::REGION_ERROR_LINE1);
 		read_str(line);
-		m_system_strings[0] = converter.from_bytes(line);
+		m_system_strings[0] = utf8_to_wstr(line);
 		line.clear();
 		file.Goto(RomLabels::Strings::REGION_ERROR_NTSC);
 		read_str(line);
-		m_system_strings[1] = converter.from_bytes(line);
+		m_system_strings[1] = utf8_to_wstr(line);
 		line.clear();
 		file.Goto(RomLabels::Strings::REGION_ERROR_PAL);
 		read_str(line);
-		m_system_strings[2] = converter.from_bytes(line);
+		m_system_strings[2] = utf8_to_wstr(line);
 		line.clear();
 		file.Goto(RomLabels::Strings::REGION_ERROR_LINE3);
 		read_str(line);
-		m_system_strings[3] = converter.from_bytes(line);
+		m_system_strings[3] = utf8_to_wstr(line);
 		return true;
 	}
 	catch (const std::exception&)
@@ -1965,15 +1963,14 @@ bool StringData::RomLoadSystemFont(const Rom& rom)
 
 bool StringData::RomLoadSystemStrings(const Rom& rom)
 {
-	std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
 	uint32_t line1_begin = Disasm::ReadOffset16(rom, RomLabels::Strings::REGION_ERROR_LINE1);
-	m_system_strings[0] = converter.from_bytes(rom.read_string(line1_begin));
+	m_system_strings[0] = utf8_to_wstr(rom.read_string(line1_begin));
 	uint32_t line2_begin = Disasm::ReadOffset16(rom, RomLabels::Strings::REGION_ERROR_NTSC);
-	m_system_strings[1] = converter.from_bytes(rom.read_string(line2_begin));
+	m_system_strings[1] = utf8_to_wstr(rom.read_string(line2_begin));
 	uint32_t line3_begin = Disasm::ReadOffset16(rom, RomLabels::Strings::REGION_ERROR_PAL);
-	m_system_strings[2] = converter.from_bytes(rom.read_string(line3_begin));
+	m_system_strings[2] = utf8_to_wstr(rom.read_string(line3_begin));
 	uint32_t line4_begin = Disasm::ReadOffset16(rom, RomLabels::Strings::REGION_ERROR_LINE3);
-	m_system_strings[3] = converter.from_bytes(rom.read_string(line4_begin));
+	m_system_strings[3] = utf8_to_wstr(rom.read_string(line4_begin));
 	return true;
 }
 
@@ -2394,8 +2391,7 @@ bool StringData::RomPrepareInjectSystemText(const Rom& rom)
 	for (int i = 0; i < 4; ++i)
 	{
 		addrs[i] = begin + static_cast<uint32_t>(bytes->size());
-		std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
-		write_string(bytes, converter.to_bytes(m_system_strings[i]));
+		write_string(bytes, wstr_to_utf8(m_system_strings[i]));
 	}
 	if ((bytes->size() & 1) == 1)
 	{

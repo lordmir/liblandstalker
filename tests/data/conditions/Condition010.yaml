@@ -1,0 +1,7 @@
+Index: 10
+Name: GumiRitesSpotA
+Test:
+  - player: {y: 0x15, sub_y: {max: 6}, facing: NE}
+  - flags:
+      set: [0x012]  # GUMI_RITES_DONE
+      clear: [0x013, 0x014]  # ROOM_601, GUMI_DONE

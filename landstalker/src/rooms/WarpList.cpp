@@ -302,11 +302,60 @@ void WarpList::UpdateTransitionsForRoom(uint16_t room, const std::vector<WarpLis
 	{
 		return;
 	}
-	m_transitions.erase(std::remove_if(m_transitions.begin(), m_transitions.end(), [&](const auto& transition)
+	// In place: the k-th entry naming the room (either side) takes the k-th new value, where it
+	// is in the table, so an edit keeps the table's order (which CheckForRoomTransition depends on:
+	// see GetTransitionBytes). Old entries past the new list's end are erased; new ones past the
+	// old entries' end go at the end of the table.
+	std::size_t next = 0;
+	for (auto it = m_transitions.begin(); it != m_transitions.end(); )
+	{
+		if (it->src_rm != room && it->dst_rm != room)
 		{
-			return transition.src_rm == room || transition.dst_rm == room;
-		}), m_transitions.end());
-	m_transitions.insert(m_transitions.end(), data.cbegin(), data.cend());
+			++it;
+		}
+		else if (next < data.size())
+		{
+			*it++ = data[next++];
+		}
+		else
+		{
+			it = m_transitions.erase(it);
+		}
+	}
+	m_transitions.insert(m_transitions.end(), data.cbegin() + static_cast<std::ptrdiff_t>(next), data.cend());
+}
+
+std::vector<std::size_t> WarpList::GetAllTransitionPositionsForRoom(uint16_t room) const
+{
+	std::vector<std::size_t> retval;
+	for (std::size_t i = 0; i < m_transitions.size(); ++i)
+	{
+		if (m_transitions[i].src_rm == room || m_transitions[i].dst_rm == room)
+		{
+			retval.push_back(i);
+		}
+	}
+	return retval;
+}
+
+std::vector<std::size_t> WarpList::GetTransitionPositionsAfterUpdate(uint16_t room, std::size_t count) const
+{
+	// As UpdateTransitionsForRoom places them: the k-th where the k-th old entry naming the room is
+	// (the old ones past count, which it erases, all stand after those kept), the rest appended
+	// after the table's end (nothing erased then)
+	auto positions = GetAllTransitionPositionsForRoom(room);
+	const std::size_t kept = std::min(count, positions.size());
+	positions.resize(kept);
+	for (std::size_t k = kept; k < count; ++k)
+	{
+		positions.push_back(m_transitions.size() + (k - kept));
+	}
+	return positions;
+}
+
+bool WarpList::HasTransitionBitsPast7() const
+{
+	return m_transition_bits_past_7;
 }
 
 void WarpList::SetSrcTransitionsForRoom(uint16_t room, const std::vector<WarpList::Transition>& data)
@@ -468,11 +517,13 @@ std::vector<uint8_t> WarpList::GetClimbBytes() const
 std::vector<uint8_t> WarpList::GetTransitionBytes() const
 {
 	std::vector<uint8_t> retval;
-	// Do NOT sort. The game resolves transitions by first match while scanning the table in
-	// order, so the on-disk order is semantically significant - e.g. the Mercator shop's
-	// variety/drugstore swap relies on which of its two transitions is listed first. Sorting
-	// produced the same set of transitions in a different order, which silently flipped that
-	// behaviour. Preserve the list order (load appends in file order into m_transitions).
+	// Do NOT sort. CheckForRoomTransition (roomwarps.asm) scans the whole table in order, and
+	// every entry whose room is the room so far and whose flag is set replaces it: later entries
+	// see the replaced room, so a chain A->B, B->C needs the A->B entry first, and the last entry
+	// applied gives the room. GetOriginalRoomNum takes the room of the last entry naming a variant. So the order is
+	// semantically significant - e.g. the Mercator shop's variety/drugstore swap relies on which of
+	// its transitions is listed first. Preserve the list order (load appends in file order into
+	// m_transitions, and UpdateTransitionsForRoom edits in place).
 	const std::vector<Transition>& out = m_transitions;
 	retval.reserve(out.size() * 6 + 4);
 	for (const auto& txn : out)
@@ -524,10 +575,18 @@ void WarpList::ProcessTransitionList(const std::vector<uint8_t>& bytes)
 	assert(bytes.size() % 6 == 4);
 	auto it = bytes.begin();
 	uint16_t target = (*it << 8) | *(it + 1);
-	while (target != 0xFFFF)
+	// CheckForRoomTransition ends the table at a negative room word (bmi, roomwarps.asm:292-293)
+	while ((target & 0x8000) == 0)
 	{
 		uint16_t destination = (*(it + 2) << 8) | *(it + 3);
-		uint16_t flag = (*(it + 4) << 3) | *(it + 5);
+		// btst on memory takes the bit number mod 8 (roomwarps.asm:298-299): a bit past 7 would
+		// alias into the byte, so it is kept as the game reads it and reported
+		// (HasTransitionBitsPast7)
+		if (*(it + 5) > 7)
+		{
+			m_transition_bits_past_7 = true;
+		}
+		uint16_t flag = (*(it + 4) << 3) | (*(it + 5) & 0x07);
 		m_transitions.push_back(Transition(target, destination, flag));
 		it += 6;
 		target = (*it << 8) | *(it + 1);

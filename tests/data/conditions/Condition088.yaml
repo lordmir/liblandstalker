@@ -1,0 +1,4 @@
+Index: 88
+Name: PlayerMoving
+Test:
+  player: {action: {any_bits: 0x003F}}

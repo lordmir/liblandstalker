@@ -1,0 +1,4 @@
+Index: 109
+Name: PlayerX29Row2DFloorF0
+Test:
+  player: {x: {min: 0x29}, y: 0x2D, floor: 0xF0}

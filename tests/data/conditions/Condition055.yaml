@@ -1,0 +1,4 @@
+Index: 55
+Name: AnyChestOpened1to4
+Test:
+  entities: {slots: [0, 1, 2, 3], any: {chest_opened: true}}

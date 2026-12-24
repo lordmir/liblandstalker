@@ -1,0 +1,39 @@
+Index: 118
+Name: ChickenRaceJudge
+Cases:
+  - when:
+      - entity: {slot: 1, x: 0x0E}
+      - player: {standing_on: 1}
+    do:
+      - set_flag: 0x00B  # SCRATCH_BIT3
+  - when:
+      entity: {slot: 1, x: 0x0E}
+    do:
+      - clear_flag: 0x00B  # SCRATCH_BIT3
+  - when:
+      - entity: {slot: 2, x: 0x0E}
+      - player: {standing_on: 2}
+    do:
+      - set_flag: 0x00B  # SCRATCH_BIT3
+  - when:
+      entity: {slot: 2, x: 0x0E}
+    do:
+      - clear_flag: 0x00B  # SCRATCH_BIT3
+  - when:
+      - entity: {slot: 3, x: 0x0E}
+      - player: {standing_on: 3}
+    do:
+      - set_flag: 0x00B  # SCRATCH_BIT3
+  - when:
+      entity: {slot: 3, x: 0x0E}
+    do:
+      - clear_flag: 0x00B  # SCRATCH_BIT3
+  - when:
+      - entity: {slot: 4, x: 0x0E}
+      - player: {standing_on: 4}
+    do:
+      - set_flag: 0x00B  # SCRATCH_BIT3
+  - when:
+      entity: {slot: 4, x: 0x0E}
+    do:
+      - clear_flag: 0x00B  # SCRATCH_BIT3

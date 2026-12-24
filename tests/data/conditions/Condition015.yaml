@@ -1,0 +1,5 @@
+Index: 15
+Name: NoleCaveOutsideSpot
+Test:
+  - flags: {clear: [0x005]}  # NOLE_CAVE_OUTSIDE
+  - player: {x: 0x1E, y: [0x21, 0x22]}

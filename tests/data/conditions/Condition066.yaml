@@ -1,0 +1,4 @@
+Index: 66
+Name: PlayerXAtMost17YAtMost19
+Test:
+  player: {x: {max: 0x17}, y: {max: 0x19}}

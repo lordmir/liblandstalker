@@ -1,0 +1,8 @@
+Index: 116
+Name: Sprite2Moved
+Memory:
+  last_pos: {type: cell, initial: [0x00, 0x00], scope: session}
+Test:
+  entity: {slot: 1, cell: {ne: memory.last_pos}}
+Then:
+  - set: {memory: {last_pos: entity(1).cell}}

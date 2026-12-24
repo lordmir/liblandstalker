@@ -1,0 +1,4 @@
+Index: 70
+Name: PlayerInJewelBox
+Test:
+  player: {x: [0x31, 0x33], y: [0x1B, 0x1D]}

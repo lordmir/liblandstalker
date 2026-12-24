@@ -37,6 +37,21 @@ namespace RomLabels
 		extern const std::string TRIGGER_ACTIONS_SECTION;
 		extern const std::string TRIGGER_JUMPTABLE_SECTION;
 		extern const std::string TRIGGER_ACTION_DISPATCH_LABEL;
+		// The WaitForCondition conditions' code (Conditions::ReadRom, ConditionCode.h): the
+		// dispatcher (ProcessTriggerAction, whose table of bra.w entries runs to the two exits),
+		// the two exits _met and _notMet, the dead entries' target, the handlers' region, the
+		// behaviour command that calls the dispatcher and where it goes on, and the routines the
+		// handlers call through their jump stubs.
+		extern const std::string CONDITION_DISPATCH;
+		extern const std::string CONDITION_MET;
+		extern const std::string CONDITION_NOT_MET;
+		extern const std::string CONDITION_DEAD;
+		extern const std::string CONDITION_CODE_SECTION;
+		extern const std::string CONDITION_WAIT_COMMAND;
+		extern const std::string CONDITION_WAIT_NEXT;
+		extern const std::string CONDITION_GET_ITEM_QTY;
+		extern const std::string CONDITION_CHEST_OPENED;
+		extern const std::string CONDITION_HIDE_SPRITE;
 
 		extern const std::string ROOM_ACTIONS1_SECTION;
 		extern const std::string ROOM_ACTIONS2_SECTION;
@@ -226,7 +241,7 @@ namespace RomLabels
 		extern const std::string SPAWN_WIDE_OFFSET_Y;
 		extern const std::string SPAWN_GHOST_SPRITE;
 		extern const std::string SPAWN_GHOST_ANIM;
-		// The behaviour the room's items load (move.w #BHVS_SHOP_ITEM,d2), and the phase stagger
+		// The behaviour the room's items load (move.w #BHVS_ITEM,d2), and the phase stagger
 		// of the behaviour that is staggered (cmpi.w #behaviour,d0; addq.b #step and andi.b #mask
 		// on g_BehavPhaseStagger).
 		extern const std::string SPAWN_ITEM_BEHAVIOUR;
@@ -236,6 +251,12 @@ namespace RomLabels
 		// InitialiseSprites' Life Stock and item limit tests, cmpi.b #ITM_LIFESTOCK,d0 to
 		// _itemCounted (a code shape, from this address).
 		extern const std::string SPAWN_ITEM_LIMIT_CODE;
+		// InitSpritePositions' test of a sprite it places, movea.l a1,a5 to the jsr
+		// (j_MoveSpriteOffscreen).l of _chkGhost (a code shape, from this address).
+		extern const std::string SPAWN_OVERLAP_CODE;
+		// EB_ActivateSwitch, whole: the sound its trap #0 plays (see
+		// SpriteData::GetBehaviourCodeRules; a code shape, from this address).
+		extern const std::string SWITCH_SOUND_CODE;
 		// The routines of loadroomsprites.asm holding those operands. A local (underscore)
 		// label belongs to the routine before it, so these are the global labels the
 		// operands fall under, not necessarily the routines that run them.
@@ -292,6 +313,17 @@ namespace RomLabels
 		// ";; BUILDOPTS = ... /e NAME=value;..." comment heading its entry point.
 		extern const std::string PHYS_FIX_COLL_1;
 		extern const std::string PHYS_FIX_COLL_2;
+		// The floor handlers ProcessFloorType runs for the player (FloorTypeDispatch): the code of
+		// HandleNoleStaircase, and of HandleGoddessStatue to its trap #0 sound (sections, read and
+		// written through their shape), and the routines' names in the disassembly.
+		extern const std::string PHYS_NOLE_STAIRCASE_CODE;
+		extern const std::string PHYS_GODDESS_STATUE_CODE;
+		extern const std::string PHYS_NOLE_STAIRCASE_ROUTINE;
+		extern const std::string PHYS_GODDESS_STATUE_ROUTINE;
+		// How LoadRoom_0 places the player in the room it loads: the code of SetPlayerArrivalZ
+		// (in PHYS_PLAYER_FILE, a section read and written through its shape), and its name.
+		extern const std::string PHYS_ARRIVAL_CODE;
+		extern const std::string PHYS_ARRIVAL_ROUTINE;
 
 		// The equipment rules the code keeps as an operand and two small tables inside the code
 		// (see SpriteData::GetEquipmentRules). UpdatePlayerDefence: the immediate operand of
@@ -346,6 +378,8 @@ namespace RomLabels
 		// constants (SpriteB_*) its operands name.
 		extern const std::string SPAWN_CODE_FILE;
 		extern const std::string SPRITE_CONSTANTS_FILE;
+		// The code file holding the behaviour commands' handlers (EB_ActivateSwitch)
+		extern const std::string BEHAVIOUR_CODE_FILE;
 		// The code file holding EnemyTable (an unlabelled include)
 		extern const std::string ENEMY_AI_FILE;
 		// The code files holding the physics rules (unlabelled includes, as the spawn code is),
@@ -355,6 +389,7 @@ namespace RomLabels
 		extern const std::string PHYS_HITBOX_FILE;
 		extern const std::string PHYS_COLLISION_FILE;
 		extern const std::string PHYS_MOVEMENT_FILE;
+		extern const std::string PHYS_FLOOR_FILE;
 		extern const std::string BUILD_LIST_FILE;
 	}
 
@@ -727,6 +762,11 @@ namespace RomLabels
 		extern const std::string CLIMB_TABLE_LEA_LOC;
 		extern const std::string TRANSITION_TABLE_LEA_LOC1;
 		extern const std::string TRANSITION_TABLE_LEA_LOC2;
+		// CheckForRoomTransition and GetOriginalRoomNum, which read RoomTransitionLookup (the
+		// first starts 4 bytes before TRANSITION_TABLE_LEA_LOC1; see
+		// RoomData::GetRoomTransitionsError)
+		extern const std::string CHECK_ROOM_TRANSITION_ROUTINE;
+		extern const std::string GET_ORIGINAL_ROOM_ROUTINE;
 		extern const std::string ROOM_DATA_SECTION;
 		extern const std::string CHEST_SECTION;
 
@@ -779,6 +819,19 @@ namespace RomLabels
 		// LoadRoomMusic from its entry to move.b d0,(g_BGM).l: the silence and the track swaps
 		// (a code shape, from this address).
 		extern const std::string ROOM_MUSIC_CODE;
+		// CheckTreeWarpFlags from its entry to move.b #$08,d0: the gate flag and the tree warp's
+		// swap (see RoomData::GetTileSwapRules; a code shape, from this address).
+		extern const std::string TREE_WARP_SWAP_CODE;
+		// DoTileSwap's first instructions (DO_TILE_SWAP_ROUTINE, in DO_TILE_SWAP_CODE_FILE): whether
+		// it clears g_PendingBlockCopies as a swap starts, as the TS_GLITCH_FIX build option builds it
+		// (see RoomData::TileSwapRules::clears_pending_block_copies; from this address).
+		extern const std::string DO_TILE_SWAP_CODE;
+		extern const std::string DO_TILE_SWAP_ROUTINE;
+		extern const std::string DO_TILE_SWAP_CODE_FILE;
+		extern const std::string TS_GLITCH_FIX;
+		// CheckForRoomTransition and GetOriginalRoomNum (sections: each routine's code)
+		extern const std::string ROOM_TRANSITION_CHECK_CODE;
+		extern const std::string ROOM_TRANSITION_ORIGINAL_CODE;
 		// The game state's code (see RoomData::GetGameStateRules and GetNewGameRules), each the
 		// address of a code shape's first instruction: the save's RAM blocks (the table
 		// SaveGameRamPtrs); LoadGame's new game (tst.w (Player_X).l to bra.w LoadRoom_0);
@@ -803,6 +856,10 @@ namespace RomLabels
 		extern const std::string STATE_INTRO_END;
 		extern const std::string STATE_INIT_LOAD_GAME;
 		extern const std::string STATE_HUD_ITEM;
+		// The ROM header's DebugModeEnable word (header_<release>.asm, which the release's entry
+		// point includes): the section of its two bytes, and the label the disassembly defines it
+		// with (dc.w).
+		extern const std::string STATE_DEBUG_MODE_ENABLE;
 
 		extern const std::string DOOR_OFFSET_TABLE_FILE;
 		extern const std::string DOOR_TABLE_FILE;
@@ -840,6 +897,8 @@ namespace RomLabels
 		extern const std::string TILE_ANIM_CODE_FILE;
 		extern const std::string WARP_PAD_CODE_FILE;
 		extern const std::string ROOM_MUSIC_CODE_FILE;
+		extern const std::string TILE_SWAP_CODE_FILE;
+		extern const std::string ROOM_TRANSITION_CODE_FILE;
 		// The code files holding the game state's code (mapload.asm is ROOM_MUSIC_CODE_FILE)
 		extern const std::string STATE_SAVE_CODE_FILE;
 		extern const std::string STATE_STATS_CODE_FILE;

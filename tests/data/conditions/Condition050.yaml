@@ -1,0 +1,4 @@
+Index: 50
+Name: Sprite3NotHostile
+Test:
+  entity: {slot: 2, hostile: false}

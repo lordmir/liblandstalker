@@ -1,0 +1,4 @@
+Index: 47
+Name: PlayerBox2220Z10
+Test:
+  player: {x: [0x22, 0x23], y: [0x20, 0x21], z_low: 0x10}

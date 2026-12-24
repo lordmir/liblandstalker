@@ -1,0 +1,4 @@
+Index: 45
+Name: PlayerOnAnySprite
+Test:
+  player: {standing_on: any}

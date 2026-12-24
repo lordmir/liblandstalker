@@ -4,7 +4,6 @@
 #include <climits>
 #include <cstdint>
 #include <cwctype>
-#include <codecvt>
 #include <fstream>
 #include <functional>
 #include <vector>
@@ -60,18 +59,17 @@ void Labels::LoadData(const std::string& filename)
     try {
         InitDefaults();
         YAML::Node config = YAML::LoadFile(filename);
-        std::wstring_convert<std::codecvt_utf8<wchar_t>> cvt;
 
         // Iterate through all top-level keys in the YAML
         for (const auto& category : config) {
-            const std::wstring category_name = cvt.from_bytes(category.first.as<std::string>());
+            const std::wstring category_name = utf8_to_wstr(category.first.as<std::string>());
             try {
                 for (const auto& entry : category.second) {
                     m_data[{category_name, entry.first.as<int>()}] =
-                        cvt.from_bytes(entry.second.as<std::string>());
+                        utf8_to_wstr(entry.second.as<std::string>());
                 }
             } catch (const YAML::Exception& e) {
-                Debug("Error parsing " + cvt.to_bytes(category_name) + " in YAML: " + e.what());
+                Debug("Error parsing " + wstr_to_utf8(category_name) + " in YAML: " + e.what());
             }
         }
     } catch (const YAML::Exception& e) {

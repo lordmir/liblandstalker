@@ -1,0 +1,4 @@
+Index: 16
+Name: PlayerAt2726MidY
+Test:
+  player: {x: 0x27, y: 0x26, sub_y: [7, 8]}

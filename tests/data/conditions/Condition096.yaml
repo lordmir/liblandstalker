@@ -1,0 +1,4 @@
+Index: 96
+Name: HasSunStone
+Test:
+  item: {id: 0x1E, carried: true}

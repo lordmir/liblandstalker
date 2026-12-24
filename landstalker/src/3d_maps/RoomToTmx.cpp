@@ -409,7 +409,7 @@ bool RoomToTmx::ImportFromTmx(const std::string& filename, const RoomToYaml::Roo
 			}
 			else if (type == "RoomTransitionFlag")
 			{
-				fields({ {"flag", "Flag"}, {"on_flag_set", "OnFlagSet"} });
+				fields({ {"flag", "Flag"}, {"on_flag_set", "OnFlagSet"}, {"order", "Order"} });
 				entry["destination"] = RoomReference(props, "DestinationRoomLabel", "DestinationRoom", game_data);
 				flags["room_transitions"].push_back(entry);
 			}
@@ -810,14 +810,19 @@ bool RoomToTmx::ExportToTmx(const std::string& fname, int roomnum, std::shared_p
 		add_property(object_properties, "Flag", flag.flag);
 		add_property(object_properties, "SwitchEntity", flag.entity);
 	}
-	for (const auto& flag : roomData->GetTransitions(room_index))
+	const auto transitions = roomData->GetTransitions(room_index);
+	const auto transition_orders = roomData->GetTransitionPositions(room_index);
+	for (std::size_t i = 0; i < transitions.size(); ++i)
 	{
+		const auto& flag = transitions[i];
 		auto object = add_metadata_object(flags_objectgroup, "Room Transition", "RoomTransitionFlag");
 		auto object_properties = object.append_child("properties");
 		const bool on_flag_set = flag.src_rm == room_index;
 		const auto destination = on_flag_set ? flag.dst_rm : flag.src_rm;
 		add_property(object_properties, "Flag", flag.flag);
 		add_property(object_properties, "OnFlagSet", on_flag_set);
+		// Its place in RoomTransitionLookup (RoomToYaml's order)
+		add_property(object_properties, "Order", static_cast<int>(transition_orders.at(i)));
 		add_property(object_properties, "DestinationRoom", destination);
 		add_property(object_properties, "DestinationRoomLabel", room_name(destination));
 		add_property(object_properties, "DestinationRoomName", room_display_name(destination));

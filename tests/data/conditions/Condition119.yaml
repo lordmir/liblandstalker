@@ -1,0 +1,8 @@
+Index: 119
+Name: GnomeWantsLogs
+Test:
+  - flags:
+      set: [0x14D]  # GNOME_WANTS_LOGS
+      clear: [0x159]  # RAFT2_BUILT
+  - player: {x: 0x14}
+  - item: {id: 0x2F, count: {max: 1}}

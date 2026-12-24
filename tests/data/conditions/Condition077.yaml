@@ -1,0 +1,4 @@
+Index: 77
+Name: PlayerRow1D
+Test:
+  player: {y: 0x1D}

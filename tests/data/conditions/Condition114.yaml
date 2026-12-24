@@ -1,0 +1,4 @@
+Index: 114
+Name: HasKey
+Test:
+  item: {id: 0x32, count: {min: 1}}

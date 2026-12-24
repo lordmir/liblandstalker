@@ -1,0 +1,10 @@
+Index: 0
+Name: BoulderTrapRelease
+Test:
+  entities: {slots: [0, 1, 2, 3, 4, 5], any: {gravity: true}}
+Then:
+  - set: {entities: {slots: [0, 1, 2, 3, 4, 5], gravity: true}}
+  - if:
+      flags: {clear: [0x156]}  # GOLAS_EYE_USED
+    then:
+      - sound: 0x59  # <59> Rumble

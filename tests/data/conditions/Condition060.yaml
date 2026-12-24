@@ -1,0 +1,6 @@
+Index: 60
+Name: MirTowerGateFlags
+Test:
+  any:
+    - flags: {set: [0x008]}  # SCRATCH_EVENT_DONE
+    - flags: {set: [0x0B7]}  # MIR_TOWER_GATE_OPEN

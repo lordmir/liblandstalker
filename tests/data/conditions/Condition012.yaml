@@ -1,0 +1,4 @@
+Index: 12
+Name: PlayerStillAt1828Z60
+Test:
+  player: {cell: [0x18, 0x28], z: 0x60, previous_action: 0x0000}

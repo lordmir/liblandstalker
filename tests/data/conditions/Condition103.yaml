@@ -1,0 +1,4 @@
+Index: 103
+Name: PlayerX2B_2CRow17
+Test:
+  player: {x: [0x2B, 0x2C], y: 0x17}

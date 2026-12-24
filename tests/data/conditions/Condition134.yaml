@@ -1,0 +1,7 @@
+Index: 134
+Name: GolaItemsAtStairs
+Test:
+  - player: {x: {max: 0x18}, y: 0x16}
+  - item: {id: 0x37, carried: true}
+  - item: {id: 0x38, carried: true}
+  - item: {id: 0x39, carried: true}

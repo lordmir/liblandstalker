@@ -1,0 +1,4 @@
+Index: 51
+Name: PlayerFallJumpSwingHurt
+Test:
+  player: {action: {any_bits: 0x2730}}
