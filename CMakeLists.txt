@@ -66,6 +66,9 @@ if (MSVC)
 		-DUNICODE
 		-Zc:wchar_t
 	)
+	# The sources are UTF-8 (the charsets' wide literals): without this MSVC reads them in the
+	# system code page and garbles them. PUBLIC, so the tests, utils and users get it too.
+	target_compile_options(${MODULE_NAME} PUBLIC /utf-8)
 endif()
 
 set_target_properties(${MODULE_NAME} PROPERTIES LINKER_LANGUAGE CXX)
