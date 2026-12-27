@@ -1,0 +1,2882 @@
+# The enemy AI bank's ported routines (gen_enemy_ai_templates.py), each a module of the archive's
+# entities/enemy_ai/: its code, from its first label to the label after it (the US listing's
+# addresses: the bank, $1A4400-$1AF800, is the same bytes in all six releases), and its values,
+# each the immediate operand of the instruction at an address, by the name the module's params
+# file (entities/enemy_ai/<Module>.yaml) gives it, nested by '.'. What isn't named is the code's
+# structure: its state codes, bit numbers, masks and ccr operations, which no params file holds.
+# constant: the disassembly's constants an operand is written as (AsmText), by prefix.
+# min, max: the values an operand a table is indexed by may take (a value past them would read
+# the bytes after the table as its entries), which the stock value is within.
+# body: the canonical Lua body (tools/enemy_ai/<Module>.lua), which the archive mirrors.
+
+ai_common:
+  file: code/gamelogic/ai/enemyaicommon.asm
+  start: RunChaseBehaviour
+  end: j_j_RemoveHealth
+  values:
+    run_chase.behaviour: {at: 0x1A8AA6, constant: BHVS_}
+    start_chase.behaviour: {at: 0x1A8AB6, constant: BHVS_}
+
+Orc1:
+  file: code/gamelogic/ai/enemies/orc1.asm
+  start: EnemyAI_Orc1_B
+  end: EnemyAI_Orc2_B
+  values:
+    detect.ahead: {at: 0x1A4CC2}
+    detect.behind: {at: 0x1A4CC6}
+    detect.side: {at: 0x1A4CCA}
+    pounce.outer.ahead: {at: 0x1A4D0E}
+    pounce.outer.behind: {at: 0x1A4D12}
+    pounce.outer.side: {at: 0x1A4D16}
+    pounce.inner.ahead: {at: 0x1A4D20}
+    pounce.inner.behind: {at: 0x1A4D24}
+    pounce.inner.side: {at: 0x1A4D28}
+    pounce.odds: {at: 0x1A4D32}
+    pounce.max_roll: {at: 0x1A4D3C}
+    pounce.behaviour: {at: 0x1A4D48, constant: BHVS_}
+    standoff.outer.ahead: {at: 0x1A4D5C}
+    standoff.outer.behind: {at: 0x1A4D60}
+    standoff.outer.side: {at: 0x1A4D64}
+    standoff.inner.ahead: {at: 0x1A4D6E}
+    standoff.inner.behind: {at: 0x1A4D72}
+    standoff.inner.side: {at: 0x1A4D76}
+    standoff.odds: {at: 0x1A4D80}
+    standoff.max_roll: {at: 0x1A4D8A}
+    standoff.behaviour: {at: 0x1A4D96, constant: BHVS_}
+    retreat.outer.ahead: {at: 0x1A4DAA}
+    retreat.outer.behind: {at: 0x1A4DAE}
+    retreat.outer.side: {at: 0x1A4DB2}
+    retreat.inner.ahead: {at: 0x1A4DBC}
+    retreat.inner.behind: {at: 0x1A4DC0}
+    retreat.inner.side: {at: 0x1A4DC4}
+    retreat.odds: {at: 0x1A4DCE}
+    retreat.max_roll: {at: 0x1A4DD8}
+    retreat.behaviour: {at: 0x1A4DE4, constant: BHVS_}
+    swing.box.ahead: {at: 0x1A4DF8}
+    swing.box.behind: {at: 0x1A4DFC}
+    swing.box.side: {at: 0x1A4E00}
+    swing.odds: {at: 0x1A4E0A}
+    swing.split: {at: 0x1A4E14}
+    swing.stand_behaviour: {at: 0x1A4E20, constant: BHVS_}
+    swing.hop_behaviour: {at: 0x1A4E3A, constant: BHVS_}
+    club.windup_action: {at: 0x1A4E7E, constant: ACT_ATTACK}
+    club.step: {at: 0x1A4E84}
+    club.windup_end: {at: 0x1A4E88}
+    club.hit_box.reach: {at: 0x1A4E90}
+    club.hit_box.behind: {at: 0x1A4E94}
+    club.hit_box.side: {at: 0x1A4E98}
+    club.strike_action: {at: 0x1A4EA0, constant: ACT_ATTACK}
+    club.swing_end: {at: 0x1A4EA6}
+
+Giant1:
+  file: code/gamelogic/ai/enemies/giant1.asm
+  start: EnemyAI_Giant1_B
+  end: EnemyAI_Giant2_B
+  values:
+    detect.ahead: {at: 0x1AB296}  # move.w #$60,d5
+    detect.behind: {at: 0x1AB29A}  # move.w #$30,d6
+    detect.side: {at: 0x1AB29E}  # move.w #$40,d7
+    threaten.box.ahead: {at: 0x1AB2E2}  # move.w #$50,d5
+    threaten.box.behind: {at: 0x1AB2E6}  # move.w #$FFB8,d6
+    threaten.box.side: {at: 0x1AB2EA}  # move.w #$20,d7
+    threaten.odds: {at: 0x1AB2F4}  # move.w #1000,d6
+    threaten.max_roll: {at: 0x1AB2FE}  # cmpi.w #25,d7
+    threaten.behaviour: {at: 0x1AB30A, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    pounce.box.ahead: {at: 0x1AB31E}  # move.w #$58,d5
+    pounce.box.behind: {at: 0x1AB322}  # move.w #$FFC0,d6
+    pounce.box.side: {at: 0x1AB326}  # move.w #$20,d7
+    pounce.odds: {at: 0x1AB330}  # move.w #1000,d6
+    pounce.max_roll: {at: 0x1AB33A}  # cmpi.w #8,d7
+    pounce.behaviour: {at: 0x1AB346, constant: BHVS_}  # move.w #BHVS_POUNCE,BehaviourLUTIndex(a5)
+    advance.box.ahead: {at: 0x1AB35A}  # move.w #$38,d5
+    advance.box.behind: {at: 0x1AB35E}  # move.w #$FFE0,d6
+    advance.box.side: {at: 0x1AB362}  # move.w #$10,d7
+    advance.odds: {at: 0x1AB36C}  # move.w #1000,d6
+    advance.max_roll: {at: 0x1AB376}  # cmpi.w #4,d7
+    advance.behaviour: {at: 0x1AB382, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    swing.box.ahead: {at: 0x1AB396}  # move.w #$28,d5
+    swing.box.behind: {at: 0x1AB39A}  # move.w #0,d6
+    swing.box.side: {at: 0x1AB39E}  # move.w #$10,d7
+    swing.odds: {at: 0x1AB3A8}  # move.w #100,d6
+    swing.split: {at: 0x1AB3B2}  # cmpi.w #70,d7
+    swing.quick_behaviour: {at: 0x1AB3BE, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    swing.heavy_behaviour: {at: 0x1AB3D8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    threaten.pose: {at: 0x1AB40C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    club.windup_action: {at: 0x1AB42A, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    club.step: {at: 0x1AB430}  # addq.b #1,AnimPhase(a5)
+    club.windup_end: {at: 0x1AB434}  # cmpi.b #$0F,AnimPhase(a5)
+    club.hit_box.reach: {at: 0x1AB43C}  # move.w #$21,d1
+    club.hit_box.behind: {at: 0x1AB440}  # move.w #$9,d2
+    club.hit_box.side: {at: 0x1AB444}  # move.w #$9,d3
+    club.strike_action: {at: 0x1AB44C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    club.swing_end: {at: 0x1AB452}  # cmpi.b #$1E,AnimPhase(a5)
+    heavy_club.windup_action: {at: 0x1AB464, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    heavy_club.step: {at: 0x1AB46A}  # addq.b #1,AnimPhase(a5)
+    heavy_club.windup_end: {at: 0x1AB46E}  # cmpi.b #$1E,AnimPhase(a5)
+    heavy_club.hit_box.reach: {at: 0x1AB476}  # move.w #$21,d1
+    heavy_club.hit_box.behind: {at: 0x1AB47A}  # move.w #$9,d2
+    heavy_club.hit_box.side: {at: 0x1AB47E}  # move.w #$9,d3
+    heavy_club.strike_action: {at: 0x1AB486, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    heavy_club.swing_end: {at: 0x1AB48C}  # cmpi.b #$2D,AnimPhase(a5)
+
+Giant2:
+  file: code/gamelogic/ai/enemies/giant2.asm
+  start: EnemyAI_Giant2_B
+  end: EnemyAI_Giant3_B
+  values:
+    detect.ahead: {at: 0x1AB4CE}  # move.w #$60,d5
+    detect.behind: {at: 0x1AB4D2}  # move.w #$30,d6
+    detect.side: {at: 0x1AB4D6}  # move.w #$40,d7
+    rush.box.ahead: {at: 0x1AB51A}  # move.w #$60,d5
+    rush.box.behind: {at: 0x1AB51E}  # move.w #$FFB8,d6
+    rush.box.side: {at: 0x1AB522}  # move.w #$20,d7
+    rush.odds: {at: 0x1AB52C}  # move.w #1000,d6
+    rush.max_roll: {at: 0x1AB536}  # cmpi.w #8,d7
+    rush.behaviour: {at: 0x1AB542, constant: BHVS_}  # move.w #BHVS_RUSH_24,BehaviourLUTIndex(a5)
+    pounce.box.ahead: {at: 0x1AB556}  # move.w #$58,d5
+    pounce.box.behind: {at: 0x1AB55A}  # move.w #$FFC0,d6
+    pounce.box.side: {at: 0x1AB55E}  # move.w #$20,d7
+    pounce.odds: {at: 0x1AB568}  # move.w #1000,d6
+    pounce.max_roll: {at: 0x1AB572}  # cmpi.w #12,d7
+    pounce.behaviour: {at: 0x1AB57E, constant: BHVS_}  # move.w #BHVS_POUNCE,BehaviourLUTIndex(a5)
+    advance.box.ahead: {at: 0x1AB592}  # move.w #$38,d5
+    advance.box.behind: {at: 0x1AB596}  # move.w #0,d6
+    advance.box.side: {at: 0x1AB59A}  # move.w #$10,d7
+    advance.odds: {at: 0x1AB5A4}  # move.w #1000,d6
+    advance.max_roll: {at: 0x1AB5AE}  # cmpi.w #3,d7
+    advance.behaviour: {at: 0x1AB5BA, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    swing.box.ahead: {at: 0x1AB5CE}  # move.w #$28,d5
+    swing.box.behind: {at: 0x1AB5D2}  # move.w #0,d6
+    swing.box.side: {at: 0x1AB5D6}  # move.w #$10,d7
+    swing.odds: {at: 0x1AB5E0}  # move.w #100,d6
+    swing.split: {at: 0x1AB5EA}  # cmpi.w #40,d7
+    swing.heavy_behaviour: {at: 0x1AB5F6, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    swing.flurry_behaviour: {at: 0x1AB610, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    club.windup_action: {at: 0x1AB65C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    club.step: {at: 0x1AB662}  # addq.b #1,AnimPhase(a5)
+    club.windup_end: {at: 0x1AB666}  # cmpi.b #$0F,AnimPhase(a5)
+    club.hit_box.reach: {at: 0x1AB66E}  # move.w #$21,d1
+    club.hit_box.behind: {at: 0x1AB672}  # move.w #$9,d2
+    club.hit_box.side: {at: 0x1AB676}  # move.w #$9,d3
+    club.strike_action: {at: 0x1AB67E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    club.swing_end: {at: 0x1AB684}  # cmpi.b #$1E,AnimPhase(a5)
+    heavy_club.windup_action: {at: 0x1AB696, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    heavy_club.step: {at: 0x1AB69C}  # addq.b #1,AnimPhase(a5)
+    heavy_club.windup_end: {at: 0x1AB6A0}  # cmpi.b #$1E,AnimPhase(a5)
+    heavy_club.hit_box.reach: {at: 0x1AB6A8}  # move.w #$21,d1
+    heavy_club.hit_box.behind: {at: 0x1AB6AC}  # move.w #$9,d2
+    heavy_club.hit_box.side: {at: 0x1AB6B0}  # move.w #$9,d3
+    heavy_club.strike_action: {at: 0x1AB6B8, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    heavy_club.swing_end: {at: 0x1AB6BE}  # cmpi.b #$2D,AnimPhase(a5)
+    flurry.step: {at: 0x1AB6CC}  # addq.b #1,AnimPhase(a5)
+    flurry.action: {at: 0x1AB6DA, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK1,d0
+    flurry.windup_action: {at: 0x1AB6E2, constant: ACT_ATTACK}  # cmpi.w #ACT_ATTACK1,d0
+    flurry.hit_box.reach: {at: 0x1AB6E8}  # move.w #$21,d1
+    flurry.hit_box.behind: {at: 0x1AB6EC}  # move.w #$9,d2
+    flurry.hit_box.side: {at: 0x1AB6F0}  # move.w #$9,d3
+    flurry.swing_end: {at: 0x1AB6F8}  # cmpi.b #$60,AnimPhase(a5)
+
+Giant3:
+  file: code/gamelogic/ai/enemies/giant3.asm
+  start: EnemyAI_Giant3_B
+  end: EnemyAI_Bubble1_B
+  values:
+    detect.ahead: {at: 0x1AB738}  # move.w #$60,d5
+    detect.behind: {at: 0x1AB73C}  # move.w #$30,d6
+    detect.side: {at: 0x1AB740}  # move.w #$40,d7
+    rush.box.ahead: {at: 0x1AB784}  # move.w #$58,d5
+    rush.box.behind: {at: 0x1AB788}  # move.w #$FFC0,d6
+    rush.box.side: {at: 0x1AB78C}  # move.w #$10,d7
+    rush.odds: {at: 0x1AB796}  # move.w #1000,d6
+    rush.max_roll: {at: 0x1AB7A0}  # cmpi.w #8,d7
+    rush.behaviour: {at: 0x1AB7AC, constant: BHVS_}  # move.w #BHVS_RUSH_40_2,BehaviourLUTIndex(a5)
+    pounce.box.ahead: {at: 0x1AB7C0}  # move.w #$48,d5
+    pounce.box.behind: {at: 0x1AB7C4}  # move.w #$FFC8,d6
+    pounce.box.side: {at: 0x1AB7C8}  # move.w #$10,d7
+    pounce.odds: {at: 0x1AB7D2}  # move.w #1000,d6
+    pounce.max_roll: {at: 0x1AB7DC}  # cmpi.w #18,d7
+    pounce.behaviour: {at: 0x1AB7E8, constant: BHVS_}  # move.w #BHVS_POUNCE,BehaviourLUTIndex(a5)
+    advance.box.ahead: {at: 0x1AB7FC}  # move.w #$38,d5
+    advance.box.behind: {at: 0x1AB800}  # move.w #0,d6
+    advance.box.side: {at: 0x1AB804}  # move.w #$10,d7
+    advance.odds: {at: 0x1AB80E}  # move.w #1000,d6
+    advance.max_roll: {at: 0x1AB818}  # cmpi.w #5,d7
+    advance.behaviour: {at: 0x1AB824, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    swing.box.ahead: {at: 0x1AB838}  # move.w #$28,d5
+    swing.box.behind: {at: 0x1AB83C}  # move.w #0,d6
+    swing.box.side: {at: 0x1AB840}  # move.w #$10,d7
+    swing.odds: {at: 0x1AB84A}  # move.w #100,d6
+    swing.split: {at: 0x1AB854}  # cmpi.w #50,d7
+    swing.heavy_behaviour: {at: 0x1AB860, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    swing.flurry_behaviour: {at: 0x1AB87A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    pounce.windup_action: {at: 0x1AB8BC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    pounce.hit_box.reach: {at: 0x1AB8CC}  # move.w #$21,d1
+    pounce.hit_box.behind: {at: 0x1AB8D0}  # move.w #$9,d2
+    pounce.hit_box.side: {at: 0x1AB8D4}  # move.w #$9,d3
+    pounce.strike_action: {at: 0x1AB8E0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    club.windup_action: {at: 0x1AB8F6, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    club.step: {at: 0x1AB8FC}  # addq.b #1,AnimPhase(a5)
+    club.windup_end: {at: 0x1AB900}  # cmpi.b #$0F,AnimPhase(a5)
+    club.hit_box.reach: {at: 0x1AB908}  # move.w #$21,d1
+    club.hit_box.behind: {at: 0x1AB90C}  # move.w #$9,d2
+    club.hit_box.side: {at: 0x1AB910}  # move.w #$9,d3
+    club.strike_action: {at: 0x1AB918, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    club.swing_end: {at: 0x1AB91E}  # cmpi.b #$1E,AnimPhase(a5)
+    heavy_club.windup_action: {at: 0x1AB930, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    heavy_club.step: {at: 0x1AB936}  # addq.b #1,AnimPhase(a5)
+    heavy_club.windup_end: {at: 0x1AB93A}  # cmpi.b #$1E,AnimPhase(a5)
+    heavy_club.hit_box.reach: {at: 0x1AB942}  # move.w #$21,d1
+    heavy_club.hit_box.behind: {at: 0x1AB946}  # move.w #$9,d2
+    heavy_club.hit_box.side: {at: 0x1AB94A}  # move.w #$9,d3
+    heavy_club.strike_action: {at: 0x1AB952, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    heavy_club.swing_end: {at: 0x1AB958}  # cmpi.b #$2D,AnimPhase(a5)
+    flurry.step: {at: 0x1AB966}  # addq.b #1,AnimPhase(a5)
+    flurry.action: {at: 0x1AB974, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK1,d0
+    flurry.windup_action: {at: 0x1AB97C, constant: ACT_ATTACK}  # cmpi.w #ACT_ATTACK1,d0
+    flurry.hit_box.reach: {at: 0x1AB982}  # move.w #$21,d1
+    flurry.hit_box.behind: {at: 0x1AB986}  # move.w #$9,d2
+    flurry.hit_box.side: {at: 0x1AB98A}  # move.w #$9,d3
+    flurry.swing_end: {at: 0x1AB992}  # cmpi.b #$60,AnimPhase(a5)
+
+Knight1:
+  file: code/gamelogic/ai/enemies/knight1.asm
+  start: EnemyAI_Knight1_B
+  end: EnemyAI_Knight2_B
+  values:
+    detect.ahead: {at: 0x1A6ED0}  # move.w #$60,d5
+    detect.behind: {at: 0x1A6ED4}  # move.w #$10,d6
+    detect.side: {at: 0x1A6ED8}  # move.w #$30,d7
+    wait.box.ahead: {at: 0x1A6F1C}  # move.w #$48,d5
+    wait.box.behind: {at: 0x1A6F20}  # move.w #$FFC0,d6
+    wait.box.side: {at: 0x1A6F24}  # move.w #$10,d7
+    wait.odds: {at: 0x1A6F2E}  # move.w #1000,d6
+    wait.max_roll: {at: 0x1A6F38}  # cmpi.w #37,d7
+    wait.behaviour: {at: 0x1A6F44, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    retreat.box.ahead: {at: 0x1A6F58}  # move.w #$38,d5
+    retreat.box.behind: {at: 0x1A6F5C}  # move.w #$FFD0,d6
+    retreat.box.side: {at: 0x1A6F60}  # move.w #$8,d7
+    retreat.odds: {at: 0x1A6F6A}  # move.w #1000,d6
+    retreat.max_roll: {at: 0x1A6F74}  # cmpi.w #25,d7
+    retreat.behaviour: {at: 0x1A6F80, constant: BHVS_}  # move.w #BHVS_RETREAT,BehaviourLUTIndex(a5)
+    guard.box.ahead: {at: 0x1A6F94}  # move.w #$28,d5
+    guard.box.behind: {at: 0x1A6F98}  # move.w #0,d6
+    guard.box.side: {at: 0x1A6F9C}  # move.w #$10,d7
+    guard.odds: {at: 0x1A6FA6}  # move.w #1000,d6
+    guard.max_roll: {at: 0x1A6FB0}  # cmpi.w #150,d7
+    guard.behaviour: {at: 0x1A6FC8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    thrust.box.ahead: {at: 0x1A6FE0}  # move.w #$20,d5
+    thrust.box.behind: {at: 0x1A6FE4}  # move.w #0,d6
+    thrust.box.side: {at: 0x1A6FE8}  # move.w #$8,d7
+    thrust.odds: {at: 0x1A6FF2}  # move.w #100,d6
+    thrust.split: {at: 0x1A6FFC}  # cmpi.w #30,d7
+    thrust.hop_behaviour: {at: 0x1A7008, constant: BHVS_}  # move.w #BHVS_HOP,BehaviourLUTIndex(a5)
+    thrust.stand_behaviour: {at: 0x1A7022, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    guard.raise_action: {at: 0x1A705C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    guard.step: {at: 0x1A7062}  # addq.b #1,AnimPhase(a5)
+    guard.raise_end: {at: 0x1A7066}  # cmpi.b #$05,AnimPhase(a5)
+    guard.hold_action: {at: 0x1A706E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    guard.hold_end: {at: 0x1A7074}  # cmpi.b #$17,AnimPhase(a5)
+    spear.windup_action: {at: 0x1A708E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    spear.step: {at: 0x1A7094}  # addq.b #1,AnimPhase(a5)
+    spear.windup_end: {at: 0x1A7098}  # cmpi.b #$0F,AnimPhase(a5)
+    spear.hit_box.reach: {at: 0x1A70A0}  # move.w #$29,d1
+    spear.hit_box.behind: {at: 0x1A70A4}  # move.w #$9,d2
+    spear.hit_box.side: {at: 0x1A70A8}  # move.w #$9,d3
+    spear.strike_action: {at: 0x1A70B0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    spear.swing_end: {at: 0x1A70B6}  # cmpi.b #$1E,AnimPhase(a5)
+
+Knight2:
+  file: code/gamelogic/ai/enemies/knight2.asm
+  start: EnemyAI_Knight2_B
+  end: EnemyAI_Knight3_B
+  values:
+    detect.ahead: {at: 0x1A70FC}  # move.w #$60,d5
+    detect.behind: {at: 0x1A7100}  # move.w #$10,d6
+    detect.side: {at: 0x1A7104}  # move.w #$30,d7
+    wait.box.ahead: {at: 0x1A7148}  # move.w #$48,d5
+    wait.box.behind: {at: 0x1A714C}  # move.w #$FFC0,d6
+    wait.box.side: {at: 0x1A7150}  # move.w #$10,d7
+    wait.odds: {at: 0x1A715A}  # move.w #1000,d6
+    wait.max_roll: {at: 0x1A7164}  # cmpi.w #25,d7
+    wait.behaviour: {at: 0x1A7170, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    leap.box.ahead: {at: 0x1A7184}  # move.w #$30,d5
+    leap.box.behind: {at: 0x1A7188}  # move.w #$FFE8,d6
+    leap.box.side: {at: 0x1A718C}  # move.w #$8,d7
+    leap.odds: {at: 0x1A7196}  # move.w #1000,d6
+    leap.max_roll: {at: 0x1A71A0}  # cmpi.w #25,d7
+    leap.behaviour: {at: 0x1A71AC, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    guard.box.ahead: {at: 0x1A71C0}  # move.w #$30,d5
+    guard.box.behind: {at: 0x1A71C4}  # move.w #0,d6
+    guard.box.side: {at: 0x1A71C8}  # move.w #$10,d7
+    guard.odds: {at: 0x1A71D2}  # move.w #1000,d6
+    guard.max_roll: {at: 0x1A71DC}  # cmpi.w #150,d7
+    guard.behaviour: {at: 0x1A71F4, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    thrust.box.ahead: {at: 0x1A720C}  # move.w #$20,d5
+    thrust.box.behind: {at: 0x1A7210}  # move.w #0,d6
+    thrust.box.side: {at: 0x1A7214}  # move.w #$8,d7
+    thrust.odds: {at: 0x1A721E}  # move.w #100,d6
+    thrust.split: {at: 0x1A7228}  # cmpi.w #20,d7
+    thrust.hop_behaviour: {at: 0x1A7234, constant: BHVS_}  # move.w #BHVS_HOP,BehaviourLUTIndex(a5)
+    thrust.stand_behaviour: {at: 0x1A724E, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    guard.raise_action: {at: 0x1A7288, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    guard.step: {at: 0x1A728E}  # addq.b #1,AnimPhase(a5)
+    guard.raise_end: {at: 0x1A7292}  # cmpi.b #$05,AnimPhase(a5)
+    guard.hold_action: {at: 0x1A729A, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    guard.hold_end: {at: 0x1A72A0}  # cmpi.b #$17,AnimPhase(a5)
+    spear.windup_action: {at: 0x1A72BA, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    spear.step: {at: 0x1A72C0}  # addq.b #1,AnimPhase(a5)
+    spear.windup_end: {at: 0x1A72C4}  # cmpi.b #$0F,AnimPhase(a5)
+    spear.hit_box.reach: {at: 0x1A72CC}  # move.w #$29,d1
+    spear.hit_box.behind: {at: 0x1A72D0}  # move.w #$9,d2
+    spear.hit_box.side: {at: 0x1A72D4}  # move.w #$9,d3
+    spear.strike_action: {at: 0x1A72DC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    spear.swing_end: {at: 0x1A72E2}  # cmpi.b #$1E,AnimPhase(a5)
+
+Knight3:
+  file: code/gamelogic/ai/enemies/knight3.asm
+  start: EnemyAI_Knight3_B
+  end: EnemyAI_Ghost1_B
+  values:
+    detect.ahead: {at: 0x1A7328}  # move.w #$60,d5
+    detect.behind: {at: 0x1A732C}  # move.w #$10,d6
+    detect.side: {at: 0x1A7330}  # move.w #$30,d7
+    leap.box.ahead: {at: 0x1A7374}  # move.w #$40,d5
+    leap.box.behind: {at: 0x1A7378}  # move.w #$FFD0,d6
+    leap.box.side: {at: 0x1A737C}  # move.w #$10,d7
+    leap.odds: {at: 0x1A7386}  # move.w #1000,d6
+    leap.max_roll: {at: 0x1A7390}  # cmpi.w #18,d7
+    leap.behaviour: {at: 0x1A739C, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    counter.box.ahead: {at: 0x1A73B0}  # move.w #$38,d5
+    counter.box.behind: {at: 0x1A73B4}  # move.w #$FFE0,d6
+    counter.box.side: {at: 0x1A73B8}  # move.w #$8,d7
+    counter.odds: {at: 0x1A73C2}  # move.w #1000,d6
+    counter.max_roll: {at: 0x1A73CC}  # cmpi.w #18,d7
+    counter.behaviour: {at: 0x1A73E2, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    advance.box.ahead: {at: 0x1A73F6}  # move.w #$30,d5
+    advance.box.behind: {at: 0x1A73FA}  # move.w #0,d6
+    advance.box.side: {at: 0x1A73FE}  # move.w #$10,d7
+    advance.odds: {at: 0x1A7408}  # move.w #1000,d6
+    advance.max_roll: {at: 0x1A7412}  # cmpi.w #75,d7
+    advance.behaviour: {at: 0x1A741E, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    thrust.box.ahead: {at: 0x1A7436}  # move.w #$28,d5
+    thrust.box.behind: {at: 0x1A743A}  # move.w #0,d6
+    thrust.box.side: {at: 0x1A743E}  # move.w #$8,d7
+    thrust.odds: {at: 0x1A7448}  # move.w #100,d6
+    thrust.split: {at: 0x1A7452}  # cmpi.w #10,d7
+    thrust.hop_behaviour: {at: 0x1A745E, constant: BHVS_}  # move.w #BHVS_HOP,BehaviourLUTIndex(a5)
+    thrust.stand_behaviour: {at: 0x1A7478, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    guard.raise_action: {at: 0x1A74AC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    guard.step: {at: 0x1A74B2}  # addq.b #1,AnimPhase(a5)
+    guard.raise_end: {at: 0x1A74B6}  # cmpi.b #$05,AnimPhase(a5)
+    guard.hold_action: {at: 0x1A74BE, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    guard.hold_end: {at: 0x1A74C4}  # cmpi.b #$17,AnimPhase(a5)
+    spear.windup_action: {at: 0x1A74E2, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    spear.step: {at: 0x1A74E8}  # addq.b #1,AnimPhase(a5)
+    spear.windup_end: {at: 0x1A74EC}  # cmpi.b #$0F,AnimPhase(a5)
+    spear.hit_box.reach: {at: 0x1A74F4}  # move.w #$29,d1
+    spear.hit_box.behind: {at: 0x1A74F8}  # move.w #$9,d2
+    spear.hit_box.side: {at: 0x1A74FC}  # move.w #$9,d3
+    spear.strike_action: {at: 0x1A7504, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    spear.swing_end: {at: 0x1A750A}  # cmpi.b #$1E,AnimPhase(a5)
+
+Golem1:
+  file: code/gamelogic/ai/enemies/golem1.asm
+  start: EnemyAI_Golem1_B
+  end: EnemyAI_Golem2_B
+  body: Golem
+  values:
+    detect.ahead: {at: 0x1AD0E4}  # move.w #$60,d5
+    detect.behind: {at: 0x1AD0E8}  # move.w #$40,d6
+    detect.side: {at: 0x1AD0EC}  # move.w #$30,d7
+    approach.box.ahead: {at: 0x1AD124}  # move.w #$50,d5
+    approach.box.behind: {at: 0x1AD128}  # move.w #$FFD8,d6
+    approach.box.side: {at: 0x1AD12C}  # move.w #$8,d7
+    approach.odds: {at: 0x1AD136}  # move.w #1000,d6
+    approach.below: {at: 0x1AD140}  # cmpi.w #18,d7
+    approach.behaviour: {at: 0x1AD14C, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    smash.box.ahead: {at: 0x1AD164}  # move.w #$20,d5
+    smash.box.behind: {at: 0x1AD168}  # move.w #$20,d6
+    smash.box.side: {at: 0x1AD16C}  # move.w #$20,d7
+    smash.behaviour: {at: 0x1AD17C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    smash.raise_action: {at: 0x1AD19E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    smash.step: {at: 0x1AD1A4}  # addq.b #1,AnimPhase(a5)
+    smash.raise_end: {at: 0x1AD1A8}  # cmpi.b #$0F,AnimPhase(a5)
+    smash.hit_box.reach: {at: 0x1AD1B0}  # move.w #$19,d1
+    smash.hit_box.behind: {at: 0x1AD1B4}  # move.w #$9,d2
+    smash.hit_box.side: {at: 0x1AD1B8}  # move.w #$9,d3
+    smash.strike_action: {at: 0x1AD1C0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    smash.swing_end: {at: 0x1AD1C6}  # cmpi.b #$1E,AnimPhase(a5)
+
+Golem2:
+  file: code/gamelogic/ai/enemies/golem2.asm
+  start: EnemyAI_Golem2_B
+  end: EnemyAI_Spectre1_B
+  like: Golem1
+  body: Golem
+
+Orc2:
+  file: code/gamelogic/ai/enemies/orc2.asm
+  start: EnemyAI_Orc2_B
+  end: EnemyAI_Orc3_B
+  values:
+    detect.ahead: {at: 0x1A4EE8}
+    detect.behind: {at: 0x1A4EEC}
+    detect.side: {at: 0x1A4EF0}
+    pounce.outer.ahead: {at: 0x1A4F34}
+    pounce.outer.behind: {at: 0x1A4F38}
+    pounce.outer.side: {at: 0x1A4F3C}
+    pounce.inner.ahead: {at: 0x1A4F46}
+    pounce.inner.behind: {at: 0x1A4F4A}
+    pounce.inner.side: {at: 0x1A4F4E}
+    pounce.odds: {at: 0x1A4F58}
+    pounce.max_roll: {at: 0x1A4F62}
+    pounce.behaviour: {at: 0x1A4F6E, constant: BHVS_}
+    advance.outer.ahead: {at: 0x1A4F82}
+    advance.outer.behind: {at: 0x1A4F86}
+    advance.outer.side: {at: 0x1A4F8A}
+    advance.inner.ahead: {at: 0x1A4F94}
+    advance.inner.behind: {at: 0x1A4F98}
+    advance.inner.side: {at: 0x1A4F9C}
+    advance.odds: {at: 0x1A4FA6}
+    advance.max_roll: {at: 0x1A4FB0}
+    advance.behaviour: {at: 0x1A4FBC, constant: BHVS_}
+    retreat.outer.ahead: {at: 0x1A4FD0}
+    retreat.outer.behind: {at: 0x1A4FD4}
+    retreat.outer.side: {at: 0x1A4FD8}
+    retreat.inner.ahead: {at: 0x1A4FE2}
+    retreat.inner.behind: {at: 0x1A4FE6}
+    retreat.inner.side: {at: 0x1A4FEA}
+    retreat.odds: {at: 0x1A4FF4}
+    retreat.max_roll: {at: 0x1A4FFE}
+    retreat.behaviour: {at: 0x1A500A, constant: BHVS_}
+    swing.box.ahead: {at: 0x1A501E}
+    swing.box.behind: {at: 0x1A5022}
+    swing.box.side: {at: 0x1A5026}
+    swing.odds: {at: 0x1A5030}
+    swing.split: {at: 0x1A503A}
+    swing.stand_behaviour: {at: 0x1A5046, constant: BHVS_}
+    swing.advance_behaviour: {at: 0x1A5060, constant: BHVS_}
+    club.windup_action: {at: 0x1A50AA, constant: ACT_ATTACK}
+    club.step: {at: 0x1A50B0}
+    club.windup_end: {at: 0x1A50B4}
+    club.hit_box.reach: {at: 0x1A50BC}
+    club.hit_box.behind: {at: 0x1A50C0}
+    club.hit_box.side: {at: 0x1A50C4}
+    club.strike_action: {at: 0x1A50CC, constant: ACT_ATTACK}
+    club.swing_end: {at: 0x1A50D2}
+    moving_club.windup_action: {at: 0x1A50E0, constant: ACT_ATTACK}
+    moving_club.step: {at: 0x1A50E6}
+    moving_club.windup_end: {at: 0x1A50EA}
+    moving_club.hit_box.reach: {at: 0x1A50F2}
+    moving_club.hit_box.behind: {at: 0x1A50F6}
+    moving_club.hit_box.side: {at: 0x1A50FA}
+    moving_club.strike_action: {at: 0x1A5102, constant: ACT_ATTACK}
+    moving_club.swing_end: {at: 0x1A5108}
+
+Orc3:
+  file: code/gamelogic/ai/enemies/orc3.asm
+  start: EnemyAI_Orc3_B
+  end: EnemyAI_Worm1_B
+  values:
+    detect.ahead: {at: 0x1A514E}
+    detect.behind: {at: 0x1A5152}
+    detect.side: {at: 0x1A5156}
+    pounce.outer.ahead: {at: 0x1A519A}
+    pounce.outer.behind: {at: 0x1A519E}
+    pounce.outer.side: {at: 0x1A51A2}
+    pounce.inner.ahead: {at: 0x1A51AC}
+    pounce.inner.behind: {at: 0x1A51B0}
+    pounce.inner.side: {at: 0x1A51B4}
+    pounce.odds: {at: 0x1A51BE}
+    pounce.max_roll: {at: 0x1A51C8}
+    pounce.behaviour: {at: 0x1A51D4, constant: BHVS_}
+    leap.outer.ahead: {at: 0x1A51E8}
+    leap.outer.behind: {at: 0x1A51EC}
+    leap.outer.side: {at: 0x1A51F0}
+    leap.inner.ahead: {at: 0x1A51FA}
+    leap.inner.behind: {at: 0x1A51FE}
+    leap.inner.side: {at: 0x1A5202}
+    leap.odds: {at: 0x1A520C}
+    leap.max_roll: {at: 0x1A5216}
+    leap.behaviour: {at: 0x1A5222, constant: BHVS_}
+    advance.outer.ahead: {at: 0x1A5236}
+    advance.outer.behind: {at: 0x1A523A}
+    advance.outer.side: {at: 0x1A523E}
+    advance.inner.ahead: {at: 0x1A5248}
+    advance.inner.behind: {at: 0x1A524C}
+    advance.inner.side: {at: 0x1A5250}
+    advance.odds: {at: 0x1A525A}
+    advance.max_roll: {at: 0x1A5264}
+    advance.behaviour: {at: 0x1A5270, constant: BHVS_}
+    swing.box.ahead: {at: 0x1A5284}
+    swing.box.behind: {at: 0x1A5288}
+    swing.box.side: {at: 0x1A528C}
+    swing.odds: {at: 0x1A5296}
+    swing.split: {at: 0x1A52A0}
+    swing.stand_behaviour: {at: 0x1A52AC, constant: BHVS_}
+    swing.leap_behaviour: {at: 0x1A52C6, constant: BHVS_}
+    club.windup_action: {at: 0x1A530A, constant: ACT_ATTACK}
+    club.step: {at: 0x1A5310}
+    club.windup_end: {at: 0x1A5314}
+    club.hit_box.reach: {at: 0x1A531C}
+    club.hit_box.behind: {at: 0x1A5320}
+    club.hit_box.side: {at: 0x1A5324}
+    club.strike_action: {at: 0x1A532C, constant: ACT_ATTACK}
+    club.swing_end: {at: 0x1A5332}
+    moving_club.windup_action: {at: 0x1A5340, constant: ACT_ATTACK}
+    moving_club.step: {at: 0x1A5346}
+    moving_club.windup_end: {at: 0x1A534A}
+    moving_club.hit_box.reach: {at: 0x1A5352}
+    moving_club.hit_box.behind: {at: 0x1A5356}
+    moving_club.hit_box.side: {at: 0x1A535A}
+    moving_club.strike_action: {at: 0x1A5362, constant: ACT_ATTACK}
+    moving_club.swing_end: {at: 0x1A5368}
+
+Lizard1:
+  file: code/gamelogic/ai/enemies/lizard1.asm
+  start: EnemyAI_Lizard1_B
+  end: EnemyAI_Lizard2_B
+  values:
+    detect.ahead: {at: 0x1A67D8}
+    detect.behind: {at: 0x1A67DC}
+    detect.side: {at: 0x1A67E0}
+    pause.box.ahead: {at: 0x1A6824}
+    pause.box.behind: {at: 0x1A6828}
+    pause.box.side: {at: 0x1A682C}
+    pause.odds: {at: 0x1A6836}
+    pause.max_roll: {at: 0x1A6840}
+    pause.behaviour: {at: 0x1A684C, constant: BHVS_}
+    pounce.box.ahead: {at: 0x1A6860}
+    pounce.box.behind: {at: 0x1A6864}
+    pounce.box.side: {at: 0x1A6868}
+    pounce.odds: {at: 0x1A6872}
+    pounce.max_roll: {at: 0x1A687C}
+    pounce.behaviour: {at: 0x1A6888, constant: BHVS_}
+    advance.box.ahead: {at: 0x1A689C}
+    advance.box.behind: {at: 0x1A68A0}
+    advance.box.side: {at: 0x1A68A4}
+    advance.odds: {at: 0x1A68AE}
+    advance.max_roll: {at: 0x1A68B8}
+    advance.behaviour: {at: 0x1A68C4, constant: BHVS_}
+    melee.box.ahead: {at: 0x1A68D8}
+    melee.box.behind: {at: 0x1A68DC}
+    melee.box.side: {at: 0x1A68E0}
+    melee.odds: {at: 0x1A68EA}
+    melee.split: {at: 0x1A68F4}
+    melee.slash_behaviour: {at: 0x1A6900, constant: BHVS_}
+    melee.slash2_behaviour: {at: 0x1A691A, constant: BHVS_}
+    advance_slash.windup_action: {at: 0x1A6966, constant: ACT_ATTACK}
+    advance_slash.step: {at: 0x1A696C}
+    advance_slash.windup_end: {at: 0x1A6970}
+    advance_slash.hit_box.reach: {at: 0x1A6978}
+    advance_slash.hit_box.behind: {at: 0x1A697C}
+    advance_slash.hit_box.side: {at: 0x1A6980}
+    advance_slash.strike_action: {at: 0x1A6988, constant: ACT_ATTACK}
+    advance_slash.swing_end: {at: 0x1A698E}
+    slash.windup_action: {at: 0x1A69A0, constant: ACT_ATTACK}
+    slash.step: {at: 0x1A69A6}
+    slash.windup_end: {at: 0x1A69AA}
+    slash.hit_box.reach: {at: 0x1A69B2}
+    slash.hit_box.behind: {at: 0x1A69B6}
+    slash.hit_box.side: {at: 0x1A69BA}
+    slash.strike_action: {at: 0x1A69C2, constant: ACT_ATTACK}
+    slash.swing_end: {at: 0x1A69C8}
+    slash2.windup_action: {at: 0x1A69D6, constant: ACT_ATTACK}
+    slash2.step: {at: 0x1A69DC}
+    slash2.windup_end: {at: 0x1A69E0}
+    slash2.hit_box.reach: {at: 0x1A69E8}
+    slash2.hit_box.behind: {at: 0x1A69EC}
+    slash2.hit_box.side: {at: 0x1A69F0}
+    slash2.strike_action: {at: 0x1A69F8, constant: ACT_ATTACK}
+    slash2.swing_end: {at: 0x1A69FE}
+
+Lizard2:
+  file: code/gamelogic/ai/enemies/lizard2.asm
+  start: EnemyAI_Lizard2_B
+  end: EnemyAI_Lizard3_B
+  values:
+    detect.ahead: {at: 0x1A6A40}
+    detect.behind: {at: 0x1A6A44}
+    detect.side: {at: 0x1A6A48}
+    pause.box.ahead: {at: 0x1A6A8C}
+    pause.box.behind: {at: 0x1A6A90}
+    pause.box.side: {at: 0x1A6A94}
+    pause.odds: {at: 0x1A6A9E}
+    pause.max_roll: {at: 0x1A6AA8}
+    pause.behaviour: {at: 0x1A6AB4, constant: BHVS_}
+    rush.box.ahead: {at: 0x1A6AC8}
+    rush.box.behind: {at: 0x1A6ACC}
+    rush.box.side: {at: 0x1A6AD0}
+    rush.odds: {at: 0x1A6ADA}
+    rush.max_roll: {at: 0x1A6AE4}
+    rush.behaviour: {at: 0x1A6AF0, constant: BHVS_}
+    pounce.box.ahead: {at: 0x1A6B04}
+    pounce.box.behind: {at: 0x1A6B08}
+    pounce.box.side: {at: 0x1A6B0C}
+    pounce.odds: {at: 0x1A6B16}
+    pounce.max_roll: {at: 0x1A6B20}
+    pounce.behaviour: {at: 0x1A6B2C, constant: BHVS_}
+    melee.box.ahead: {at: 0x1A6B40}
+    melee.box.behind: {at: 0x1A6B44}
+    melee.box.side: {at: 0x1A6B48}
+    melee.odds: {at: 0x1A6B52}
+    melee.split: {at: 0x1A6B5C}
+    melee.stand_behaviour: {at: 0x1A6B68, constant: BHVS_}
+    melee.advance_behaviour: {at: 0x1A6B82, constant: BHVS_}
+    slash.windup_action: {at: 0x1A6BC2, constant: ACT_ATTACK}
+    slash.step: {at: 0x1A6BC8}
+    slash.windup_end: {at: 0x1A6BCC}
+    slash.hit_box.reach: {at: 0x1A6BD4}
+    slash.hit_box.behind: {at: 0x1A6BD8}
+    slash.hit_box.side: {at: 0x1A6BDC}
+    slash.strike_action: {at: 0x1A6BE4, constant: ACT_ATTACK}
+    slash.swing_end: {at: 0x1A6BEA}
+    slash2.windup_action: {at: 0x1A6BFC, constant: ACT_ATTACK}
+    slash2.step: {at: 0x1A6C02}
+    slash2.windup_end: {at: 0x1A6C06}
+    slash2.hit_box.reach: {at: 0x1A6C0E}
+    slash2.hit_box.behind: {at: 0x1A6C12}
+    slash2.hit_box.side: {at: 0x1A6C16}
+    slash2.strike_action: {at: 0x1A6C1E, constant: ACT_ATTACK}
+    slash2.swing_end: {at: 0x1A6C24}
+
+Lizard3:
+  file: code/gamelogic/ai/enemies/lizard3.asm
+  start: EnemyAI_Lizard3_B
+  end: EnemyAI_Knight1_B
+  values:
+    detect.ahead: {at: 0x1A6C66}
+    detect.behind: {at: 0x1A6C6A}
+    detect.side: {at: 0x1A6C6E}
+    rush.box.ahead: {at: 0x1A6CB2}
+    rush.box.behind: {at: 0x1A6CB6}
+    rush.box.side: {at: 0x1A6CBA}
+    rush.odds: {at: 0x1A6CC4}
+    rush.max_roll: {at: 0x1A6CCE}
+    rush.behaviour: {at: 0x1A6CDA, constant: BHVS_}
+    pounce.box.ahead: {at: 0x1A6CEE}
+    pounce.box.behind: {at: 0x1A6CF2}
+    pounce.box.side: {at: 0x1A6CF6}
+    pounce.odds: {at: 0x1A6D00}
+    pounce.max_roll: {at: 0x1A6D0A}
+    pounce.behaviour: {at: 0x1A6D16, constant: BHVS_}
+    lunge.box.ahead: {at: 0x1A6D2A}
+    lunge.box.behind: {at: 0x1A6D2E}
+    lunge.box.side: {at: 0x1A6D32}
+    lunge.odds: {at: 0x1A6D3C}
+    lunge.max_roll: {at: 0x1A6D46}
+    lunge.behaviour: {at: 0x1A6D52, constant: BHVS_}
+    melee.box.ahead: {at: 0x1A6D66}
+    melee.box.behind: {at: 0x1A6D6A}
+    melee.box.side: {at: 0x1A6D6E}
+    melee.odds: {at: 0x1A6D78}
+    melee.split: {at: 0x1A6D82}
+    melee.stand_behaviour: {at: 0x1A6D8E, constant: BHVS_}
+    melee.advance_behaviour: {at: 0x1A6DA8, constant: BHVS_}
+    rush_slash.below: {at: 0x1A6DDE}
+    rush_slash.hit_box.reach: {at: 0x1A6DE6}
+    rush_slash.hit_box.behind: {at: 0x1A6DEA}
+    rush_slash.hit_box.side: {at: 0x1A6DEE}
+    rush_slash.strike_action: {at: 0x1A6DF6, constant: ACT_ATTACK}
+    lunge_slash.hit_box.reach: {at: 0x1A6E02}
+    lunge_slash.hit_box.behind: {at: 0x1A6E06}
+    lunge_slash.hit_box.side: {at: 0x1A6E0A}
+    lunge_slash.strike_action: {at: 0x1A6E12, constant: ACT_ATTACK}
+    lunge_slash.step: {at: 0x1A6E18}
+    lunge_slash.lunge_end: {at: 0x1A6E1C}
+    slash.windup_action: {at: 0x1A6E2C, constant: ACT_ATTACK}
+    slash.step: {at: 0x1A6E32}
+    slash.windup_end: {at: 0x1A6E36}
+    slash.hit_box.reach: {at: 0x1A6E3E}
+    slash.hit_box.behind: {at: 0x1A6E42}
+    slash.hit_box.side: {at: 0x1A6E46}
+    slash.strike_action: {at: 0x1A6E4E, constant: ACT_ATTACK}
+    slash.swing_end: {at: 0x1A6E54}
+    slash2.windup_action: {at: 0x1A6E66, constant: ACT_ATTACK}
+    slash2.step: {at: 0x1A6E6C}
+    slash2.windup_end: {at: 0x1A6E70}
+    slash2.hit_box.reach: {at: 0x1A6E78}
+    slash2.hit_box.behind: {at: 0x1A6E7C}
+    slash2.hit_box.side: {at: 0x1A6E80}
+    slash2.strike_action: {at: 0x1A6E88, constant: ACT_ATTACK}
+    slash2.swing_end: {at: 0x1A6E8E}
+
+Skeleton1:
+  file: code/gamelogic/ai/enemies/skeleton1.asm
+  start: EnemyAI_Skeleton1_B
+  end: EnemyAI_Skeleton2_B
+  values:
+    detect.ahead: {at: 0x1A9366}
+    detect.behind: {at: 0x1A936A}
+    detect.side: {at: 0x1A936E}
+    start_chase.behaviour: {at: 0x1A937A, constant: BHVS_}
+    run_chase.behaviour: {at: 0x1A93C2, constant: BHVS_}
+    rush.box.ahead: {at: 0x1A93D2}
+    rush.box.behind: {at: 0x1A93D6}
+    rush.box.side: {at: 0x1A93DA}
+    rush.odds: {at: 0x1A93E4}
+    rush.max_roll: {at: 0x1A93EE}
+    rush.behaviour: {at: 0x1A93FA, constant: BHVS_}
+    pounce.box.ahead: {at: 0x1A940E}
+    pounce.box.behind: {at: 0x1A9412}
+    pounce.box.side: {at: 0x1A9416}
+    pounce.odds: {at: 0x1A9420}
+    pounce.max_roll: {at: 0x1A942A}
+    pounce.behaviour: {at: 0x1A9436, constant: BHVS_}
+    lunge.box.ahead: {at: 0x1A944E}
+    lunge.box.behind: {at: 0x1A9452}
+    lunge.box.side: {at: 0x1A9456}
+    lunge.odds: {at: 0x1A9460}
+    lunge.max_roll: {at: 0x1A946A}
+    lunge.behaviour: {at: 0x1A9476, constant: BHVS_}
+    swing.box.ahead: {at: 0x1A948E}
+    swing.box.behind: {at: 0x1A9492}
+    swing.box.side: {at: 0x1A9496}
+    swing.odds: {at: 0x1A94A0}
+    swing.split: {at: 0x1A94AA}
+    swing.stand_behaviour: {at: 0x1A94B6, constant: BHVS_}
+    swing.hop_behaviour: {at: 0x1A94D0, constant: BHVS_}
+    blade.windup_action: {at: 0x1A950C, constant: ACT_ATTACK}
+    blade.step: {at: 0x1A9512}
+    blade.windup_end: {at: 0x1A9516}
+    blade.hit_box.reach: {at: 0x1A951E}
+    blade.hit_box.behind: {at: 0x1A9522}
+    blade.hit_box.side: {at: 0x1A9526}
+    blade.strike_action: {at: 0x1A952E, constant: ACT_ATTACK}
+    blade.swing_end: {at: 0x1A9534}
+    lunge_thrust.hit_box.reach: {at: 0x1A9546}
+    lunge_thrust.hit_box.behind: {at: 0x1A954A}
+    lunge_thrust.hit_box.side: {at: 0x1A954E}
+    lunge_thrust.action: {at: 0x1A9556, constant: ACT_ATTACK}
+    lunge_thrust.step: {at: 0x1A955C}
+    lunge_thrust.thrust_end: {at: 0x1A9560}
+
+Skeleton2:
+  file: code/gamelogic/ai/enemies/skeleton2.asm
+  start: EnemyAI_Skeleton2_B
+  end: EnemyAI_Skeleton3_B
+  values:
+    detect.ahead: {at: 0x1A9612}
+    detect.behind: {at: 0x1A9616}
+    detect.side: {at: 0x1A961A}
+    start_chase.behaviour: {at: 0x1A962C, constant: BHVS_}
+    run_chase.behaviour: {at: 0x1A9674, constant: BHVS_}
+    run_jump.box.ahead: {at: 0x1A9684}
+    run_jump.box.behind: {at: 0x1A9688}
+    run_jump.box.side: {at: 0x1A968C}
+    run_jump.odds: {at: 0x1A9696}
+    run_jump.max_roll: {at: 0x1A96A0}
+    run_jump.behaviour: {at: 0x1A96AC, constant: BHVS_}
+    block.box.ahead: {at: 0x1A96C0}
+    block.box.behind: {at: 0x1A96C4}
+    block.box.side: {at: 0x1A96C8}
+    block.odds: {at: 0x1A96EC}
+    block.max_roll: {at: 0x1A96F6}
+    block.behaviour: {at: 0x1A9702, constant: BHVS_}
+    lunge.box.ahead: {at: 0x1A971A}
+    lunge.box.behind: {at: 0x1A971E}
+    lunge.box.side: {at: 0x1A9722}
+    lunge.odds: {at: 0x1A972C}
+    lunge.max_roll: {at: 0x1A9736}
+    lunge.behaviour: {at: 0x1A9742, constant: BHVS_}
+    swing.box.ahead: {at: 0x1A975A}
+    swing.box.behind: {at: 0x1A975E}
+    swing.box.side: {at: 0x1A9762}
+    swing.odds: {at: 0x1A976C}
+    swing.split: {at: 0x1A9776}
+    swing.leap_behaviour: {at: 0x1A9782, constant: BHVS_}
+    swing.advance_behaviour: {at: 0x1A979C, constant: BHVS_}
+    jump_slash.rise_action: {at: 0x1A97DC, constant: ACT_ATTACK}
+    jump_slash.hit_box.reach: {at: 0x1A97EC}
+    jump_slash.hit_box.behind: {at: 0x1A97F0}
+    jump_slash.hit_box.side: {at: 0x1A97F4}
+    jump_slash.strike_action: {at: 0x1A97FC, constant: ACT_ATTACK}
+    block_hold.action: {at: 0x1A980E, constant: ACT_ATTACK}
+    block_hold.step: {at: 0x1A9814}
+    block_hold.hold_end: {at: 0x1A9818}
+    blade.windup_action: {at: 0x1A9824, constant: ACT_ATTACK}
+    blade.step: {at: 0x1A982A}
+    blade.windup_end: {at: 0x1A982E}
+    blade.hit_box.reach: {at: 0x1A9836}
+    blade.hit_box.behind: {at: 0x1A983A}
+    blade.hit_box.side: {at: 0x1A983E}
+    blade.strike_action: {at: 0x1A9846, constant: ACT_ATTACK}
+    blade.swing_end: {at: 0x1A984C}
+    lunge_thrust.hit_box.reach: {at: 0x1A985E}
+    lunge_thrust.hit_box.behind: {at: 0x1A9862}
+    lunge_thrust.hit_box.side: {at: 0x1A9866}
+    lunge_thrust.action: {at: 0x1A986E, constant: ACT_ATTACK}
+    lunge_thrust.step: {at: 0x1A9874}
+    lunge_thrust.thrust_end: {at: 0x1A9878}
+
+Skeleton3:
+  file: code/gamelogic/ai/enemies/skeleton3.asm
+  start: EnemyAI_Skeleton3_B
+  end: EnemyAI_Mimic1_B
+  values:
+    detect.ahead: {at: 0x1A98BE}
+    detect.behind: {at: 0x1A98C2}
+    detect.side: {at: 0x1A98C6}
+    start_chase.behaviour: {at: 0x1A98D8, constant: BHVS_}
+    run_chase.behaviour: {at: 0x1A9920, constant: BHVS_}
+    rush.box.ahead: {at: 0x1A9930}
+    rush.box.behind: {at: 0x1A9934}
+    rush.box.side: {at: 0x1A9938}
+    rush.odds: {at: 0x1A9942}
+    rush.max_roll: {at: 0x1A994C}
+    rush.behaviour: {at: 0x1A9958, constant: BHVS_}
+    block.box.ahead: {at: 0x1A996C}
+    block.box.behind: {at: 0x1A9970}
+    block.box.side: {at: 0x1A9974}
+    block.odds: {at: 0x1A997E}
+    block.max_roll: {at: 0x1A9988}
+    block.behaviour: {at: 0x1A9994, constant: BHVS_}
+    lunge.box.ahead: {at: 0x1A99AC}
+    lunge.box.behind: {at: 0x1A99B0}
+    lunge.box.side: {at: 0x1A99B4}
+    lunge.odds: {at: 0x1A99BE}
+    lunge.max_roll: {at: 0x1A99C8}
+    lunge.behaviour: {at: 0x1A99D4, constant: BHVS_}
+    swing.box.ahead: {at: 0x1A99EC}
+    swing.box.behind: {at: 0x1A99F0}
+    swing.box.side: {at: 0x1A99F4}
+    swing.odds: {at: 0x1A99FE}
+    swing.split: {at: 0x1A9A08}
+    swing.leap_behaviour: {at: 0x1A9A14, constant: BHVS_}
+    swing.advance_behaviour: {at: 0x1A9A2E, constant: BHVS_}
+    rush_thrust.below: {at: 0x1A9A66}
+    rush_thrust.action: {at: 0x1A9A6E, constant: ACT_ATTACK}
+    rush_thrust.hit_box.reach: {at: 0x1A9A74}
+    rush_thrust.hit_box.behind: {at: 0x1A9A78}
+    rush_thrust.hit_box.side: {at: 0x1A9A7C}
+    block_hold.action: {at: 0x1A9A90, constant: ACT_ATTACK}
+    block_hold.step: {at: 0x1A9A96}
+    block_hold.hold_end: {at: 0x1A9A9A}
+    blade.windup_action: {at: 0x1A9AA6, constant: ACT_ATTACK}
+    blade.step: {at: 0x1A9AAC}
+    blade.windup_end: {at: 0x1A9AB0}
+    blade.hit_box.reach: {at: 0x1A9AB8}
+    blade.hit_box.behind: {at: 0x1A9ABC}
+    blade.hit_box.side: {at: 0x1A9AC0}
+    blade.strike_action: {at: 0x1A9AC8, constant: ACT_ATTACK}
+    blade.swing_end: {at: 0x1A9ACE}
+    lunge_thrust.hit_box.reach: {at: 0x1A9AE0}
+    lunge_thrust.hit_box.behind: {at: 0x1A9AE4}
+    lunge_thrust.hit_box.side: {at: 0x1A9AE8}
+    lunge_thrust.action: {at: 0x1A9AF0, constant: ACT_ATTACK}
+    lunge_thrust.step: {at: 0x1A9AF6}
+    lunge_thrust.thrust_end: {at: 0x1A9AFA}
+
+Unicorn1:
+  file: code/gamelogic/ai/enemies/unicorn1.asm
+  start: EnemyAI_Unicorn1_B
+  end: EnemyAI_Unicorn2_B
+  body: Unicorn
+  values:
+    detect.ahead: {at: 0x1A8B2C}  # move.w #$60,d5
+    detect.behind: {at: 0x1A8B30}  # move.w #$30,d6
+    detect.side: {at: 0x1A8B34}  # move.w #$40,d7
+    chase.behaviour: {at: 0x1A8B40, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    chase.hurt_behaviour: {at: 0x1A8B8A, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    confront.outer.ahead: {at: 0x1A8B9A}  # move.w #$40,d5
+    confront.outer.behind: {at: 0x1A8B9E}  # move.w #$40,d6
+    confront.outer.side: {at: 0x1A8BA2}  # move.w #$40,d7
+    confront.inner.ahead: {at: 0x1A8BAC}  # move.w #$30,d5
+    confront.inner.behind: {at: 0x1A8BB0}  # move.w #$30,d6
+    confront.inner.side: {at: 0x1A8BB4}  # move.w #$30,d7
+    confront.odds: {at: 0x1A8BD8}  # move.w #100,d6
+    confront.charge_max: {at: 0x1A8BE2}  # cmpi.w #80,d7
+    confront.stare_behaviour: {at: 0x1A8BF0, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    charge.behaviour: {at: 0x1A8C06, constant: BHVS_}  # move.w #BHVS_CHASE_BURST,BehaviourLUTIndex(a5)
+    dodge.box.ahead: {at: 0x1A8C1E}  # move.w #$28,d5
+    dodge.box.behind: {at: 0x1A8C22}  # move.w #0,d6
+    dodge.box.side: {at: 0x1A8C26}  # move.w #$10,d7
+    dodge.odds: {at: 0x1A8C58}  # move.w #100,d6
+    dodge.max_roll: {at: 0x1A8C62}  # cmpi.w #30,d7
+    dodge.behaviour: {at: 0x1A8C74, constant: BHVS_}  # move.w #BHVS_BACKSTEP,BehaviourLUTIndex(a5)
+    dodge.advance_behaviour: {at: 0x1A8C8E, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    thrust.box.ahead: {at: 0x1A8C9E}  # move.w #$20,d5
+    thrust.box.behind: {at: 0x1A8CA2}  # move.w #0,d6
+    thrust.box.side: {at: 0x1A8CA6}  # move.w #$10,d7
+    thrust.behaviour: {at: 0x1A8CB6, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    stare.outer.ahead: {at: 0x1A8CFC}  # move.w #$40,d5
+    stare.outer.behind: {at: 0x1A8D00}  # move.w #$40,d6
+    stare.outer.side: {at: 0x1A8D04}  # move.w #$40,d7
+    stare.inner.ahead: {at: 0x1A8D10}  # move.w #$30,d5
+    stare.inner.behind: {at: 0x1A8D14}  # move.w #$30,d6
+    stare.inner.side: {at: 0x1A8D18}  # move.w #$30,d7
+    stare.step: {at: 0x1A8D40}  # addq.b #1,AnimPhase(a5)
+    stare.odds: {at: 0x1A8D4E}  # move.w #100,d6
+    stare.charge_below: {at: 0x1A8D58}  # cmpi.w #80,d7
+    stare.pose: {at: 0x1A8D6A, constant: ACT_}  # addi.w #ACT_ATTACK3,d0
+    thrust.step: {at: 0x1A8D7A}  # addq.b #1,AnimPhase(a5)
+    thrust.hit_box.reach: {at: 0x1A8D7E}  # move.w #$19,d1
+    thrust.hit_box.behind: {at: 0x1A8D82}  # move.w #$9,d2
+    thrust.hit_box.side: {at: 0x1A8D86}  # move.w #$9,d3
+    thrust.action: {at: 0x1A8D8E, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    thrust.stop_at: {at: 0x1A8D94}  # cmpi.b #$10,AnimPhase(a5)
+
+Unicorn2:
+  file: code/gamelogic/ai/enemies/unicorn2.asm
+  start: EnemyAI_Unicorn2_B
+  end: EnemyAI_Unicorn3_B
+  like: Unicorn1
+  body: Unicorn
+
+Unicorn3:
+  file: code/gamelogic/ai/enemies/unicorn3.asm
+  start: EnemyAI_Unicorn3_B
+  end: EnemyAI_Skeleton1_B
+  like: Unicorn1
+  body: Unicorn
+
+Ninja1:
+  file: code/gamelogic/ai/enemies/ninja1.asm
+  start: EnemyAI_Ninja1_B
+  end: EnemyAI_Ninja2_B
+  values:
+    detect.ahead: {at: 0x1A5F6C}  # move.w #$60,d5
+    detect.behind: {at: 0x1A5F70}  # move.w #$30,d6
+    detect.side: {at: 0x1A5F74}  # move.w #$40,d7
+    stance.box.ahead: {at: 0x1A5FB8}  # move.w #$40,d5
+    stance.box.behind: {at: 0x1A5FBC}  # move.w #$FFC8,d6
+    stance.box.side: {at: 0x1A5FC0}  # move.w #$20,d7
+    stance.odds: {at: 0x1A5FCA}  # move.w #1000,d6
+    stance.max_roll: {at: 0x1A5FD4}  # cmpi.w #37,d7
+    stance.behaviour: {at: 0x1A5FE0, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    retreat.box.ahead: {at: 0x1A5FF8}  # move.w #$38,d5
+    retreat.box.behind: {at: 0x1A5FFC}  # move.w #$FFD0,d6
+    retreat.box.side: {at: 0x1A6000}  # move.w #$38,d7
+    retreat.odds: {at: 0x1A600A}  # move.w #1000,d6
+    retreat.max_roll: {at: 0x1A6014}  # cmpi.w #12,d7
+    retreat.behaviour: {at: 0x1A6020, constant: BHVS_}  # move.w #BHVS_RETREAT,BehaviourLUTIndex(a5)
+    leap.outer.ahead: {at: 0x1A6034}  # move.w #$30,d5
+    leap.outer.behind: {at: 0x1A6038}  # move.w #$30,d6
+    leap.outer.side: {at: 0x1A603C}  # move.w #$30,d7
+    leap.inner.ahead: {at: 0x1A6046}  # move.w #$28,d5
+    leap.inner.behind: {at: 0x1A604A}  # move.w #$28,d6
+    leap.inner.side: {at: 0x1A604E}  # move.w #$28,d7
+    leap.odds: {at: 0x1A6058}  # move.w #1000,d6
+    leap.max_roll: {at: 0x1A6062}  # cmpi.w #18,d7
+    leap.behaviour: {at: 0x1A606E, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1A6082}  # move.w #$16,d5
+    melee.box.behind: {at: 0x1A6086}  # move.w #0,d6
+    melee.box.side: {at: 0x1A608A}  # move.w #$10,d7
+    melee.odds: {at: 0x1A6094}  # move.w #100,d6
+    melee.split: {at: 0x1A609E}  # cmpi.w #40,d7
+    melee.advance_behaviour: {at: 0x1A60AA, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    melee.stand_behaviour: {at: 0x1A60C4, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    hold.box.ahead: {at: 0x1A610A}  # move.w #$40,d5
+    hold.box.behind: {at: 0x1A610E}  # move.w #$FFC8,d6
+    hold.box.side: {at: 0x1A6112}  # move.w #$20,d7
+    hold.step: {at: 0x1A611E}  # addq.b #1,AnimPhase(a5)
+    hold.give_up: {at: 0x1A6126}  # cmpi.b #$80,d0
+    hold.flip_at: {at: 0x1A6132}  # cmpi.b #$01,d0
+    hold.action: {at: 0x1A6138}  # move.b #$FF,Action1(a5)
+    hold.pose: {at: 0x1A6146}  # addi.b #$10,d0
+    slash.windup_action: {at: 0x1A6158, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    slash.step: {at: 0x1A615E}  # addq.b #1,AnimPhase(a5)
+    slash.windup_end: {at: 0x1A6162}  # cmpi.b #$0F,AnimPhase(a5)
+    slash.hit_box.reach: {at: 0x1A616A}  # move.w #$19,d1
+    slash.hit_box.behind: {at: 0x1A616E}  # move.w #$9,d2
+    slash.hit_box.side: {at: 0x1A6172}  # move.w #$9,d3
+    slash.strike_action: {at: 0x1A617A, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    slash.slash_end: {at: 0x1A6180}  # cmpi.b #$1E,AnimPhase(a5)
+
+Bubble1:
+  file: code/gamelogic/ai/enemies/bubble1.asm
+  start: EnemyAI_Bubble1_B
+  end: EnemyAI_Bubble2_B
+  values:
+    idle.odds: {at: 0x1AB9C0}  # move.w #1000,d6
+    idle.move_below: {at: 0x1AB9CA}  # cmpi.b #$01,d7
+    idle.wobble_below: {at: 0x1AB9D0}  # cmpi.b #$02,d7
+    idle.move_behaviour: {at: 0x1AB9D8, constant: BHVS_}  # move.w #BHVS_RANDOM_STEP,BehaviourLUTIndex(a5)
+    idle.behaviour: {at: 0x1AB9F4, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    wobble.step: {at: 0x1ABA0C}  # addq.b #1,AnimPhase(a5)
+    wobble.pose: {at: 0x1ABA1A, constant: ACT_}  # addi.w #ACT_ATTACK3,d0
+    wobble.stop_at: {at: 0x1ABA22}  # cmpi.b #$40,AnimPhase(a5)
+    wobble.previous_action: {at: 0x1ABA2E}  # move.w #$FFFF,PrevAction(a5)
+
+Bubble2:
+  file: code/gamelogic/ai/enemies/bubble2.asm
+  start: EnemyAI_Bubble2_B
+  end: EnemyAI_Bubble3_B
+  values:
+    idle.behaviour: {at: 0x1ABA58, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    idle.odds: {at: 0x1ABA76}  # move.w #1000,d6
+    idle.hop_below: {at: 0x1ABA80}  # cmpi.b #$01,d7
+    idle.wobble_below: {at: 0x1ABA86}  # cmpi.b #$02,d7
+    hop.behaviour: {at: 0x1ABA8E, constant: BHVS_}  # move.b #BHVS_HOP_CHASE,d0
+    hop.odds: {at: 0x1ABA92}  # move.w #100,d6
+    hop.split: {at: 0x1ABA9C}  # cmpi.b #80,d7
+    hop.brief_behaviour: {at: 0x1ABAA2, constant: BHVS_}  # move.b #BHVS_CHASE_BRIEF,d0
+    air.rise_action: {at: 0x1ABAD4, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    air.fall_action: {at: 0x1ABAE0, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    wobble.step: {at: 0x1ABAE8}  # addq.b #1,AnimPhase(a5)
+    wobble.pose: {at: 0x1ABAF6, constant: ACT_}  # addi.w #ACT_ATTACK3,d0
+    wobble.stop_at: {at: 0x1ABAFE}  # cmpi.b #$40,AnimPhase(a5)
+    wobble.previous_action: {at: 0x1ABB0A}  # move.w #$FFFF,PrevAction(a5)
+
+Bubble3:
+  file: code/gamelogic/ai/enemies/bubble3.asm
+  start: EnemyAI_Bubble3_B
+  end: EnemyAI_Miro_B
+  values:
+    idle.behaviour: {at: 0x1ABB34, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    detect.ahead: {at: 0x1ABB62}  # move.w #$40,d5
+    detect.behind: {at: 0x1ABB66}  # move.w #$40,d6
+    detect.side: {at: 0x1ABB6A}  # move.w #$40,d7
+    idle.odds: {at: 0x1ABB74}  # move.w #1000,d6
+    idle.hop_below: {at: 0x1ABB7E}  # cmpi.b #$01,d7
+    idle.wobble_below: {at: 0x1ABB84}  # cmpi.b #$02,d7
+    hop.behaviour: {at: 0x1ABB8C, constant: BHVS_}  # move.b #BHVS_HOP_CHASE,d0
+    hop.odds: {at: 0x1ABB90}  # move.w #100,d6
+    hop.split: {at: 0x1ABB9A}  # cmpi.b #80,d7
+    hop.brief_behaviour: {at: 0x1ABBA0, constant: BHVS_}  # move.b #BHVS_CHASE_BRIEF,d0
+    air.rise_action: {at: 0x1ABBD2, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    air.fall_action: {at: 0x1ABBDE, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    wobble.step: {at: 0x1ABBE6}  # addq.b #1,AnimPhase(a5)
+    wobble.pose: {at: 0x1ABBF4, constant: ACT_}  # addi.w #ACT_ATTACK3,d0
+    wobble.stop_at: {at: 0x1ABBFC}  # cmpi.b #$40,AnimPhase(a5)
+    wobble.previous_action: {at: 0x1ABC08}  # move.w #$FFFF,PrevAction(a5)
+
+Harpy1:
+  file: code/gamelogic/ai/enemies/harpy1.asm
+  start: EnemyAI_Harpy1_B
+  end: EnemyAI_Harpy2_B
+  body: Harpy
+  values:
+    detect.ahead: {at: 0x1ADACA}  # move.w #$60,d5
+    detect.behind: {at: 0x1ADACE}  # move.w #$20,d6
+    detect.side: {at: 0x1ADAD2}  # move.w #$30,d7
+    wander.behaviour: {at: 0x1ADADC, constant: BHVS_}  # move.w #BHVS_WANDER,BehaviourLUTIndex(a5)
+    pounce.outer.ahead: {at: 0x1ADB28}  # move.w #$50,d5
+    pounce.outer.behind: {at: 0x1ADB2C}  # move.w #$50,d6
+    pounce.outer.side: {at: 0x1ADB30}  # move.w #$50,d7
+    pounce.inner.ahead: {at: 0x1ADB3A}  # move.w #$38,d5
+    pounce.inner.behind: {at: 0x1ADB3E}  # move.w #$38,d6
+    pounce.inner.side: {at: 0x1ADB42}  # move.w #$38,d7
+    pounce.odds: {at: 0x1ADB4C}  # move.w #1000,d6
+    pounce.max_roll: {at: 0x1ADB56}  # cmpi.w #12,d7
+    pounce.behaviour: {at: 0x1ADB62, constant: BHVS_}  # move.w #BHVS_POUNCE,BehaviourLUTIndex(a5)
+    hover.outer.ahead: {at: 0x1ADB76}  # move.w #$38,d5
+    hover.outer.behind: {at: 0x1ADB7A}  # move.w #$38,d6
+    hover.outer.side: {at: 0x1ADB7E}  # move.w #$10,d7
+    hover.inner.ahead: {at: 0x1ADB88}  # move.w #$28,d5
+    hover.inner.behind: {at: 0x1ADB8C}  # move.w #$28,d6
+    hover.inner.side: {at: 0x1ADB90}  # move.w #$28,d7
+    hover.odds: {at: 0x1ADB9A}  # move.w #1000,d6
+    hover.max_roll: {at: 0x1ADBA4}  # cmpi.w #18,d7
+    hover.behaviour: {at: 0x1ADBB0, constant: BHVS_}  # move.w #BHVS_PAUSE_60_AI,BehaviourLUTIndex(a5)
+    retreat.outer.ahead: {at: 0x1ADBC4}  # move.w #$30,d5
+    retreat.outer.behind: {at: 0x1ADBC8}  # move.w #$30,d6
+    retreat.outer.side: {at: 0x1ADBCC}  # move.w #$10,d7
+    retreat.inner.ahead: {at: 0x1ADBD6}  # move.w #$28,d5
+    retreat.inner.behind: {at: 0x1ADBDA}  # move.w #$28,d6
+    retreat.inner.side: {at: 0x1ADBDE}  # move.w #$28,d7
+    retreat.odds: {at: 0x1ADBE8}  # move.w #1000,d6
+    retreat.max_roll: {at: 0x1ADBF2}  # cmpi.w #$C,d7
+    retreat.behaviour: {at: 0x1ADBFE, constant: BHVS_}  # move.w #BHVS_RETREAT,BehaviourLUTIndex(a5)
+    claw.box.ahead: {at: 0x1ADC12}  # move.w #$20,d5
+    claw.box.behind: {at: 0x1ADC16}  # move.w #0,d6
+    claw.box.side: {at: 0x1ADC1A}  # move.w #$8,d7
+    claw.odds: {at: 0x1ADC24}  # move.w #100,d6
+    claw.split: {at: 0x1ADC2E}  # cmpi.w #50,d7
+    claw.stand_behaviour: {at: 0x1ADC3A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    claw.hop_behaviour: {at: 0x1ADC54, constant: BHVS_}  # move.w #BHVS_HOP,BehaviourLUTIndex(a5)
+    claw.windup_action: {at: 0x1ADC98, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    claw.step: {at: 0x1ADC9E}  # addq.b #1,AnimPhase(a5)
+    claw.windup_end: {at: 0x1ADCA2}  # cmpi.b #$0F,AnimPhase(a5)
+    claw.hit_box.reach: {at: 0x1ADCAA}  # move.w #$19,d1
+    claw.hit_box.behind: {at: 0x1ADCAE}  # move.w #$9,d2
+    claw.hit_box.side: {at: 0x1ADCB2}  # move.w #$9,d3
+    claw.strike_action: {at: 0x1ADCBA, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    claw.claw_end: {at: 0x1ADCC0}  # cmpi.b #$1E,AnimPhase(a5)
+
+Harpy2:
+  file: code/gamelogic/ai/enemies/harpy2.asm
+  start: EnemyAI_Harpy2_B
+  end: EnemyAI_Harpy3_B
+  like: Harpy1
+  body: Harpy
+
+Harpy3:
+  file: code/gamelogic/ai/enemies/harpy3.asm
+  start: EnemyAI_Harpy3_B
+  end: EnemyAI_Spinner_B
+  like: Harpy1
+  body: Harpy
+
+SmallFireball:
+  file: code/gamelogic/ai/enemies/fireball.asm
+  start: EnemyAI_SmallFireball_B
+  end: EnemyAI_GhostGen_B
+  values: {}
+
+Spectre1:
+  file: code/gamelogic/ai/enemies/spectre1.asm
+  start: EnemyAI_Spectre1_B
+  end: EnemyAI_Spectre2_B
+  body: Spectre
+  values:
+    detect.ahead: {at: 0x1AD33E}  # move.w #$60,d5
+    detect.behind: {at: 0x1AD342}  # move.w #$20,d6
+    detect.side: {at: 0x1AD346}  # move.w #$30,d7
+    hidden.step: {at: 0x1AD366}  # addq.b #1,AICounter(a5)
+    hidden.wait: {at: 0x1AD36A}  # cmpi.b #$1E,AICounter(a5)
+    hidden.back: {at: 0x1AD372}  # subq.b #1,AICounter(a5)
+    vanish.box.ahead: {at: 0x1AD3A6}  # move.w #$70,d5
+    vanish.box.behind: {at: 0x1AD3AA}  # move.w #$30,d6
+    vanish.box.side: {at: 0x1AD3AE}  # move.w #$20,d7
+    vanish.odds: {at: 0x1AD3B8}  # move.w #1000,d6
+    vanish.max_roll: {at: 0x1AD3C2}  # cmpi.w #8,d7
+    vanish.z: {at: 0x1AD3CE}  # move.w #$100,Z(a5)
+    vanish.z_end: {at: 0x1AD3D4}  # move.w #$120,HitBoxZEnd(a5)
+    reappear.box.ahead: {at: 0x1AD3E8}  # move.w #$60,d5
+    reappear.box.behind: {at: 0x1AD3EC}  # move.w #0,d6
+    reappear.box.side: {at: 0x1AD3F0}  # move.w #$20,d7
+    reappear.odds: {at: 0x1AD3FA}  # move.w #1000,d6
+    reappear.max_roll: {at: 0x1AD404}  # cmpi.w #6,d7
+    fireball.box.ahead: {at: 0x1AD41A}  # move.w #$60,d5
+    fireball.box.behind: {at: 0x1AD41E}  # move.w #$48,d6
+    fireball.box.side: {at: 0x1AD422}  # move.w #$10,d7
+    fireball.odds: {at: 0x1AD42C}  # move.w #1000,d6
+    fireball.max_roll: {at: 0x1AD436}  # cmpi.w #12,d7
+    fireball.behaviour: {at: 0x1AD448, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1AD460}  # move.w #$18,d5
+    melee.box.behind: {at: 0x1AD464}  # move.w #0,d6
+    melee.box.side: {at: 0x1AD468}  # move.w #$8,d7
+    melee.odds: {at: 0x1AD472}  # move.w #100,d6
+    melee.below: {at: 0x1AD47C}  # cmpi.w #80,d7
+    melee.behaviour: {at: 0x1AD48C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    materialise.height: {at: 0x1AD4AC}  # move.w #$F,d1
+    cast.step: {at: 0x1AD4E0}  # addq.b #1,AICounter(a5)
+    cast.effect_at: {at: 0x1AD4E4}  # cmpi.b #$01,AICounter(a5)
+    cast.windup_action: {at: 0x1AD4EC, constant: ACT_}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    cast.effect_sword: {at: 0x1AD4F8, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    cast.palette_at: {at: 0x1AD502}  # cmpi.b #$02,AICounter(a5)
+    cast.palette: {at: 0x1AD50C, min: 1, max: 3}  # move.b #$01,d0 (ProjectilePalette1's entries)
+    cast.throw_at: {at: 0x1AD514}  # cmpi.b #$2D,AICounter(a5)
+    cast.throw_action: {at: 0x1AD522, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast.projectile: {at: 0x1AD528, min: 1, max: 3}  # move.b #$01,d0 (_projectileGraphics' kinds)
+    cast.strength: {at: 0x1AD52C}  # move.w #$300,d1
+    cast.recover_action: {at: 0x1AD53A, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast.end: {at: 0x1AD540}  # cmpi.b #$46,AICounter(a5)
+    swing.windup_action: {at: 0x1AD554, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    swing.step: {at: 0x1AD55A}  # addq.b #1,AnimPhase(a5)
+    swing.windup_end: {at: 0x1AD55E}  # cmpi.b #$0F,AnimPhase(a5)
+    swing.hit_box.reach: {at: 0x1AD566}  # move.w #$19,d1
+    swing.hit_box.behind: {at: 0x1AD56A}  # move.w #$9,d2
+    swing.hit_box.side: {at: 0x1AD56E}  # move.w #$9,d3
+    swing.strike_action: {at: 0x1AD576, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    swing.swing_end: {at: 0x1AD57C}  # cmpi.b #$1E,AnimPhase(a5)
+
+Spectre2:
+  file: code/gamelogic/ai/enemies/spectre2.asm
+  start: EnemyAI_Spectre2_B
+  end: EnemyAI_Spectre3_B
+  like: Spectre1
+  body: Spectre
+
+Spectre3:
+  file: code/gamelogic/ai/enemies/spectre3.asm
+  start: EnemyAI_Spectre3_B
+  end: EnemyAI_Harpy1_B
+  like: Spectre1
+  body: Spectre
+
+Reaper1:
+  file: code/gamelogic/ai/enemies/reaper1.asm
+  start: EnemyAI_Reaper1_B
+  end: LoadProjectilePalette
+  body: Reaper
+  values:
+    detect.ahead: {at: 0x1AC154}  # move.w #$100,d5
+    detect.behind: {at: 0x1AC158}  # move.w #$100,d6
+    detect.side: {at: 0x1AC15C}  # move.w #$100,d7
+    hide.step: {at: 0x1AC184}  # addq.b #1,AICounter(a5)
+    hide.wait: {at: 0x1AC188}  # cmpi.b #$3C,AICounter(a5)
+    hide.z: {at: 0x1AC19E}  # move.w #$100,Z(a5)
+    hide.z_end: {at: 0x1AC1A4}  # move.w #$120,HitBoxZEnd(a5)
+    wait.z: {at: 0x1AC1BE}  # move.w #$100,Z(a5)
+    wait.z_end: {at: 0x1AC1C4}  # move.w #$120,HitBoxZEnd(a5)
+    cast_in_place.box.ahead: {at: 0x1AC1D0}  # move.w #$60,d5
+    cast_in_place.box.behind: {at: 0x1AC1D4}  # move.w #$FFB8,d6
+    cast_in_place.box.side: {at: 0x1AC1D8}  # move.w #$10,d7
+    cast_in_place.behaviour: {at: 0x1AC1E8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    behind.odds: {at: 0x1AC200}  # move.w #1000,d6
+    behind.max_roll: {at: 0x1AC20A}  # cmpi.w #200,d7
+    behind.behaviour: {at: 0x1AC216, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    front.odds: {at: 0x1AC22A}  # move.w #1000,d6
+    front.max_roll: {at: 0x1AC234}  # cmpi.w #200,d7
+    front.behaviour: {at: 0x1AC240, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    spot.se: {at: 0x1AC2C0}  # addi.w #$68,d1
+    spot.ne: {at: 0x1AC2C6}  # subi.w #$68,d2
+    spot.sw: {at: 0x1AC2CC}  # addi.w #$68,d2
+    spot.nw: {at: 0x1AC2D2}  # subi.w #$68,d1
+    spot.z_end: {at: 0x1AC2FE}  # addi.w #$1F,d0
+    fail.z: {at: 0x1AC322}  # move.w #$100,Z(a5)
+    fail.z_end: {at: 0x1AC328}  # move.w #$120,HitBoxZEnd(a5)
+    cast.z_end: {at: 0x1AC378}  # addi.w #$1F,d0
+    cast.step: {at: 0x1AC380}  # addq.b #1,AICounter(a5)
+    cast.effect_at: {at: 0x1AC384}  # cmpi.b #$01,AICounter(a5)
+    cast.windup_action: {at: 0x1AC38C, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    cast.effect_sword: {at: 0x1AC398, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    cast.palette_at: {at: 0x1AC3A2}  # cmpi.b #$02,AICounter(a5)
+    cast.palette: {at: 0x1AC3AC, min: 1, max: 3}  # move.b #$01,d0 (ProjectilePalette1's entries)
+    cast.throw_at: {at: 0x1AC3B4}  # cmpi.b #$2D,AICounter(a5)
+    cast.throw_action: {at: 0x1AC3C2, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast.projectile: {at: 0x1AC3C8, min: 1, max: 3}  # move.b #$01,d0 (_projectileGraphics' kinds)
+    cast.strength: {at: 0x1AC3CC}  # move.w #$300,d1
+    cast.recover_action: {at: 0x1AC3DA, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast.end: {at: 0x1AC3E0}  # cmpi.b #$46,AICounter(a5)
+
+Reaper2:
+  file: code/gamelogic/ai/enemies/reaper2.asm
+  start: EnemyAI_Reaper2_B
+  end: EnemyAI_Reaper3_B
+  body: Reaper
+  values:
+    detect.ahead: {at: 0x1AC53E}  # move.w #$100,d5
+    detect.behind: {at: 0x1AC542}  # move.w #$100,d6
+    detect.side: {at: 0x1AC546}  # move.w #$100,d7
+    hide.step: {at: 0x1AC56E}  # addq.b #1,AICounter(a5)
+    hide.wait: {at: 0x1AC572}  # cmpi.b #$2D,AICounter(a5)
+    hide.z: {at: 0x1AC588}  # move.w #$100,Z(a5)
+    hide.z_end: {at: 0x1AC58E}  # move.w #$120,HitBoxZEnd(a5)
+    wait.z: {at: 0x1AC5A8}  # move.w #$100,Z(a5)
+    wait.z_end: {at: 0x1AC5AE}  # move.w #$120,HitBoxZEnd(a5)
+    cast_in_place.box.ahead: {at: 0x1AC5BA}  # move.w #$60,d5
+    cast_in_place.box.behind: {at: 0x1AC5BE}  # move.w #$FFB8,d6
+    cast_in_place.box.side: {at: 0x1AC5C2}  # move.w #$10,d7
+    cast_in_place.behaviour: {at: 0x1AC5D2, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    behind.odds: {at: 0x1AC5EA}  # move.w #1000,d6
+    behind.max_roll: {at: 0x1AC5F4}  # cmpi.w #300,d7
+    behind.behaviour: {at: 0x1AC600, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    front.odds: {at: 0x1AC614}  # move.w #1000,d6
+    front.max_roll: {at: 0x1AC61E}  # cmpi.w #300,d7
+    front.behaviour: {at: 0x1AC62A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    spot.se: {at: 0x1AC6AA}  # addi.w #$68,d1
+    spot.ne: {at: 0x1AC6B0}  # subi.w #$68,d2
+    spot.sw: {at: 0x1AC6B6}  # addi.w #$68,d2
+    spot.nw: {at: 0x1AC6BC}  # subi.w #$68,d1
+    spot.z_end: {at: 0x1AC6E8}  # addi.w #$1F,d0
+    fail.z: {at: 0x1AC70C}  # move.w #$100,Z(a5)
+    fail.z_end: {at: 0x1AC712}  # move.w #$120,HitBoxZEnd(a5)
+    cast.z_end: {at: 0x1AC762}  # addi.w #$1F,d0
+    cast.step: {at: 0x1AC76A}  # addq.b #1,AICounter(a5)
+    cast.effect_at: {at: 0x1AC76E}  # cmpi.b #$01,AICounter(a5)
+    cast.windup_action: {at: 0x1AC776, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    cast.effect_sword: {at: 0x1AC782, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    cast.palette_at: {at: 0x1AC78C}  # cmpi.b #$02,AICounter(a5)
+    cast.palette: {at: 0x1AC796, min: 1, max: 3}  # move.b #$01,d0 (ProjectilePalette1's entries)
+    cast.throw_at: {at: 0x1AC79E}  # cmpi.b #$2D,AICounter(a5)
+    cast.throw_action: {at: 0x1AC7AC, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast.projectile: {at: 0x1AC7B2, min: 1, max: 3}  # move.b #$01,d0 (_projectileGraphics' kinds)
+    cast.strength: {at: 0x1AC7B6}  # move.w #$500,d1
+    cast.recover_action: {at: 0x1AC7C4, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast.end: {at: 0x1AC7CA}  # cmpi.b #$46,AICounter(a5)
+
+Reaper3:
+  file: code/gamelogic/ai/enemies/reaper3.asm
+  start: EnemyAI_Reaper3_B
+  end: EnemyAI_Duke_B
+  like: Reaper1
+  body: Reaper
+
+Ninja2:
+  file: code/gamelogic/ai/enemies/ninja2.asm
+  start: EnemyAI_Ninja2_B
+  end: EnemyAI_Ninja3_B
+  values:
+    detect.ahead: {at: 0x1A61C6}  # move.w #$60,d5
+    detect.behind: {at: 0x1A61CA}  # move.w #$30,d6
+    detect.side: {at: 0x1A61CE}  # move.w #$40,d7
+    stance.box.ahead: {at: 0x1A6212}  # move.w #$40,d5
+    stance.box.behind: {at: 0x1A6216}  # move.w #$FFC8,d6
+    stance.box.side: {at: 0x1A621A}  # move.w #$20,d7
+    stance.odds: {at: 0x1A6224}  # move.w #1000,d6
+    stance.max_roll: {at: 0x1A622E}  # cmpi.w #37,d7
+    stance.behaviour: {at: 0x1A623A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    retreat.box.ahead: {at: 0x1A6252}  # move.w #$38,d5
+    retreat.box.behind: {at: 0x1A6256}  # move.w #$FFD0,d6
+    retreat.box.side: {at: 0x1A625A}  # move.w #$38,d7
+    retreat.odds: {at: 0x1A6264}  # move.w #1000,d6
+    retreat.max_roll: {at: 0x1A626E}  # cmpi.w #$C,d7
+    retreat.behaviour: {at: 0x1A627A, constant: BHVS_}  # move.w #BHVS_RETREAT,BehaviourLUTIndex(a5)
+    teleport.outer.ahead: {at: 0x1A628E}  # move.w #$38,d5
+    teleport.outer.behind: {at: 0x1A6292}  # move.w #$38,d6
+    teleport.outer.side: {at: 0x1A6296}  # move.w #$38,d7
+    teleport.inner.ahead: {at: 0x1A62A0}  # move.w #$30,d5
+    teleport.inner.behind: {at: 0x1A62A4}  # move.w #$30,d6
+    teleport.inner.side: {at: 0x1A62A8}  # move.w #$30,d7
+    teleport.odds: {at: 0x1A62B2}  # move.w #1000,d6
+    teleport.max_roll: {at: 0x1A62BC}  # cmpi.w #12,d7
+    teleport.behaviour: {at: 0x1A62C8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1A62E0}  # move.w #$30,d5
+    melee.box.behind: {at: 0x1A62E4}  # move.w #$30,d6
+    melee.box.side: {at: 0x1A62E8}  # move.w #$30,d7
+    melee.odds: {at: 0x1A62F2}  # move.w #100,d6
+    melee.split: {at: 0x1A62FC}  # cmpi.w #50,d7
+    melee.leap_behaviour: {at: 0x1A6308, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    melee.advance_behaviour: {at: 0x1A6322, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    hold.box.ahead: {at: 0x1A6368}  # move.w #$40,d5
+    hold.box.behind: {at: 0x1A636C}  # move.w #$FFC8,d6
+    hold.box.side: {at: 0x1A6370}  # move.w #$20,d7
+    hold.step: {at: 0x1A637C}  # addq.b #1,AnimPhase(a5)
+    hold.give_up: {at: 0x1A6384}  # cmpi.b #$80,d0
+    hold.flip_at: {at: 0x1A6390}  # cmpi.b #$01,d0
+    hold.action: {at: 0x1A6396}  # move.b #$FF,Action1(a5)
+    hold.pose: {at: 0x1A63A4}  # addi.b #$10,d0
+    spot.se: {at: 0x1A63DC}  # addi.w #$18,d1
+    spot.ne: {at: 0x1A63E2}  # subi.w #$18,d2
+    spot.sw: {at: 0x1A63E8}  # addi.w #$18,d2
+    spot.nw: {at: 0x1A63EE}  # subi.w #$18,d1
+    slash.windup_action: {at: 0x1A645C, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    slash.step: {at: 0x1A6462}  # addq.b #1,AnimPhase(a5)
+    slash.windup_end: {at: 0x1A6466}  # cmpi.b #$0F,AnimPhase(a5)
+    slash.hit_box.reach: {at: 0x1A646E}  # move.w #$19,d1
+    slash.hit_box.behind: {at: 0x1A6472}  # move.w #$9,d2
+    slash.hit_box.side: {at: 0x1A6476}  # move.w #$9,d3
+    slash.strike_action: {at: 0x1A647E, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    slash.slash_end: {at: 0x1A6484}  # cmpi.b #$1E,AnimPhase(a5)
+
+Ninja3:
+  file: code/gamelogic/ai/enemies/ninja3.asm
+  start: EnemyAI_Ninja3_B
+  end: EnemyAI_Lizard1_B
+  values:
+    detect.ahead: {at: 0x1A64CA}  # move.w #$60,d5
+    detect.behind: {at: 0x1A64CE}  # move.w #$30,d6
+    detect.side: {at: 0x1A64D2}  # move.w #$40,d7
+    stance.box.ahead: {at: 0x1A6516}  # move.w #$40,d5
+    stance.box.behind: {at: 0x1A651A}  # move.w #$FFC8,d6
+    stance.box.side: {at: 0x1A651E}  # move.w #$20,d7
+    stance.odds: {at: 0x1A6528}  # move.w #1000,d6
+    stance.max_roll: {at: 0x1A6532}  # cmpi.w #25,d7
+    stance.behaviour: {at: 0x1A653E, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    behind.box.ahead: {at: 0x1A6556}  # move.w #$38,d5
+    behind.box.behind: {at: 0x1A655A}  # move.w #$FFD0,d6
+    behind.box.side: {at: 0x1A655E}  # move.w #$38,d7
+    behind.odds: {at: 0x1A6568}  # move.w #1000,d6
+    behind.max_roll: {at: 0x1A6572}  # cmpi.w #18,d7
+    behind.behaviour: {at: 0x1A657E, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    front.box.ahead: {at: 0x1A6592}  # move.w #$38,d5
+    front.box.behind: {at: 0x1A6596}  # move.w #$FFD0,d6
+    front.box.side: {at: 0x1A659A}  # move.w #$38,d7
+    front.odds: {at: 0x1A65A4}  # move.w #1000,d6
+    front.max_roll: {at: 0x1A65AE}  # cmpi.w #18,d7
+    front.behaviour: {at: 0x1A65BA, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1A65D2}  # move.w #$30,d5
+    melee.box.behind: {at: 0x1A65D6}  # move.w #$30,d6
+    melee.box.side: {at: 0x1A65DA}  # move.w #$30,d7
+    melee.odds: {at: 0x1A65E4}  # move.w #100,d6
+    melee.split: {at: 0x1A65EE}  # cmpi.w #70,d7
+    melee.leap_behaviour: {at: 0x1A65FA, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    melee.advance_behaviour: {at: 0x1A6614, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    hold.box.ahead: {at: 0x1A665A}  # move.w #$40,d5
+    hold.box.behind: {at: 0x1A665E}  # move.w #$FFC8,d6
+    hold.box.side: {at: 0x1A6662}  # move.w #$20,d7
+    hold.step: {at: 0x1A666E}  # addq.b #1,AnimPhase(a5)
+    hold.give_up: {at: 0x1A6676}  # cmpi.b #$80,d0
+    hold.flip_at: {at: 0x1A6682}  # cmpi.b #$01,d0
+    hold.action: {at: 0x1A6688}  # move.b #$FF,Action1(a5)
+    hold.pose: {at: 0x1A6696}  # addi.b #$10,d0
+    spot.se: {at: 0x1A66E4}  # addi.w #$18,d1
+    spot.ne: {at: 0x1A66EA}  # subi.w #$18,d2
+    spot.sw: {at: 0x1A66F0}  # addi.w #$18,d2
+    spot.nw: {at: 0x1A66F6}  # subi.w #$18,d1
+    slash.windup_action: {at: 0x1A676A, constant: ACT_}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    slash.step: {at: 0x1A6770}  # addq.b #1,AnimPhase(a5)
+    slash.windup_end: {at: 0x1A6774}  # cmpi.b #$0F,AnimPhase(a5)
+    slash.hit_box.reach: {at: 0x1A677C}  # move.w #$19,d1
+    slash.hit_box.behind: {at: 0x1A6780}  # move.w #$9,d2
+    slash.hit_box.side: {at: 0x1A6784}  # move.w #$9,d3
+    slash.strike_action: {at: 0x1A678C, constant: ACT_}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    slash.slash_end: {at: 0x1A6792}  # cmpi.b #$1E,AnimPhase(a5)
+
+Mushroom1:
+  file: code/gamelogic/ai/enemies/mushroom1.asm
+  start: EnemyAI_Mushroom1_B
+  end: EnemyAI_Mushroom2_B
+  values:
+    detect.ahead: {at: 0x1AA7AE}  # move.w #$50,d5
+    detect.behind: {at: 0x1AA7B2}  # move.w #$10,d6
+    detect.side: {at: 0x1AA7B6}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1AA7C8, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    morph.outer.ahead: {at: 0x1AA826}  # move.w #$40,d5
+    morph.outer.behind: {at: 0x1AA82A}  # move.w #$40,d6
+    morph.outer.side: {at: 0x1AA82E}  # move.w #$40,d7
+    morph.inner.ahead: {at: 0x1AA83A}  # move.w #$38,d5
+    morph.inner.behind: {at: 0x1AA83E}  # move.w #$38,d6
+    morph.inner.side: {at: 0x1AA842}  # move.w #$38,d7
+    morph.odds: {at: 0x1AA84C}  # move.w #1000,d6
+    morph.max_roll: {at: 0x1AA856}  # cmpi.w #25,d7
+    morph.behaviour: {at: 0x1AA862, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    reveal.box.ahead: {at: 0x1AA882}  # move.w #$38,d5
+    reveal.box.behind: {at: 0x1AA886}  # move.w #$38,d6
+    reveal.box.side: {at: 0x1AA88A}  # move.w #$38,d7
+    reveal.odds: {at: 0x1AA894}  # move.w #1000,d6
+    reveal.max_roll: {at: 0x1AA89E}  # cmpi.w #25,d7
+    reveal.behaviour: {at: 0x1AA8AA, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    reveal.phase: {at: 0x1AA8B4}  # move.b #$1F,AnimPhase(a5)
+    wait.box.ahead: {at: 0x1AA8CC}  # move.w #$38,d5
+    wait.box.behind: {at: 0x1AA8D0}  # move.w #$FFD0,d6
+    wait.box.side: {at: 0x1AA8D4}  # move.w #$10,d7
+    wait.odds: {at: 0x1AA8DE}  # move.w #1000,d6
+    wait.max_roll: {at: 0x1AA8E8}  # cmpi.w #25,d7
+    wait.behaviour: {at: 0x1AA8F4, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    spore.box.ahead: {at: 0x1AA914}  # move.w #$20,d5
+    spore.box.behind: {at: 0x1AA918}  # move.w #$FFE8,d6
+    spore.box.side: {at: 0x1AA91C}  # move.w #$10,d7
+    spore.odds: {at: 0x1AA926}  # move.w #1000,d6
+    spore.max_roll: {at: 0x1AA930}  # cmpi.w #50,d7
+    spore.behaviour: {at: 0x1AA93C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1AA95C}  # move.w #$18,d5
+    melee.box.behind: {at: 0x1AA960}  # move.w #0,d6
+    melee.box.side: {at: 0x1AA964}  # move.w #$8,d7
+    melee.odds: {at: 0x1AA96E}  # move.w #100,d6
+    melee.split: {at: 0x1AA978}  # cmpi.w #50,d7
+    melee.stand_behaviour: {at: 0x1AA984, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.advance_behaviour: {at: 0x1AA99E, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    shrinking.step: {at: 0x1AA9D8}  # addq.b #1,AnimPhase(a5)
+    shrinking.frame1_at: {at: 0x1AA9DC}  # cmpi.b #$01,AnimPhase(a5)
+    shrinking.frame1: {at: 0x1AA9EA}  # move.w #$40,PrevAction(a5)
+    shrinking.frame2_at: {at: 0x1AA9F2}  # cmpi.b #$08,AnimPhase(a5)
+    shrinking.frame2: {at: 0x1AAA00}  # move.w #$80,PrevAction(a5)
+    shrinking.frame3_at: {at: 0x1AAA08}  # cmpi.b #$10,AnimPhase(a5)
+    shrinking.frame3: {at: 0x1AAA16}  # move.w #$C0,PrevAction(a5)
+    shrinking.end_at: {at: 0x1AAA1E}  # cmpi.b #$18,AnimPhase(a5)
+    shrinking.end_pose: {at: 0x1AAA2C}  # move.w #$100,PrevAction(a5)
+    rising.at: {at: 0x1AAA3A}  # cmpi.b #$20,AnimPhase(a5)
+    rising.lift: {at: 0x1AAA46}  # move.b #$20,d0
+    rising.lift_less: {at: 0x1AAA4A}  # subq.b #1,d0
+    rising.back: {at: 0x1AAA5E}  # subq.b #1,AnimPhase(a5)
+    rising.frame1: {at: 0x1AAA6A}  # move.w #$C0,PrevAction(a5)
+    rising.frame2_at: {at: 0x1AAA72}  # cmpi.b #$28,AnimPhase(a5)
+    rising.frame2: {at: 0x1AAA80}  # move.w #$80,PrevAction(a5)
+    rising.end_at: {at: 0x1AAA88}  # cmpi.b #$30,AnimPhase(a5)
+    rising.end_pose: {at: 0x1AAA90}  # move.w #$40,PrevAction(a5)
+    spore_attack.step: {at: 0x1AAAA8}  # addq.b #1,AnimPhase(a5)
+    spore_attack.hit_at: {at: 0x1AAAAC}  # cmpi.b #$01,AnimPhase(a5)
+    spore_attack.hit_box.reach: {at: 0x1AAAB4}  # move.w #$49,d1
+    spore_attack.hit_box.behind: {at: 0x1AAAB8}  # move.w #$49,d2
+    spore_attack.hit_box.side: {at: 0x1AAABC}  # move.w #$49,d3
+    spore_attack.action: {at: 0x1AAACE, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK3,d0
+    spore_attack.end_at: {at: 0x1AAAD6}  # cmpi.b #$20,AnimPhase(a5)
+    melee_attack.step: {at: 0x1AAAE4}  # addq.b #1,AnimPhase(a5)
+    melee_attack.hit_box.reach: {at: 0x1AAAE8}  # move.w #$19,d1
+    melee_attack.hit_box.behind: {at: 0x1AAAEC}  # move.w #$9,d2
+    melee_attack.hit_box.side: {at: 0x1AAAF0}  # move.w #$9,d3
+    melee_attack.action: {at: 0x1AAB02, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK1,d0
+    melee_attack.end_at: {at: 0x1AAB0A}  # cmpi.b #$20,AnimPhase(a5)
+
+Mushroom2:
+  file: code/gamelogic/ai/enemies/mushroom2.asm
+  start: EnemyAI_Mushroom2_B
+  end: EnemyAI_Mushroom3_B
+  values:
+    detect.ahead: {at: 0x1AAB4C}  # move.w #$50,d5
+    detect.behind: {at: 0x1AAB50}  # move.w #$10,d6
+    detect.side: {at: 0x1AAB54}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1AAB66, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    morph.box.ahead: {at: 0x1AABC4}  # move.w #$20,d5
+    morph.box.behind: {at: 0x1AABC8}  # move.w #$20,d6
+    morph.box.side: {at: 0x1AABCC}  # move.w #$20,d7
+    morph.odds: {at: 0x1AABD8}  # move.w #1000,d6
+    morph.max_roll: {at: 0x1AABE2}  # cmpi.w #18,d7
+    morph.behaviour: {at: 0x1AABEE, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    reveal.box.ahead: {at: 0x1AAC0E}  # move.w #$20,d5
+    reveal.box.behind: {at: 0x1AAC12}  # move.w #$20,d6
+    reveal.box.side: {at: 0x1AAC16}  # move.w #$20,d7
+    reveal.odds: {at: 0x1AAC20}  # move.w #1000,d6
+    reveal.max_roll: {at: 0x1AAC2A}  # cmpi.w #18,d7
+    reveal.behaviour: {at: 0x1AAC36, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    reveal.phase: {at: 0x1AAC40}  # move.b #$1F,AnimPhase(a5)
+    wait.box.ahead: {at: 0x1AAC58}  # move.w #$38,d5
+    wait.box.behind: {at: 0x1AAC5C}  # move.w #$FFD0,d6
+    wait.box.side: {at: 0x1AAC60}  # move.w #$10,d7
+    wait.odds: {at: 0x1AAC6A}  # move.w #1000,d6
+    wait.max_roll: {at: 0x1AAC74}  # cmpi.w #12,d7
+    wait.behaviour: {at: 0x1AAC80, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    spore.box.ahead: {at: 0x1AACA0}  # move.w #$20,d5
+    spore.box.behind: {at: 0x1AACA4}  # move.w #$FFE8,d6
+    spore.box.side: {at: 0x1AACA8}  # move.w #$10,d7
+    spore.odds: {at: 0x1AACB2}  # move.w #1000,d6
+    spore.max_roll: {at: 0x1AACBC}  # cmpi.w #62,d7
+    spore.behaviour: {at: 0x1AACC8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1AACE8}  # move.w #$18,d5
+    melee.box.behind: {at: 0x1AACEC}  # move.w #0,d6
+    melee.box.side: {at: 0x1AACF0}  # move.w #$8,d7
+    melee.odds: {at: 0x1AACFA}  # move.w #100,d6
+    melee.split: {at: 0x1AAD04}  # cmpi.w #60,d7
+    melee.stand_behaviour: {at: 0x1AAD10, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.advance_behaviour: {at: 0x1AAD2A, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    shrinking.step: {at: 0x1AAD64}  # addq.b #1,AnimPhase(a5)
+    shrinking.frame1_at: {at: 0x1AAD68}  # cmpi.b #$01,AnimPhase(a5)
+    shrinking.frame1: {at: 0x1AAD76}  # move.w #$40,PrevAction(a5)
+    shrinking.frame2_at: {at: 0x1AAD7E}  # cmpi.b #$08,AnimPhase(a5)
+    shrinking.frame2: {at: 0x1AAD8C}  # move.w #$80,PrevAction(a5)
+    shrinking.frame3_at: {at: 0x1AAD94}  # cmpi.b #$10,AnimPhase(a5)
+    shrinking.frame3: {at: 0x1AADA2}  # move.w #$C0,PrevAction(a5)
+    shrinking.end_at: {at: 0x1AADAA}  # cmpi.b #$18,AnimPhase(a5)
+    shrinking.end_pose: {at: 0x1AADB8}  # move.w #$100,PrevAction(a5)
+    rising.at: {at: 0x1AADC0}  # cmpi.b #$20,AnimPhase(a5)
+    rising.lift: {at: 0x1AADCA}  # move.b #$20,d0
+    rising.lift_less: {at: 0x1AADCE}  # subq.b #1,d0
+    rising.back: {at: 0x1AADE2}  # subq.b #1,AnimPhase(a5)
+    rising.frame1: {at: 0x1AADEE}  # move.w #$C0,PrevAction(a5)
+    rising.frame2_at: {at: 0x1AADF6}  # cmpi.b #$28,AnimPhase(a5)
+    rising.frame2: {at: 0x1AAE04}  # move.w #$80,PrevAction(a5)
+    rising.end_at: {at: 0x1AAE0C}  # cmpi.b #$30,AnimPhase(a5)
+    rising.end_pose: {at: 0x1AAE1A}  # move.w #$40,PrevAction(a5)
+    spore_attack.step: {at: 0x1AAE32}  # addq.b #1,AnimPhase(a5)
+    spore_attack.action: {at: 0x1AAE40, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK3,d0
+    spore_attack.end_at: {at: 0x1AAE48}  # cmpi.b #$20,AnimPhase(a5)
+    spore_attack.odds: {at: 0x1AAE52}  # move.w #100,d6
+    spore_attack.poison_below: {at: 0x1AAE60}  # cmpi.b #40,d7
+    spore_attack.hit_box.reach: {at: 0x1AAE66}  # move.w #$49,d1
+    spore_attack.hit_box.behind: {at: 0x1AAE6A}  # move.w #$49,d2
+    spore_attack.hit_box.side: {at: 0x1AAE6E}  # move.w #$49,d3
+    melee_attack.step: {at: 0x1AAE84}  # addq.b #1,AnimPhase(a5)
+    melee_attack.hit_box.reach: {at: 0x1AAE88}  # move.w #$19,d1
+    melee_attack.hit_box.behind: {at: 0x1AAE8C}  # move.w #$9,d2
+    melee_attack.hit_box.side: {at: 0x1AAE90}  # move.w #$9,d3
+    melee_attack.action: {at: 0x1AAEA2, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK1,d0
+    melee_attack.end_at: {at: 0x1AAEAA}  # cmpi.b #$20,AnimPhase(a5)
+
+Mushroom3:
+  file: code/gamelogic/ai/enemies/mushroom3.asm
+  start: EnemyAI_Mushroom3_B
+  end: EnemyAI_Giant1_B
+  values:
+    detect.ahead: {at: 0x1AAEEC}  # move.w #$50,d5
+    detect.behind: {at: 0x1AAEF0}  # move.w #$10,d6
+    detect.side: {at: 0x1AAEF4}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1AAF06, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    morph.box.ahead: {at: 0x1AAF64}  # move.w #$20,d5
+    morph.box.behind: {at: 0x1AAF68}  # move.w #$20,d6
+    morph.box.side: {at: 0x1AAF6C}  # move.w #$20,d7
+    morph.odds: {at: 0x1AAF78}  # move.w #1000,d6
+    morph.max_roll: {at: 0x1AAF82}  # cmpi.w #37,d7
+    morph.behaviour: {at: 0x1AAF8E, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    reveal.box.ahead: {at: 0x1AAFAE}  # move.w #$20,d5
+    reveal.box.behind: {at: 0x1AAFB2}  # move.w #$20,d6
+    reveal.box.side: {at: 0x1AAFB6}  # move.w #$20,d7
+    reveal.odds: {at: 0x1AAFC0}  # move.w #1000,d6
+    reveal.max_roll: {at: 0x1AAFCA}  # cmpi.w #37,d7
+    reveal.behaviour: {at: 0x1AAFD6, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    reveal.phase: {at: 0x1AAFE0}  # move.b #$1F,AnimPhase(a5)
+    wait.box.ahead: {at: 0x1AAFF8}  # move.w #$38,d5
+    wait.box.behind: {at: 0x1AAFFC}  # move.w #$FFD0,d6
+    wait.box.side: {at: 0x1AB000}  # move.w #$10,d7
+    wait.odds: {at: 0x1AB00A}  # move.w #1000,d6
+    wait.max_roll: {at: 0x1AB014}  # cmpi.w #12,d7
+    wait.behaviour: {at: 0x1AB020, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    spore.box.ahead: {at: 0x1AB040}  # move.w #$20,d5
+    spore.box.behind: {at: 0x1AB044}  # move.w #$FFE8,d6
+    spore.box.side: {at: 0x1AB048}  # move.w #$10,d7
+    spore.odds: {at: 0x1AB052}  # move.w #1000,d6
+    spore.max_roll: {at: 0x1AB05C}  # cmpi.w #87,d7
+    spore.behaviour: {at: 0x1AB068, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1AB088}  # move.w #$18,d5
+    melee.box.behind: {at: 0x1AB08C}  # move.w #0,d6
+    melee.box.side: {at: 0x1AB090}  # move.w #$8,d7
+    melee.odds: {at: 0x1AB09A}  # move.w #100,d6
+    melee.split: {at: 0x1AB0A4}  # cmpi.w #70,d7
+    melee.stand_behaviour: {at: 0x1AB0B0, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.advance_behaviour: {at: 0x1AB0CA, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    shrinking.step: {at: 0x1AB104}  # addq.b #1,AnimPhase(a5)
+    shrinking.frame1_at: {at: 0x1AB108}  # cmpi.b #$01,AnimPhase(a5)
+    shrinking.frame1: {at: 0x1AB116}  # move.w #$40,PrevAction(a5)
+    shrinking.frame2_at: {at: 0x1AB11E}  # cmpi.b #$08,AnimPhase(a5)
+    shrinking.frame2: {at: 0x1AB12C}  # move.w #$80,PrevAction(a5)
+    shrinking.frame3_at: {at: 0x1AB134}  # cmpi.b #$10,AnimPhase(a5)
+    shrinking.frame3: {at: 0x1AB142}  # move.w #$C0,PrevAction(a5)
+    shrinking.end_at: {at: 0x1AB14A}  # cmpi.b #$18,AnimPhase(a5)
+    shrinking.end_pose: {at: 0x1AB158}  # move.w #$100,PrevAction(a5)
+    rising.at: {at: 0x1AB160}  # cmpi.b #$20,AnimPhase(a5)
+    rising.lift: {at: 0x1AB16A}  # move.b #$20,d0
+    rising.lift_less: {at: 0x1AB16E}  # subq.b #1,d0
+    rising.back: {at: 0x1AB182}  # subq.b #1,AnimPhase(a5)
+    rising.frame1: {at: 0x1AB18E}  # move.w #$C0,PrevAction(a5)
+    rising.frame2_at: {at: 0x1AB196}  # cmpi.b #$28,AnimPhase(a5)
+    rising.frame2: {at: 0x1AB1A4}  # move.w #$80,PrevAction(a5)
+    rising.end_at: {at: 0x1AB1AC}  # cmpi.b #$30,AnimPhase(a5)
+    rising.end_pose: {at: 0x1AB1BA}  # move.w #$40,PrevAction(a5)
+    spore_attack.step: {at: 0x1AB1D2}  # addq.b #1,AnimPhase(a5)
+    spore_attack.action: {at: 0x1AB1E0, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK3,d0
+    spore_attack.end_at: {at: 0x1AB1E8}  # cmpi.b #$20,AnimPhase(a5)
+    spore_attack.odds: {at: 0x1AB1F0}  # move.w #100,d6
+    spore_attack.poison_below: {at: 0x1AB1FE}  # cmpi.b #30,d7
+    spore_attack.paralysis_below: {at: 0x1AB208}  # cmpi.b #50,d7
+    spore_attack.confusion_below: {at: 0x1AB212}  # cmpi.b #65,d7
+    spore_attack.curse_below: {at: 0x1AB21C}  # cmpi.b #70,d7
+    melee_attack.step: {at: 0x1AB22E}  # addq.b #1,AnimPhase(a5)
+    melee_attack.hit_box.reach: {at: 0x1AB232}  # move.w #$19,d1
+    melee_attack.hit_box.behind: {at: 0x1AB236}  # move.w #$9,d2
+    melee_attack.hit_box.side: {at: 0x1AB23A}  # move.w #$9,d3
+    melee_attack.action: {at: 0x1AB24C, constant: ACT_ATTACK}  # addi.w #ACT_ATTACK1,d0
+    melee_attack.end_at: {at: 0x1AB254}  # cmpi.b #$20,AnimPhase(a5)
+
+Worm1:
+  file: code/gamelogic/ai/enemies/worm1.asm
+  start: EnemyAI_Worm1_B
+  end: EnemyAI_Worm2_B
+  values:
+    detect.ahead: {at: 0x1A53B4}  # move.w #$50,d5
+    detect.behind: {at: 0x1A53B8}  # move.w #$10,d6
+    detect.side: {at: 0x1A53BC}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1A53C8, constant: BHVS_}  # move.w #BHVS_CHASE_NO_JUMP,BehaviourLUTIndex(a5)
+    chase_hurt.behaviour: {at: 0x1A5414, constant: BHVS_}  # move.w #BHVS_CHASE_NO_JUMP,BehaviourLUTIndex(a5)
+    emerge.outer.ahead: {at: 0x1A5438}  # move.w #$38,d5
+    emerge.outer.behind: {at: 0x1A543C}  # move.w #$38,d6
+    emerge.outer.side: {at: 0x1A5440}  # move.w #$38,d7
+    emerge.inner.ahead: {at: 0x1A544A}  # move.w #$28,d5
+    emerge.inner.behind: {at: 0x1A544E}  # move.w #$28,d6
+    emerge.inner.side: {at: 0x1A5452}  # move.w #$28,d7
+    emerge.odds: {at: 0x1A545C}  # move.w #1000,d6
+    emerge.max_roll: {at: 0x1A5466}  # cmpi.w #31,d7
+    emerge.behaviour: {at: 0x1A5472, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    burrow.outer.ahead: {at: 0x1A5496}  # move.w #$38,d5
+    burrow.outer.behind: {at: 0x1A549A}  # move.w #$38,d6
+    burrow.outer.side: {at: 0x1A549E}  # move.w #$38,d7
+    burrow.inner.ahead: {at: 0x1A54A8}  # move.w #$28,d5
+    burrow.inner.behind: {at: 0x1A54AC}  # move.w #$28,d6
+    burrow.inner.side: {at: 0x1A54B0}  # move.w #$28,d7
+    burrow.odds: {at: 0x1A54BA}  # move.w #1000,d6
+    burrow.max_roll: {at: 0x1A54C4}  # cmpi.w #31,d7
+    burrow.behaviour: {at: 0x1A54D8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    bite.outer.ahead: {at: 0x1A54F4}  # move.w #$28,d5
+    bite.outer.behind: {at: 0x1A54F8}  # move.w #$28,d6
+    bite.outer.side: {at: 0x1A54FC}  # move.w #$28,d7
+    bite.inner.ahead: {at: 0x1A5506}  # move.w #$18,d5
+    bite.inner.behind: {at: 0x1A550A}  # move.w #$18,d6
+    bite.inner.side: {at: 0x1A550E}  # move.w #$18,d7
+    bite.odds: {at: 0x1A5518}  # move.w #1000,d6
+    bite.max_roll: {at: 0x1A5522}  # cmpi.w #12,d7
+    bite.behaviour: {at: 0x1A5538, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    bite_close.box.ahead: {at: 0x1A5550}  # move.w #$18,d5
+    bite_close.box.behind: {at: 0x1A5554}  # move.w #0,d6
+    bite_close.box.side: {at: 0x1A5558}  # move.w #$8,d7
+    bite_close.behaviour: {at: 0x1A5572, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    emerging.lift: {at: 0x1A55AE}  # move.b #$18,d0
+    emerging.lift_less: {at: 0x1A55B2}  # subq.b #1,d0
+    emerging.step: {at: 0x1A55CE}  # addq.b #1,AnimPhase(a5)
+    emerging.frame1_at: {at: 0x1A55D2}  # cmpi.b #$01,AnimPhase(a5)
+    emerging.frame1: {at: 0x1A55E0}  # move.w #$40,PrevAction(a5)
+    emerging.frame2_at: {at: 0x1A55E8}  # cmpi.b #$0A,AnimPhase(a5)
+    emerging.frame2: {at: 0x1A55F6}  # move.w #$80,PrevAction(a5)
+    emerging.frame3_at: {at: 0x1A55FE}  # cmpi.b #$14,AnimPhase(a5)
+    emerging.frame3: {at: 0x1A560C}  # move.w #$C0,PrevAction(a5)
+    emerging.frame4_at: {at: 0x1A5614}  # cmpi.b #$1E,AnimPhase(a5)
+    emerging.frame4: {at: 0x1A5622}  # move.w #$100,PrevAction(a5)
+    emerging.end_at: {at: 0x1A562A}  # cmpi.b #$32,AnimPhase(a5)
+    burrowing.step: {at: 0x1A5638}  # addq.b #1,AnimPhase(a5)
+    burrowing.frame1_at: {at: 0x1A563C}  # cmpi.b #$01,AnimPhase(a5)
+    burrowing.frame1: {at: 0x1A5650}  # move.w #$100,PrevAction(a5)
+    burrowing.frame2_at: {at: 0x1A5658}  # cmpi.b #$0A,AnimPhase(a5)
+    burrowing.frame2: {at: 0x1A5666}  # move.w #$C0,PrevAction(a5)
+    burrowing.frame3_at: {at: 0x1A566E}  # cmpi.b #$14,AnimPhase(a5)
+    burrowing.frame3: {at: 0x1A567C}  # move.w #$140,PrevAction(a5)
+    burrowing.frame4_at: {at: 0x1A5684}  # cmpi.b #$1E,AnimPhase(a5)
+    burrowing.frame4: {at: 0x1A5692}  # move.w #$180,PrevAction(a5)
+    burrowing.end_at: {at: 0x1A569A}  # cmpi.b #$28,AnimPhase(a5)
+    burrowing.end_pose: {at: 0x1A56A8}  # move.w #$20,PrevAction(a5)
+    biting.windup_action: {at: 0x1A56CA, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    biting.step: {at: 0x1A56D0}  # addq.b #1,AnimPhase(a5)
+    biting.windup_end: {at: 0x1A56D4}  # cmpi.b #$0F,AnimPhase(a5)
+    biting.hit_box.reach: {at: 0x1A56DC}  # move.w #$19,d1
+    biting.hit_box.behind: {at: 0x1A56E0}  # move.w #$9,d2
+    biting.hit_box.side: {at: 0x1A56E4}  # move.w #$9,d3
+    biting.strike_action: {at: 0x1A56EC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    biting.end_at: {at: 0x1A56F2}  # cmpi.b #$1E,AnimPhase(a5)
+
+Worm2:
+  file: code/gamelogic/ai/enemies/worm2.asm
+  start: EnemyAI_Worm2_B
+  end: EnemyAI_Worm3_B
+  values:
+    detect.ahead: {at: 0x1A5748}  # move.w #$50,d5
+    detect.behind: {at: 0x1A574C}  # move.w #$10,d6
+    detect.side: {at: 0x1A5750}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1A575C, constant: BHVS_}  # move.w #BHVS_CHASE_NO_JUMP,BehaviourLUTIndex(a5)
+    chase_hurt.behaviour: {at: 0x1A57A8, constant: BHVS_}  # move.w #BHVS_CHASE_NO_JUMP,BehaviourLUTIndex(a5)
+    emerge.outer.ahead: {at: 0x1A57CC}  # move.w #$38,d5
+    emerge.outer.behind: {at: 0x1A57D0}  # move.w #$38,d6
+    emerge.outer.side: {at: 0x1A57D4}  # move.w #$38,d7
+    emerge.inner.ahead: {at: 0x1A57DE}  # move.w #$28,d5
+    emerge.inner.behind: {at: 0x1A57E2}  # move.w #$28,d6
+    emerge.inner.side: {at: 0x1A57E6}  # move.w #$28,d7
+    emerge.odds: {at: 0x1A57F0}  # move.w #1000,d6
+    emerge.max_roll: {at: 0x1A57FA}  # cmpi.w #31,d7
+    emerge.behaviour: {at: 0x1A5806, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    burrow.outer.ahead: {at: 0x1A582A}  # move.w #$38,d5
+    burrow.outer.behind: {at: 0x1A582E}  # move.w #$38,d6
+    burrow.outer.side: {at: 0x1A5832}  # move.w #$38,d7
+    burrow.inner.ahead: {at: 0x1A583C}  # move.w #$28,d5
+    burrow.inner.behind: {at: 0x1A5840}  # move.w #$28,d6
+    burrow.inner.side: {at: 0x1A5844}  # move.w #$28,d7
+    burrow.odds: {at: 0x1A584E}  # move.w #1000,d6
+    burrow.max_roll: {at: 0x1A5858}  # cmpi.w #43,d7
+    burrow.behaviour: {at: 0x1A586C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    breath.outer.ahead: {at: 0x1A5888}  # move.w #$28,d5
+    breath.outer.behind: {at: 0x1A588C}  # move.w #$28,d6
+    breath.outer.side: {at: 0x1A5890}  # move.w #$28,d7
+    breath.inner.ahead: {at: 0x1A589A}  # move.w #$18,d5
+    breath.inner.behind: {at: 0x1A589E}  # move.w #$18,d6
+    breath.inner.side: {at: 0x1A58A2}  # move.w #$18,d7
+    breath.odds: {at: 0x1A58AC}  # move.w #1000,d6
+    breath.max_roll: {at: 0x1A58B6}  # cmpi.w #31,d7
+    breath.behaviour: {at: 0x1A58CC, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    bite.box.ahead: {at: 0x1A58E4}  # move.w #$18,d5
+    bite.box.behind: {at: 0x1A58E8}  # move.w #0,d6
+    bite.box.side: {at: 0x1A58EC}  # move.w #$8,d7
+    bite.behaviour: {at: 0x1A5906, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    emerging.lift: {at: 0x1A5942}  # move.b #$18,d0
+    emerging.lift_less: {at: 0x1A5946}  # subq.b #1,d0
+    emerging.step: {at: 0x1A5962}  # addq.b #1,AnimPhase(a5)
+    emerging.frame1_at: {at: 0x1A5966}  # cmpi.b #$01,AnimPhase(a5)
+    emerging.frame1: {at: 0x1A5974}  # move.w #$40,PrevAction(a5)
+    emerging.frame2_at: {at: 0x1A597C}  # cmpi.b #$0A,AnimPhase(a5)
+    emerging.frame2: {at: 0x1A598A}  # move.w #$80,PrevAction(a5)
+    emerging.frame3_at: {at: 0x1A5992}  # cmpi.b #$14,AnimPhase(a5)
+    emerging.frame3: {at: 0x1A59A0}  # move.w #$C0,PrevAction(a5)
+    emerging.frame4_at: {at: 0x1A59A8}  # cmpi.b #$1E,AnimPhase(a5)
+    emerging.frame4: {at: 0x1A59B6}  # move.w #$100,PrevAction(a5)
+    emerging.end_at: {at: 0x1A59BE}  # cmpi.b #$32,AnimPhase(a5)
+    burrowing.step: {at: 0x1A59CC}  # addq.b #1,AnimPhase(a5)
+    burrowing.frame1_at: {at: 0x1A59D0}  # cmpi.b #$01,AnimPhase(a5)
+    burrowing.frame1: {at: 0x1A59E4}  # move.w #$100,PrevAction(a5)
+    burrowing.frame2_at: {at: 0x1A59EC}  # cmpi.b #$0A,AnimPhase(a5)
+    burrowing.frame2: {at: 0x1A59FA}  # move.w #$C0,PrevAction(a5)
+    burrowing.frame3_at: {at: 0x1A5A02}  # cmpi.b #$14,AnimPhase(a5)
+    burrowing.frame3: {at: 0x1A5A10}  # move.w #$140,PrevAction(a5)
+    burrowing.frame4_at: {at: 0x1A5A18}  # cmpi.b #$1E,AnimPhase(a5)
+    burrowing.frame4: {at: 0x1A5A26}  # move.w #$180,PrevAction(a5)
+    burrowing.end_at: {at: 0x1A5A2E}  # cmpi.b #$28,AnimPhase(a5)
+    burrowing.end_pose: {at: 0x1A5A3C}  # move.w #$20,PrevAction(a5)
+    breathing.windup_action: {at: 0x1A5A5E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    breathing.step: {at: 0x1A5A64}  # addq.b #1,AnimPhase(a5)
+    breathing.windup_end: {at: 0x1A5A68}  # cmpi.b #$0C,AnimPhase(a5)
+    breathing.blow_action: {at: 0x1A5A72, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    breathing.hit_box.reach: {at: 0x1A5A78}  # move.w #$18,d1
+    breathing.hit_box.behind: {at: 0x1A5A7C}  # move.w #0,d2
+    breathing.hit_box.side: {at: 0x1A5A80}  # move.w #$8,d3
+    breathing.status_at: {at: 0x1A5A8A}  # cmpi.b #$0C,AnimPhase(a5)
+    breathing.odds: {at: 0x1A5A92}  # move.w #100,d6
+    breathing.poison_below: {at: 0x1A5A9C}  # cmpi.b #40,d7
+    breathing.tail_at: {at: 0x1A5AAC}  # cmpi.b #$18,AnimPhase(a5)
+    breathing.tail_action: {at: 0x1A5AB4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK6,QueuedAction(a5)
+    breathing.end_at: {at: 0x1A5ABA}  # cmpi.b #$20,AnimPhase(a5)
+    biting.windup_action: {at: 0x1A5AD8, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    biting.step: {at: 0x1A5ADE}  # addq.b #1,AnimPhase(a5)
+    biting.windup_end: {at: 0x1A5AE2}  # cmpi.b #$0F,AnimPhase(a5)
+    biting.hit_box.reach: {at: 0x1A5AEA}  # move.w #$19,d1
+    biting.hit_box.behind: {at: 0x1A5AEE}  # move.w #$9,d2
+    biting.hit_box.side: {at: 0x1A5AF2}  # move.w #$9,d3
+    biting.strike_action: {at: 0x1A5AFA, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    biting.end_at: {at: 0x1A5B00}  # cmpi.b #$1E,AnimPhase(a5)
+
+Worm3:
+  file: code/gamelogic/ai/enemies/worm3.asm
+  start: EnemyAI_Worm3_B
+  end: EnemyAI_Ninja1_B
+  values:
+    detect.ahead: {at: 0x1A5B56}  # move.w #$50,d5
+    detect.behind: {at: 0x1A5B5A}  # move.w #$10,d6
+    detect.side: {at: 0x1A5B5E}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1A5B6A, constant: BHVS_}  # move.w #BHVS_CHASE_NO_JUMP,BehaviourLUTIndex(a5)
+    chase_hurt.behaviour: {at: 0x1A5BB6, constant: BHVS_}  # move.w #BHVS_CHASE_NO_JUMP,BehaviourLUTIndex(a5)
+    emerge.outer.ahead: {at: 0x1A5BDA}  # move.w #$38,d5
+    emerge.outer.behind: {at: 0x1A5BDE}  # move.w #$38,d6
+    emerge.outer.side: {at: 0x1A5BE2}  # move.w #$38,d7
+    emerge.inner.ahead: {at: 0x1A5BEC}  # move.w #$28,d5
+    emerge.inner.behind: {at: 0x1A5BF0}  # move.w #$28,d6
+    emerge.inner.side: {at: 0x1A5BF4}  # move.w #$28,d7
+    emerge.odds: {at: 0x1A5BFE}  # move.w #1000,d6
+    emerge.max_roll: {at: 0x1A5C08}  # cmpi.w #37,d7
+    emerge.behaviour: {at: 0x1A5C14, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    burrow.outer.ahead: {at: 0x1A5C38}  # move.w #$38,d5
+    burrow.outer.behind: {at: 0x1A5C3C}  # move.w #$38,d6
+    burrow.outer.side: {at: 0x1A5C40}  # move.w #$38,d7
+    burrow.inner.ahead: {at: 0x1A5C4A}  # move.w #$28,d5
+    burrow.inner.behind: {at: 0x1A5C4E}  # move.w #$28,d6
+    burrow.inner.side: {at: 0x1A5C52}  # move.w #$28,d7
+    burrow.odds: {at: 0x1A5C5C}  # move.w #1000,d6
+    burrow.max_roll: {at: 0x1A5C66}  # cmpi.w #50,d7
+    burrow.behaviour: {at: 0x1A5C7A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    breath.outer.ahead: {at: 0x1A5C96}  # move.w #$28,d5
+    breath.outer.behind: {at: 0x1A5C9A}  # move.w #$28,d6
+    breath.outer.side: {at: 0x1A5C9E}  # move.w #$28,d7
+    breath.inner.ahead: {at: 0x1A5CA8}  # move.w #$18,d5
+    breath.inner.behind: {at: 0x1A5CAC}  # move.w #$18,d6
+    breath.inner.side: {at: 0x1A5CB0}  # move.w #$18,d7
+    breath.odds: {at: 0x1A5CBA}  # move.w #1000,d6
+    breath.max_roll: {at: 0x1A5CC4}  # cmpi.w #37,d7
+    breath.behaviour: {at: 0x1A5CDA, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    bite.box.ahead: {at: 0x1A5CF2}  # move.w #$18,d5
+    bite.box.behind: {at: 0x1A5CF6}  # move.w #0,d6
+    bite.box.side: {at: 0x1A5CFA}  # move.w #$8,d7
+    bite.behaviour: {at: 0x1A5D14, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    emerging.lift: {at: 0x1A5D50}  # move.b #$18,d0
+    emerging.lift_less: {at: 0x1A5D54}  # subq.b #1,d0
+    emerging.step: {at: 0x1A5D70}  # addq.b #1,AnimPhase(a5)
+    emerging.frame1_at: {at: 0x1A5D74}  # cmpi.b #$01,AnimPhase(a5)
+    emerging.frame1: {at: 0x1A5D82}  # move.w #$40,PrevAction(a5)
+    emerging.frame2_at: {at: 0x1A5D8A}  # cmpi.b #$0A,AnimPhase(a5)
+    emerging.frame2: {at: 0x1A5D98}  # move.w #$80,PrevAction(a5)
+    emerging.frame3_at: {at: 0x1A5DA0}  # cmpi.b #$14,AnimPhase(a5)
+    emerging.frame3: {at: 0x1A5DAE}  # move.w #$C0,PrevAction(a5)
+    emerging.frame4_at: {at: 0x1A5DB6}  # cmpi.b #$1E,AnimPhase(a5)
+    emerging.frame4: {at: 0x1A5DC4}  # move.w #$100,PrevAction(a5)
+    emerging.end_at: {at: 0x1A5DCC}  # cmpi.b #$32,AnimPhase(a5)
+    burrowing.step: {at: 0x1A5DDA}  # addq.b #1,AnimPhase(a5)
+    burrowing.frame1_at: {at: 0x1A5DDE}  # cmpi.b #$01,AnimPhase(a5)
+    burrowing.frame1: {at: 0x1A5DF2}  # move.w #$100,PrevAction(a5)
+    burrowing.frame2_at: {at: 0x1A5DFA}  # cmpi.b #$0A,AnimPhase(a5)
+    burrowing.frame2: {at: 0x1A5E08}  # move.w #$C0,PrevAction(a5)
+    burrowing.frame3_at: {at: 0x1A5E10}  # cmpi.b #$14,AnimPhase(a5)
+    burrowing.frame3: {at: 0x1A5E1E}  # move.w #$140,PrevAction(a5)
+    burrowing.frame4_at: {at: 0x1A5E26}  # cmpi.b #$1E,AnimPhase(a5)
+    burrowing.frame4: {at: 0x1A5E34}  # move.w #$180,PrevAction(a5)
+    burrowing.end_at: {at: 0x1A5E3C}  # cmpi.b #$28,AnimPhase(a5)
+    burrowing.end_pose: {at: 0x1A5E4A}  # move.w #$20,PrevAction(a5)
+    breathing.windup_action: {at: 0x1A5E6C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    breathing.step: {at: 0x1A5E72}  # addq.b #1,AnimPhase(a5)
+    breathing.windup_end: {at: 0x1A5E76}  # cmpi.b #$0C,AnimPhase(a5)
+    breathing.blow_action: {at: 0x1A5E80, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    breathing.hit_box.reach: {at: 0x1A5E86}  # move.w #$20,d1
+    breathing.hit_box.behind: {at: 0x1A5E8A}  # move.w #0,d2
+    breathing.hit_box.side: {at: 0x1A5E8E}  # move.w #$8,d3
+    breathing.status_at: {at: 0x1A5E98}  # cmpi.b #$0C,AnimPhase(a5)
+    breathing.odds: {at: 0x1A5EA0}  # move.w #100,d6
+    breathing.poison_below: {at: 0x1A5EAE}  # cmpi.b #10,d7
+    breathing.paralysis_below: {at: 0x1A5EB8}  # cmpi.b #10,d7
+    breathing.tail_at: {at: 0x1A5EC8}  # cmpi.b #$18,AnimPhase(a5)
+    breathing.tail_action: {at: 0x1A5ED0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK6,QueuedAction(a5)
+    breathing.end_at: {at: 0x1A5ED6}  # cmpi.b #$20,AnimPhase(a5)
+    biting.windup_action: {at: 0x1A5EF4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    biting.step: {at: 0x1A5EFA}  # addq.b #1,AnimPhase(a5)
+    biting.windup_end: {at: 0x1A5EFE}  # cmpi.b #$0F,AnimPhase(a5)
+    biting.hit_box.reach: {at: 0x1A5F06}  # move.w #$19,d1
+    biting.hit_box.behind: {at: 0x1A5F0A}  # move.w #$9,d2
+    biting.hit_box.side: {at: 0x1A5F0E}  # move.w #$9,d3
+    biting.strike_action: {at: 0x1A5F16, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    biting.end_at: {at: 0x1A5F1C}  # cmpi.b #$1E,AnimPhase(a5)
+
+Mimic1:
+  file: code/gamelogic/ai/enemies/mimic1.asm
+  start: EnemyAI_Mimic1_B
+  end: EnemyAI_Mimic2_B
+  values:
+    detect.ahead: {at: 0x1A9B3A}  # move.w #$50,d5
+    detect.behind: {at: 0x1A9B3E}  # move.w #$10,d6
+    detect.side: {at: 0x1A9B42}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1A9B54, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    disguise.box.ahead: {at: 0x1A9BB2}  # move.w #$80,d5
+    disguise.box.behind: {at: 0x1A9BB6}  # move.w #$80,d6
+    disguise.box.side: {at: 0x1A9BBA}  # move.w #$80,d7
+    disguise.odds: {at: 0x1A9BC4}  # move.w #1000,d6 (the roll's result unused)
+    disguise.behaviour: {at: 0x1A9BD8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    hop.box.ahead: {at: 0x1A9BFE}  # move.w #$20,d5
+    hop.box.behind: {at: 0x1A9C02}  # move.w #$20,d6
+    hop.box.side: {at: 0x1A9C06}  # move.w #$20,d7
+    hop.odds: {at: 0x1A9C10}  # move.w #1000,d6
+    hop.max_roll: {at: 0x1A9C1A}  # cmpi.w #400,d7
+    hop.behaviour: {at: 0x1A9C26, constant: BHVS_}  # move.w #BHVS_HOP_AI,BehaviourLUTIndex(a5)
+    reveal.box.ahead: {at: 0x1A9C52}  # move.w #$30,d5
+    reveal.box.behind: {at: 0x1A9C56}  # move.w #$30,d6
+    reveal.box.side: {at: 0x1A9C5A}  # move.w #$30,d7
+    reveal.behaviour: {at: 0x1A9C6A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    drain.box.ahead: {at: 0x1A9C90}  # move.w #$10,d5
+    drain.box.behind: {at: 0x1A9C94}  # move.w #0,d6
+    drain.box.side: {at: 0x1A9C98}  # move.w #$8,d7
+    drain.reach: {at: 0x1A9CA6}  # subi.b #$10,d0
+    drain.height: {at: 0x1A9CB0}  # cmpi.b #$20,d0
+    drain.behaviour: {at: 0x1A9CBC, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    morphing.step: {at: 0x1A9CF6}  # addq.b #1,AnimPhase(a5)
+    morphing.frame1_at: {at: 0x1A9CFA}  # cmpi.b #$01,AnimPhase(a5)
+    morphing.frame1: {at: 0x1A9D08}  # move.w #$1C0,PrevAction(a5)
+    morphing.frame2_at: {at: 0x1A9D10}  # cmpi.b #$08,AnimPhase(a5)
+    morphing.frame2: {at: 0x1A9D1E}  # move.w #$180,PrevAction(a5)
+    morphing.frame3_at: {at: 0x1A9D26}  # cmpi.b #$10,AnimPhase(a5)
+    morphing.frame3: {at: 0x1A9D34}  # move.w #$140,PrevAction(a5)
+    morphing.frame4_at: {at: 0x1A9D3C}  # cmpi.b #$18,AnimPhase(a5)
+    morphing.frame4: {at: 0x1A9D4A}  # move.w #$100,PrevAction(a5)
+    morphing.frame5_at: {at: 0x1A9D52}  # cmpi.b #$20,AnimPhase(a5)
+    morphing.frame5: {at: 0x1A9D62}  # move.w #$C0,PrevAction(a5)
+    morphing.frame6_at: {at: 0x1A9D6A}  # cmpi.b #$28,AnimPhase(a5)
+    morphing.frame6: {at: 0x1A9D7A}  # move.w #$80,PrevAction(a5)
+    morphing.frame7_at: {at: 0x1A9D82}  # cmpi.b #$30,AnimPhase(a5)
+    morphing.frame7: {at: 0x1A9D92}  # move.w #$40,PrevAction(a5)
+    revealing.step: {at: 0x1A9DA2}  # addq.b #1,AnimPhase(a5)
+    revealing.frame1_at: {at: 0x1A9DA6}  # cmpi.b #$01,AnimPhase(a5)
+    revealing.frame1: {at: 0x1A9DB4}  # move.w #$40,PrevAction(a5)
+    revealing.frame2_at: {at: 0x1A9DBC}  # cmpi.b #$08,AnimPhase(a5)
+    revealing.frame2: {at: 0x1A9DCA}  # move.w #$80,PrevAction(a5)
+    revealing.frame3_at: {at: 0x1A9DD2}  # cmpi.b #$10,AnimPhase(a5)
+    revealing.frame3: {at: 0x1A9DE0}  # move.w #$C0,PrevAction(a5)
+    revealing.frame4_at: {at: 0x1A9DE8}  # cmpi.b #$18,AnimPhase(a5)
+    revealing.frame4: {at: 0x1A9DF6}  # move.w #$100,PrevAction(a5)
+    revealing.frame5_at: {at: 0x1A9DFE}  # cmpi.b #$20,AnimPhase(a5)
+    revealing.frame5: {at: 0x1A9E0E}  # move.w #$140,PrevAction(a5)
+    revealing.frame6_at: {at: 0x1A9E16}  # cmpi.b #$28,AnimPhase(a5)
+    revealing.frame6: {at: 0x1A9E26}  # move.w #$180,PrevAction(a5)
+    revealing.frame7_at: {at: 0x1A9E2E}  # cmpi.b #$30,AnimPhase(a5)
+    revealing.frame7: {at: 0x1A9E3E}  # move.w #$1C0,PrevAction(a5)
+    draining.action: {at: 0x1A9E4A, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    draining.lift: {at: 0x1A9E62}  # addi.w #$11,d0
+    draining.rise: {at: 0x1A9E72}  # addq.w #1,d0
+    draining.hold_box.ahead: {at: 0x1A9EBE}  # move.w #$10,d5
+    draining.hold_box.behind: {at: 0x1A9EC2}  # move.w #0,d6
+    draining.hold_box.side: {at: 0x1A9EC6}  # move.w #$8,d7
+    draining.step: {at: 0x1A9ED6}  # addq.b #1,AnimPhase(a5)
+    draining.amount: {at: 0x1A9EE8}  # move.w #$100,d0
+    draining.wait: {at: 0x1A9EF6}  # cmpi.b #$1E,d0
+
+Mimic2:
+  file: code/gamelogic/ai/enemies/mimic2.asm
+  start: EnemyAI_Mimic2_B
+  end: EnemyAI_Mimic3_B
+  values:
+    detect.ahead: {at: 0x1A9F42}  # move.w #$50,d5
+    detect.behind: {at: 0x1A9F46}  # move.w #$10,d6
+    detect.side: {at: 0x1A9F4A}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1A9F5C, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    disguise.box.ahead: {at: 0x1A9FBA}  # move.w #$80,d5
+    disguise.box.behind: {at: 0x1A9FBE}  # move.w #$80,d6
+    disguise.box.side: {at: 0x1A9FC2}  # move.w #$80,d7
+    disguise.odds: {at: 0x1A9FCC}  # move.w #1000,d6
+    disguise.max_roll: {at: 0x1A9FD6}  # cmpi.w #2,d7
+    disguise.behaviour: {at: 0x1A9FE2, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    flee.box.ahead: {at: 0x1AA008}  # move.w #$50,d5
+    flee.box.behind: {at: 0x1AA00C}  # move.w #0,d6
+    flee.box.side: {at: 0x1AA010}  # move.w #$20,d7
+    flee.odds: {at: 0x1AA01A}  # move.w #1000,d6
+    flee.max_roll: {at: 0x1AA024}  # cmpi.w #40,d7
+    flee.behaviour: {at: 0x1AA030, constant: BHVS_}  # move.w #BHVS_FLEE_RANDOM,BehaviourLUTIndex(a5)
+    reveal.box.ahead: {at: 0x1AA05C}  # move.w #$50,d5
+    reveal.box.behind: {at: 0x1AA060}  # move.w #$50,d6
+    reveal.box.side: {at: 0x1AA064}  # move.w #$50,d7
+    reveal.behaviour: {at: 0x1AA074, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    drain.box.ahead: {at: 0x1AA09A}  # move.w #$10,d5
+    drain.box.behind: {at: 0x1AA09E}  # move.w #0,d6
+    drain.box.side: {at: 0x1AA0A2}  # move.w #$8,d7
+    drain.reach: {at: 0x1AA0B0}  # subi.b #$10,d0
+    drain.height: {at: 0x1AA0BA}  # cmpi.b #$20,d0
+    drain.odds: {at: 0x1AA0C0}  # move.w #100,d6
+    drain.max_roll: {at: 0x1AA0CA}  # cmpi.w #10,d7
+    drain.behaviour: {at: 0x1AA0D6, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    drain.flee_behaviour: {at: 0x1AA0F0, constant: BHVS_}  # move.w #BHVS_FLEE_FAST,BehaviourLUTIndex(a5)
+    morphing.step: {at: 0x1AA126}  # addq.b #1,AnimPhase(a5)
+    morphing.frame1_at: {at: 0x1AA12A}  # cmpi.b #$01,AnimPhase(a5)
+    morphing.frame1: {at: 0x1AA138}  # move.w #$1C0,PrevAction(a5)
+    morphing.frame2_at: {at: 0x1AA140}  # cmpi.b #$07,AnimPhase(a5)
+    morphing.frame2: {at: 0x1AA14E}  # move.w #$180,PrevAction(a5)
+    morphing.frame3_at: {at: 0x1AA156}  # cmpi.b #$0E,AnimPhase(a5)
+    morphing.frame3: {at: 0x1AA164}  # move.w #$140,PrevAction(a5)
+    morphing.frame4_at: {at: 0x1AA16C}  # cmpi.b #$15,AnimPhase(a5)
+    morphing.frame4: {at: 0x1AA17A}  # move.w #$100,PrevAction(a5)
+    morphing.frame5_at: {at: 0x1AA182}  # cmpi.b #$1C,AnimPhase(a5)
+    morphing.frame5: {at: 0x1AA192}  # move.w #$C0,PrevAction(a5)
+    morphing.frame6_at: {at: 0x1AA19A}  # cmpi.b #$23,AnimPhase(a5)
+    morphing.frame6: {at: 0x1AA1AA}  # move.w #$80,PrevAction(a5)
+    morphing.frame7_at: {at: 0x1AA1B2}  # cmpi.b #$2A,AnimPhase(a5)
+    morphing.frame7: {at: 0x1AA1C2}  # move.w #$40,PrevAction(a5)
+    revealing.step: {at: 0x1AA1D6}  # addq.b #1,AnimPhase(a5)
+    revealing.frame1_at: {at: 0x1AA1DA}  # cmpi.b #$01,AnimPhase(a5)
+    revealing.frame1: {at: 0x1AA1E8}  # move.w #$40,PrevAction(a5)
+    revealing.frame2_at: {at: 0x1AA1F0}  # cmpi.b #$07,AnimPhase(a5)
+    revealing.frame2: {at: 0x1AA1FE}  # move.w #$80,PrevAction(a5)
+    revealing.frame3_at: {at: 0x1AA206}  # cmpi.b #$0E,AnimPhase(a5)
+    revealing.frame3: {at: 0x1AA214}  # move.w #$C0,PrevAction(a5)
+    revealing.frame4_at: {at: 0x1AA21C}  # cmpi.b #$15,AnimPhase(a5)
+    revealing.frame4: {at: 0x1AA22A}  # move.w #$100,PrevAction(a5)
+    revealing.frame5_at: {at: 0x1AA232}  # cmpi.b #$1C,AnimPhase(a5)
+    revealing.frame5: {at: 0x1AA242}  # move.w #$140,PrevAction(a5)
+    revealing.frame6_at: {at: 0x1AA24A}  # cmpi.b #$23,AnimPhase(a5)
+    revealing.frame6: {at: 0x1AA25A}  # move.w #$180,PrevAction(a5)
+    revealing.frame7_at: {at: 0x1AA262}  # cmpi.b #$2A,AnimPhase(a5)
+    revealing.frame7: {at: 0x1AA272}  # move.w #$1C0,PrevAction(a5)
+    draining.action: {at: 0x1AA27E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    draining.lift: {at: 0x1AA296}  # addi.w #$11,d0
+    draining.rise: {at: 0x1AA2A6}  # addq.w #1,d0
+    draining.hold_box.ahead: {at: 0x1AA2F2}  # move.w #$10,d5
+    draining.hold_box.behind: {at: 0x1AA2F6}  # move.w #0,d6
+    draining.hold_box.side: {at: 0x1AA2FA}  # move.w #$8,d7
+    draining.step: {at: 0x1AA30A}  # addq.b #1,AnimPhase(a5)
+    draining.amount: {at: 0x1AA31C}  # move.w #$200,d0
+    draining.wait: {at: 0x1AA32C}  # cmpi.b #$1E,d0
+
+Mimic3:
+  file: code/gamelogic/ai/enemies/mimic3.asm
+  start: EnemyAI_Mimic3_B
+  end: EnemyAI_Mushroom1_B
+  values:
+    detect.ahead: {at: 0x1AA378}  # move.w #$50,d5
+    detect.behind: {at: 0x1AA37C}  # move.w #$10,d6
+    detect.side: {at: 0x1AA380}  # move.w #$20,d7
+    chase.behaviour: {at: 0x1AA392, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    disguise.box.ahead: {at: 0x1AA3F0}  # move.w #$80,d5
+    disguise.box.behind: {at: 0x1AA3F4}  # move.w #$80,d6
+    disguise.box.side: {at: 0x1AA3F8}  # move.w #$80,d7
+    disguise.odds: {at: 0x1AA402}  # move.w #1000,d6
+    disguise.max_roll: {at: 0x1AA40C}  # cmpi.w #20,d7
+    disguise.behaviour: {at: 0x1AA418, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    flee.box.ahead: {at: 0x1AA43E}  # move.w #$50,d5
+    flee.box.behind: {at: 0x1AA442}  # move.w #0,d6
+    flee.box.side: {at: 0x1AA446}  # move.w #$20,d7
+    flee.odds: {at: 0x1AA450}  # move.w #1000,d6
+    flee.max_roll: {at: 0x1AA45A}  # cmpi.w #80,d7
+    flee.behaviour: {at: 0x1AA466, constant: BHVS_}  # move.w #BHVS_FLEE_FAST,BehaviourLUTIndex(a5)
+    reveal.box.ahead: {at: 0x1AA492}  # move.w #$50,d5
+    reveal.box.behind: {at: 0x1AA496}  # move.w #$50,d6
+    reveal.box.side: {at: 0x1AA49A}  # move.w #$50,d7
+    reveal.behaviour: {at: 0x1AA4AA, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    drain.box.ahead: {at: 0x1AA4D0}  # move.w #$10,d5
+    drain.box.behind: {at: 0x1AA4D4}  # move.w #0,d6
+    drain.box.side: {at: 0x1AA4D8}  # move.w #$8,d7
+    drain.reach: {at: 0x1AA4E6}  # subi.b #$10,d0
+    drain.height: {at: 0x1AA4F0}  # cmpi.b #$20,d0
+    drain.odds: {at: 0x1AA4F6}  # move.w #100,d6
+    drain.max_roll: {at: 0x1AA500}  # cmpi.w #5,d7
+    drain.behaviour: {at: 0x1AA50C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    drain.flee_behaviour: {at: 0x1AA526, constant: BHVS_}  # move.w #BHVS_FLEE_FASTER,BehaviourLUTIndex(a5)
+    morphing.step: {at: 0x1AA55C}  # addq.b #1,AnimPhase(a5)
+    morphing.frame1_at: {at: 0x1AA560}  # cmpi.b #$01,AnimPhase(a5)
+    morphing.frame1: {at: 0x1AA56E}  # move.w #$1C0,PrevAction(a5)
+    morphing.frame2_at: {at: 0x1AA576}  # cmpi.b #$05,AnimPhase(a5)
+    morphing.frame2: {at: 0x1AA584}  # move.w #$180,PrevAction(a5)
+    morphing.frame3_at: {at: 0x1AA58C}  # cmpi.b #$0A,AnimPhase(a5)
+    morphing.frame3: {at: 0x1AA59A}  # move.w #$140,PrevAction(a5)
+    morphing.frame4_at: {at: 0x1AA5A2}  # cmpi.b #$0F,AnimPhase(a5)
+    morphing.frame4: {at: 0x1AA5B0}  # move.w #$100,PrevAction(a5)
+    morphing.frame5_at: {at: 0x1AA5B8}  # cmpi.b #$14,AnimPhase(a5)
+    morphing.frame5: {at: 0x1AA5C8}  # move.w #$C0,PrevAction(a5)
+    morphing.frame6_at: {at: 0x1AA5D0}  # cmpi.b #$19,AnimPhase(a5)
+    morphing.frame6: {at: 0x1AA5E0}  # move.w #$80,PrevAction(a5)
+    morphing.frame7_at: {at: 0x1AA5E8}  # cmpi.b #$1E,AnimPhase(a5)
+    morphing.frame7: {at: 0x1AA5F8}  # move.w #$40,PrevAction(a5)
+    revealing.step: {at: 0x1AA60C}  # addq.b #1,AnimPhase(a5)
+    revealing.frame1_at: {at: 0x1AA610}  # cmpi.b #$01,AnimPhase(a5)
+    revealing.frame1: {at: 0x1AA61E}  # move.w #$40,PrevAction(a5)
+    revealing.frame2_at: {at: 0x1AA626}  # cmpi.b #$05,AnimPhase(a5)
+    revealing.frame2: {at: 0x1AA634}  # move.w #$80,PrevAction(a5)
+    revealing.frame3_at: {at: 0x1AA63C}  # cmpi.b #$0A,AnimPhase(a5)
+    revealing.frame3: {at: 0x1AA64A}  # move.w #$C0,PrevAction(a5)
+    revealing.frame4_at: {at: 0x1AA652}  # cmpi.b #$0F,AnimPhase(a5)
+    revealing.frame4: {at: 0x1AA660}  # move.w #$100,PrevAction(a5)
+    revealing.frame5_at: {at: 0x1AA668}  # cmpi.b #$14,AnimPhase(a5)
+    revealing.frame5: {at: 0x1AA678}  # move.w #$140,PrevAction(a5)
+    revealing.frame6_at: {at: 0x1AA680}  # cmpi.b #$19,AnimPhase(a5)
+    revealing.frame6: {at: 0x1AA690}  # move.w #$180,PrevAction(a5)
+    revealing.frame7_at: {at: 0x1AA698}  # cmpi.b #$1E,AnimPhase(a5)
+    revealing.frame7: {at: 0x1AA6A8}  # move.w #$1C0,PrevAction(a5)
+    draining.action: {at: 0x1AA6B4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    draining.lift: {at: 0x1AA6CC}  # addi.w #$11,d0
+    draining.rise: {at: 0x1AA6DC}  # addq.w #1,d0
+    draining.hold_box.ahead: {at: 0x1AA728}  # move.w #$10,d5
+    draining.hold_box.behind: {at: 0x1AA72C}  # move.w #0,d6
+    draining.hold_box.side: {at: 0x1AA730}  # move.w #$8,d7
+    draining.step: {at: 0x1AA740}  # addq.b #1,AnimPhase(a5)
+    draining.amount: {at: 0x1AA752}  # move.w #$300,d0
+    draining.wait: {at: 0x1AA762}  # cmpi.b #$0A,d0
+
+Ghost1:
+  file: code/gamelogic/ai/enemies/ghost1.asm
+  start: EnemyAI_Ghost1_B
+  end: EnemyAI_Ghost2_B
+  values:
+    materialise.behaviour: {at: 0x1A7544, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    chase.behaviour: {at: 0x1A7560, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    grab.box.ahead: {at: 0x1A7596}  # move.w #$10,d5
+    grab.box.behind: {at: 0x1A759A}  # move.w #0,d6
+    grab.box.side: {at: 0x1A759E}  # move.w #$8,d7
+    grab.reach: {at: 0x1A75B2}  # cmpi.w #$20,d0
+    grab.odds: {at: 0x1A75B8}  # move.w #100,d6
+    grab.behaviour: {at: 0x1A75C8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    materialising.action1: {at: 0x1A75F4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    materialising.step: {at: 0x1A75FA}  # addq.b #1,AnimPhase(a5)
+    materialising.action2_at: {at: 0x1A75FE}  # cmpi.b #$08,AnimPhase(a5)
+    materialising.action2: {at: 0x1A7606, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    materialising.action3_at: {at: 0x1A760C}  # cmpi.b #$10,AnimPhase(a5)
+    materialising.action3: {at: 0x1A7614, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    materialising.action4_at: {at: 0x1A761A}  # cmpi.b #$18,AnimPhase(a5)
+    materialising.action4: {at: 0x1A7622, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    materialising.end_at: {at: 0x1A7628}  # cmpi.b #$20,AnimPhase(a5)
+    materialising.chase_behaviour: {at: 0x1A7630, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    draining.hold_box.ahead: {at: 0x1A766C}  # move.w #$10,d5
+    draining.hold_box.behind: {at: 0x1A7670}  # move.w #0,d6
+    draining.hold_box.side: {at: 0x1A7674}  # move.w #$8,d7
+    draining.step: {at: 0x1A7684}  # addq.b #1,AICounter(a5)
+    draining.amount: {at: 0x1A7696}  # move.w #$80,d0
+    draining.wait: {at: 0x1A76A4}  # cmpi.b #$3C,d0
+
+Ghost2:
+  file: code/gamelogic/ai/enemies/ghost2.asm
+  start: EnemyAI_Ghost2_B
+  end: EnemyAI_Ghost3_B
+  body: Ghost
+  values:
+    materialise.behaviour: {at: 0x1A76E0, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    chase.behaviour: {at: 0x1A76FC, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    grab.box.ahead: {at: 0x1A7732}  # move.w #$10,d5
+    grab.box.behind: {at: 0x1A7736}  # move.w #0,d6
+    grab.box.side: {at: 0x1A773A}  # move.w #$8,d7
+    grab.reach: {at: 0x1A774E}  # cmpi.w #$20,d0
+    grab.odds: {at: 0x1A7754}  # move.w #100,d6
+    grab.grab_below: {at: 0x1A775E}  # cmpi.w #90,d7
+    grab.behaviour: {at: 0x1A776A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    grab.vanish_behaviour: {at: 0x1A7788, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    materialising.action1: {at: 0x1A77B8, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    materialising.step: {at: 0x1A77BE}  # addq.b #1,AnimPhase(a5)
+    materialising.action2_at: {at: 0x1A77C2}  # cmpi.b #$08,AnimPhase(a5)
+    materialising.action2: {at: 0x1A77CA, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    materialising.action3_at: {at: 0x1A77D0}  # cmpi.b #$10,AnimPhase(a5)
+    materialising.action3: {at: 0x1A77D8, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    materialising.action4_at: {at: 0x1A77DE}  # cmpi.b #$18,AnimPhase(a5)
+    materialising.action4: {at: 0x1A77E6, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    materialising.end_at: {at: 0x1A77EC}  # cmpi.b #$20,AnimPhase(a5)
+    materialising.chase_behaviour: {at: 0x1A77F4, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    draining.hold_box.ahead: {at: 0x1A7836}  # move.w #$19,d5
+    draining.hold_box.behind: {at: 0x1A783A}  # move.w #$9,d6
+    draining.hold_box.side: {at: 0x1A783E}  # move.w #$9,d7
+    draining.step: {at: 0x1A784E}  # addq.b #1,AICounter(a5)
+    draining.amount: {at: 0x1A7860}  # move.w #$100,d0
+    draining.wait: {at: 0x1A786E}  # cmpi.b #$3C,d0
+    vanishing.hit_box.reach: {at: 0x1A7882}  # move.w #$29,d1
+    vanishing.hit_box.behind: {at: 0x1A7886}  # move.w #$29,d2
+    vanishing.hit_box.side: {at: 0x1A788A}  # move.w #$19,d3
+    vanishing.action: {at: 0x1A7892, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    vanishing.step: {at: 0x1A7898}  # addq.b #1,AnimPhase(a5)
+    vanishing.gone_at: {at: 0x1A789C}  # cmpi.b #$0F,AnimPhase(a5)
+    vanishing.fade_at: {at: 0x1A78A6}  # cmpi.b #$02,AnimPhase(a5)
+
+Ghost3:
+  file: code/gamelogic/ai/enemies/ghost3.asm
+  start: EnemyAI_Ghost3_B
+  end: EnemyAI_Mummy1_B
+  like: Ghost2
+  body: Ghost
+
+GhostGen:
+  file: code/gamelogic/ai/enemies/ghostgen.asm
+  start: EnemyAI_GhostGen_B
+  end: MoveSpriteOffscreen
+  values:
+    stand.behaviour: {at: 0x1A86FC, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    respawn.ghost_graphic: {at: 0x1A870E, constant: SpriteB_}  # cmpi.b #SpriteB_Ghost,InitSpriteGraphic(a5)
+    respawn.generator_graphic: {at: 0x1A8722, constant: SpriteB_}  # cmpi.b #SpriteB_GhostGen,SpriteGraphic(a0)
+
+Mummy1:
+  file: code/gamelogic/ai/enemies/mummy1.asm
+  start: EnemyAI_Mummy1_B
+  end: EnemyAI_Mummy2_B
+  body: Mummy
+  values:
+    detect.ahead: {at: 0x1A7AF4}  # move.w #$70,d5
+    detect.behind: {at: 0x1A7AF8}  # move.w #$30,d6
+    detect.side: {at: 0x1A7AFC}  # move.w #$30,d7
+    chase.behaviour: {at: 0x1A7B08, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    draining.restart_behaviour: {at: 0x1A7B24, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    chase_hurt.behaviour: {at: 0x1A7B70, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    pause.box.ahead: {at: 0x1A7B80}  # move.w #$50,d5
+    pause.box.behind: {at: 0x1A7B84}  # move.w #$FFC0,d6
+    pause.box.side: {at: 0x1A7B88}  # move.w #$10,d7
+    pause.odds: {at: 0x1A7B92}  # move.w #1000,d6
+    pause.max_roll: {at: 0x1A7B9C}  # cmpi.w #$12,d7
+    pause.behaviour: {at: 0x1A7BA8, constant: BHVS_}  # move.w #BHVS_PAUSE_32_AI,BehaviourLUTIndex(a5)
+    sidestep.box.ahead: {at: 0x1A7BBC}  # move.w #$48,d5
+    sidestep.box.behind: {at: 0x1A7BC0}  # move.w #$FFD0,d6
+    sidestep.box.side: {at: 0x1A7BC4}  # move.w #$10,d7
+    sidestep.odds: {at: 0x1A7BCE}  # move.w #1000,d6
+    sidestep.max_roll: {at: 0x1A7BD8}  # cmpi.w #12,d7
+    sidestep.behaviour: {at: 0x1A7BE4, constant: BHVS_}  # move.w #BHVS_RETREAT,BehaviourLUTIndex(a5)
+    unravel.box.ahead: {at: 0x1A7BF8}  # move.w #$38,d5
+    unravel.box.behind: {at: 0x1A7BFC}  # move.w #$FFD8,d6
+    unravel.box.side: {at: 0x1A7C00}  # move.w #$10,d7
+    unravel.odds: {at: 0x1A7C0A}  # move.w #1000,d6
+    unravel.max_roll: {at: 0x1A7C14}  # cmpi.w #20,d7
+    unravel.behaviour: {at: 0x1A7C20, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1A7C34}  # move.w #$18,d5
+    melee.box.behind: {at: 0x1A7C38}  # move.w #0,d6
+    melee.box.side: {at: 0x1A7C3C}  # move.w #$8,d7
+    melee.reach: {at: 0x1A7C50}  # cmpi.w #$21,d0
+    melee.odds: {at: 0x1A7C56}  # move.w #100,d6
+    melee.split: {at: 0x1A7C60}  # cmpi.w #80,d7
+    melee.slash_behaviour: {at: 0x1A7C6C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.grab_behaviour: {at: 0x1A7C86, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    unravelling.action1: {at: 0x1A7CC4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    unravelling.step: {at: 0x1A7CCA}  # addq.b #1,AnimPhase(a5)
+    unravelling.action2_at: {at: 0x1A7CCE}  # cmpi.b #$08,AnimPhase(a5)
+    unravelling.action2: {at: 0x1A7CD6, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    unravelling.action3_at: {at: 0x1A7CDC}  # cmpi.b #$10,AnimPhase(a5)
+    unravelling.action3: {at: 0x1A7CE4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    unravelling.hold_at: {at: 0x1A7CEA}  # cmpi.b #$18,AnimPhase(a5)
+    unravelling.past_hold: {at: 0x1A7CF2}  # cmpi.b #$19,AnimPhase(a5)
+    unravelling.box.ahead: {at: 0x1A7D0A}  # move.w #$30,d5
+    unravelling.box.behind: {at: 0x1A7D0E}  # move.w #$30,d6
+    unravelling.box.side: {at: 0x1A7D12}  # move.w #$30,d7
+    unravelling.on: {at: 0x1A7D1E}  # addq.b #1,AnimPhase(a5)
+    unravelling.rewrap_action1: {at: 0x1A7D22, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    unravelling.rewrap2_at: {at: 0x1A7D28}  # cmpi.b #$20,AnimPhase(a5)
+    unravelling.rewrap_action2: {at: 0x1A7D30, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    unravelling.end_at: {at: 0x1A7D36}  # cmpi.b #$28,AnimPhase(a5)
+    unravelling.back: {at: 0x1A7D42}  # subq.b #1,AnimPhase(a5)
+    draining.hold_box.ahead: {at: 0x1A7D78}  # move.w #$15,d5
+    draining.hold_box.behind: {at: 0x1A7D7C}  # move.w #$9,d6
+    draining.hold_box.side: {at: 0x1A7D80}  # move.w #$9,d7
+    draining.step: {at: 0x1A7D90}  # addq.b #1,AnimPhase(a5)
+    draining.amount: {at: 0x1A7DA2}  # move.w #$40,d0
+    draining.wait: {at: 0x1A7DB0}  # cmpi.b #$28,d0
+    slashing.windup_action: {at: 0x1A7DC4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    slashing.step: {at: 0x1A7DCA}  # addq.b #1,AnimPhase(a5)
+    slashing.windup_end: {at: 0x1A7DCE}  # cmpi.b #$0F,AnimPhase(a5)
+    slashing.hit_box.reach: {at: 0x1A7DD8}  # move.w #$21,d1
+    slashing.hit_box.behind: {at: 0x1A7DDC}  # move.w #$9,d2
+    slashing.hit_box.side: {at: 0x1A7DE0}  # move.w #$11,d3
+    slashing.strike_action: {at: 0x1A7DE8, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    slashing.end_at: {at: 0x1A7DEE}  # cmpi.b #$1E,AnimPhase(a5)
+
+Mummy2:
+  file: code/gamelogic/ai/enemies/mummy2.asm
+  start: EnemyAI_Mummy2_B
+  end: EnemyAI_Mummy3_B
+  like: Mummy1
+  body: Mummy
+
+Mummy3:
+  file: code/gamelogic/ai/enemies/mummy3.asm
+  start: EnemyAI_Mummy3_B
+  end: RunEnemyAI
+  values:
+    detect.ahead: {at: 0x1A8168}  # move.w #$70,d5
+    detect.behind: {at: 0x1A816C}  # move.w #$30,d6
+    detect.side: {at: 0x1A8170}  # move.w #$30,d7
+    chase.behaviour: {at: 0x1A817C, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    draining.restart_behaviour: {at: 0x1A8198, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    chase_hurt.behaviour: {at: 0x1A81E0, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    wait_rush.box.ahead: {at: 0x1A822C}  # move.w #$50,d5
+    wait_rush.box.behind: {at: 0x1A8230}  # move.w #$FFC0,d6
+    wait_rush.box.side: {at: 0x1A8234}  # move.w #$10,d7
+    wait_rush.odds: {at: 0x1A823E}  # move.w #1000,d6
+    wait_rush.max_roll: {at: 0x1A8248}  # cmpi.w #31,d7
+    wait_rush.behaviour: {at: 0x1A8254, constant: BHVS_}  # move.w #BHVS_WAIT_RUSH,BehaviourLUTIndex(a5)
+    rush.box.ahead: {at: 0x1A8268}  # move.w #$48,d5
+    rush.box.behind: {at: 0x1A826C}  # move.w #$FFC8,d6
+    rush.box.side: {at: 0x1A8270}  # move.w #$10,d7
+    rush.odds: {at: 0x1A827A}  # move.w #1000,d6
+    rush.max_roll: {at: 0x1A8284}  # cmpi.w #18,d7
+    rush.behaviour: {at: 0x1A8290, constant: BHVS_}  # move.w #BHVS_RUSH_24,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1A82A4}  # move.w #$18,d5
+    melee.box.behind: {at: 0x1A82A8}  # move.w #0,d6
+    melee.box.side: {at: 0x1A82AC}  # move.w #$8,d7
+    melee.reach: {at: 0x1A82C0}  # cmpi.w #$21,d0
+    melee.odds: {at: 0x1A82C6}  # move.w #100,d6
+    melee.split: {at: 0x1A82D0}  # cmpi.w #40,d7
+    melee.slash_behaviour: {at: 0x1A82DC, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.grab_behaviour: {at: 0x1A82F6, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    draining.hold_box.ahead: {at: 0x1A8364}  # move.w #$15,d5
+    draining.hold_box.behind: {at: 0x1A8368}  # move.w #$9,d6
+    draining.hold_box.side: {at: 0x1A836C}  # move.w #$9,d7
+    draining.step: {at: 0x1A837C}  # addq.b #1,AnimPhase(a5)
+    draining.amount: {at: 0x1A838E}  # move.w #$40,d0
+    draining.wait: {at: 0x1A839C}  # cmpi.b #$28,d0
+    slashing.windup_action: {at: 0x1A83B0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    slashing.step: {at: 0x1A83B6}  # addq.b #1,AnimPhase(a5)
+    slashing.windup_end: {at: 0x1A83BA}  # cmpi.b #$0F,AnimPhase(a5)
+    slashing.hit_box.reach: {at: 0x1A83C4}  # move.w #$21,d1
+    slashing.hit_box.behind: {at: 0x1A83C8}  # move.w #$9,d2
+    slashing.hit_box.side: {at: 0x1A83CC}  # move.w #$11,d3
+    slashing.strike_action: {at: 0x1A83D4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    slashing.end_at: {at: 0x1A83DA}  # cmpi.b #$1E,AnimPhase(a5)
+
+# (CB12A) The bosses Miro (Nigel's too), Mir, Duke, Zak and Spinner (Spinner 1's and 2's)
+Spinner:
+  file: code/gamelogic/ai/enemies/spinner.asm
+  start: EnemyAI_Spinner_B
+  end: EnemyAI_Ifrit_B
+  values:
+    start_chase.behaviour: {at: 0x1AE168, constant: BHVS_}  # move.w #BHVS_RESUME_CHASE,BehaviourLUTIndex(a5)
+    roll.box.ahead: {at: 0x1AE1B4}  # move.w #$A0,d5
+    roll.box.behind: {at: 0x1AE1B8}  # move.w #$FFC0,d6
+    roll.box.side: {at: 0x1AE1BC}  # move.w #$10,d7
+    roll.behaviour: {at: 0x1AE1DC, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    rush.box.ahead: {at: 0x1AE1F4}  # move.w #$50,d5
+    rush.box.behind: {at: 0x1AE1F8}  # move.w #$FFE0,d6
+    rush.box.side: {at: 0x1AE1FC}  # move.w #$10,d7
+    rush.odds: {at: 0x1AE206}  # move.w #1000,d6
+    rush.max_roll: {at: 0x1AE210}  # cmpi.w #25,d7
+    rush.behaviour: {at: 0x1AE21C, constant: BHVS_}  # move.w #BHVS_RUSH_40,BehaviourLUTIndex(a5)
+    leap.box.ahead: {at: 0x1AE234}  # move.w #$30,d5
+    leap.box.behind: {at: 0x1AE238}  # move.w #$FFE0,d6
+    leap.box.side: {at: 0x1AE23C}  # move.w #$10,d7
+    leap.odds: {at: 0x1AE246}  # move.w #1000,d6
+    leap.max_roll: {at: 0x1AE250}  # cmpi.w #16,d7
+    leap.behaviour: {at: 0x1AE25C, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    stand.box.ahead: {at: 0x1AE274}  # move.w #$20,d5
+    stand.box.behind: {at: 0x1AE278}  # move.w #0,d6
+    stand.box.side: {at: 0x1AE27C}  # move.w #$8,d7
+    stand.behaviour: {at: 0x1AE28C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    back_leap.box.ahead: {at: 0x1AE2A0}  # move.w #$40,d5
+    back_leap.box.behind: {at: 0x1AE2A4}  # move.w #$FFF0,d6
+    back_leap.box.side: {at: 0x1AE2A8}  # move.w #$10,d7
+    back_leap.behaviour: {at: 0x1AE2C4, constant: BHVS_}  # move.w #BHVS_BACK_LEAP,BehaviourLUTIndex(a5)
+    wind.rolling_past: {at: 0x1AE2F8}  # cmpi.b #$14,AICounter(a5)
+    wind.crouch_action: {at: 0x1AE300, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    wind.step: {at: 0x1AE306}  # addq.b #1,AICounter(a5)
+    wind.crouch_end: {at: 0x1AE30A}  # cmpi.b #$0A,AICounter(a5)
+    wind.tuck_action: {at: 0x1AE312, constant: ACT_ATTACK}  # move.w #ACT_ATTACK6,QueuedAction(a5)
+    wind.tuck_end: {at: 0x1AE318}  # cmpi.b #$14,AICounter(a5)
+    wind.charge_behaviour: {at: 0x1AE32C, constant: BHVS_}  # move.w #BHVS_CHARGE_TO_WALL,BehaviourLUTIndex(a5)
+    claw.windup_action: {at: 0x1AE342, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    claw.step: {at: 0x1AE348}  # addq.b #1,AICounter(a5)
+    claw.sound_at: {at: 0x1AE34C}  # cmpi.b #$05,AICounter(a5)
+    claw.raise_action: {at: 0x1AE35A, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    claw.strike_at: {at: 0x1AE360}  # cmpi.b #$0A,AICounter(a5)
+    claw.hit_box.reach: {at: 0x1AE368}  # move.w #$19,d1
+    claw.hit_box.behind: {at: 0x1AE36C}  # move.w #$9,d2
+    claw.hit_box.side: {at: 0x1AE370}  # move.w #$9,d3
+    claw.strike_action: {at: 0x1AE378, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    claw.follow_at: {at: 0x1AE37E}  # cmpi.b #$0F,AICounter(a5)
+    claw.follow_action: {at: 0x1AE386, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    claw.end_at: {at: 0x1AE38C}  # cmpi.b #$14,AICounter(a5)
+
+Duke:
+  file: code/gamelogic/ai/enemies/duke.asm
+  start: EnemyAI_Duke_B
+  end: EnemyAI_Zak_B
+  values:
+    detect.ahead: {at: 0x1ACAF2}  # move.w #$60,d5
+    detect.behind: {at: 0x1ACAF6}  # move.w #$30,d6
+    detect.side: {at: 0x1ACAFA}  # move.w #$40,d7
+    start_chase.behaviour: {at: 0x1ACB0C, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    run_chase.behaviour: {at: 0x1ACB54, constant: BHVS_}  # move.w #BHVS_CHASE,BehaviourLUTIndex(a5)
+    rush.box.ahead: {at: 0x1ACB64}  # move.w #$70,d5
+    rush.box.behind: {at: 0x1ACB68}  # move.w #$FFB0,d6
+    rush.box.side: {at: 0x1ACB6C}  # move.w #$10,d7
+    rush.odds: {at: 0x1ACB76}  # move.w #1000,d6
+    rush.max_roll: {at: 0x1ACB80}  # cmpi.w #86,d7
+    rush.behaviour: {at: 0x1ACB8C, constant: BHVS_}  # move.w #BHVS_RUSH_40,BehaviourLUTIndex(a5)
+    block.box.ahead: {at: 0x1ACBA0}  # move.w #$50,d5
+    block.box.behind: {at: 0x1ACBA4}  # move.w #0,d6
+    block.box.side: {at: 0x1ACBA8}  # move.w #$10,d7
+    block.odds: {at: 0x1ACBB2}  # move.w #1000,d6
+    block.max_roll: {at: 0x1ACBBC}  # cmpi.w #125,d7
+    block.behaviour: {at: 0x1ACBC8, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    jab.box.ahead: {at: 0x1ACBE0}  # move.w #$30,d5
+    jab.box.behind: {at: 0x1ACBE4}  # move.w #$FFE0,d6
+    jab.box.side: {at: 0x1ACBE8}  # move.w #$8,d7
+    jab.odds: {at: 0x1ACBF2}  # move.w #1000,d6
+    jab.max_roll: {at: 0x1ACBFC}  # cmpi.w #43,d7
+    jab.behaviour: {at: 0x1ACC08, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    close.box.ahead: {at: 0x1ACC20}  # move.w #$28,d5
+    close.box.behind: {at: 0x1ACC24}  # move.w #0,d6
+    close.box.side: {at: 0x1ACC28}  # move.w #$8,d7
+    close.odds: {at: 0x1ACC32}  # move.w #100,d6
+    close.split: {at: 0x1ACC3C}  # cmpi.w #50,d7
+    close.leap_behaviour: {at: 0x1ACC48, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    close.advance_behaviour: {at: 0x1ACC62, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    walk_jab.below: {at: 0x1ACC9A}  # cmpi.b #$18,BehavParam(a5)
+    walk_jab.action: {at: 0x1ACCA2, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    walk_jab.hit_box.reach: {at: 0x1ACCA8}  # move.w #$29,d1
+    walk_jab.hit_box.behind: {at: 0x1ACCAC}  # move.w #$9,d2
+    walk_jab.hit_box.side: {at: 0x1ACCB0}  # move.w #$9,d3
+    block_hold.action: {at: 0x1ACCC4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    block_hold.step: {at: 0x1ACCCA}  # addq.b #1,AnimPhase(a5)
+    block_hold.hold_end: {at: 0x1ACCCE}  # cmpi.b #$28,AnimPhase(a5)
+    jab_thrust.hit_box.reach: {at: 0x1ACCE0}  # move.w #$29,d1
+    jab_thrust.hit_box.behind: {at: 0x1ACCE4}  # move.w #$9,d2
+    jab_thrust.hit_box.side: {at: 0x1ACCE8}  # move.w #$9,d3
+    jab_thrust.action: {at: 0x1ACCF0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    jab_thrust.step: {at: 0x1ACCF6}  # addq.b #1,AnimPhase(a5)
+    jab_thrust.thrust_end: {at: 0x1ACCFA}  # cmpi.b #$0F,AnimPhase(a5)
+
+Miro:
+  file: code/gamelogic/ai/enemies/miro.asm
+  start: EnemyAI_Miro_B
+  end: EnemyAI_Mir_B
+  values:
+    start_chase.behaviour: {at: 0x1ABC34, constant: BHVS_}  # move.w #BHVS_RESUME_CHASE,BehaviourLUTIndex(a5)
+    run_jump.box.ahead: {at: 0x1ABC8E}  # move.w #$70,d5
+    run_jump.box.behind: {at: 0x1ABC92}  # move.w #$FFB0,d6
+    run_jump.box.side: {at: 0x1ABC96}  # move.w #$18,d7
+    run_jump.odds: {at: 0x1ABCA0}  # move.w #1000,d6
+    run_jump.max_roll: {at: 0x1ABCAA}  # cmpi.w #9,d7
+    run_jump.behaviour: {at: 0x1ABCB6, constant: BHVS_}  # move.w #BHVS_RUN_JUMP,BehaviourLUTIndex(a5)
+    leap.box.ahead: {at: 0x1ABCCE}  # move.w #$40,d5
+    leap.box.behind: {at: 0x1ABCD2}  # move.w #$FFD8,d6
+    leap.box.side: {at: 0x1ABCD6}  # move.w #$18,d7
+    leap.odds: {at: 0x1ABCE0}  # move.w #1000,d6
+    leap.max_roll: {at: 0x1ABCEA}  # cmpi.w #25,d7
+    leap.behaviour: {at: 0x1ABCF6, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    pause.box.ahead: {at: 0x1ABD0E}  # move.w #$50,d5
+    pause.box.behind: {at: 0x1ABD12}  # move.w #$FFC0,d6
+    pause.box.side: {at: 0x1ABD16}  # move.w #$20,d7
+    pause.odds: {at: 0x1ABD20}  # move.w #1000,d6
+    pause.max_roll: {at: 0x1ABD2A}  # cmpi.w #12,d7
+    pause.behaviour: {at: 0x1ABD36, constant: BHVS_}  # move.w #BHVS_PAUSE_60_AI,BehaviourLUTIndex(a5)
+    dodge.box.ahead: {at: 0x1ABD4E}  # move.w #$40,d5
+    dodge.box.behind: {at: 0x1ABD52}  # move.w #$FFF0,d6
+    dodge.box.side: {at: 0x1ABD56}  # move.w #$10,d7
+    dodge.odds: {at: 0x1ABD6C}  # move.w #100,d6
+    dodge.max_roll: {at: 0x1ABD76}  # cmpi.w #90,d7
+    dodge.behaviour: {at: 0x1ABD82, constant: BHVS_}  # move.w #BHVS_BACK_LEAP,BehaviourLUTIndex(a5)
+    stand.box.ahead: {at: 0x1ABD9A}  # move.w #$38,d5
+    stand.box.behind: {at: 0x1ABD9E}  # move.w #0,d6
+    stand.box.side: {at: 0x1ABDA2}  # move.w #$18,d7
+    stand.odds: {at: 0x1ABDAC}  # move.w #1000,d6
+    stand.max_roll: {at: 0x1ABDB6}  # cmpi.w #7,d7
+    stand.behaviour: {at: 0x1ABDC2, constant: BHVS_}  # move.w #BHVS_PAUSE_60_AI,BehaviourLUTIndex(a5)
+    stutter.box.ahead: {at: 0x1ABDDA}  # move.w #$28,d5
+    stutter.box.behind: {at: 0x1ABDDE}  # move.w #0,d6
+    stutter.box.side: {at: 0x1ABDE2}  # move.w #$18,d7
+    stutter.odds: {at: 0x1ABDEC}  # move.w #100,d6
+    stutter.behaviour: {at: 0x1ABE1E, constant: BHVS_}  # move.w #BHVS_STUTTER_CHASE,BehaviourLUTIndex(a5)
+    slash.windup_action: {at: 0x1ABE66, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    slash.step: {at: 0x1ABE6C}  # addq.b #1,AICounter(a5)
+    slash.strike_at: {at: 0x1ABE70}  # cmpi.b #$04,AICounter(a5)
+    slash.hit_box.reach: {at: 0x1ABE78}  # move.w #$21,d1
+    slash.hit_box.behind: {at: 0x1ABE7C}  # move.w #$9,d2
+    slash.hit_box.side: {at: 0x1ABE80}  # move.w #$D,d3
+    slash.strike_action: {at: 0x1ABE88, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    slash.third_at: {at: 0x1ABE8E}  # cmpi.b #$08,AICounter(a5)
+    slash.third_action: {at: 0x1ABE96, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    slash.fourth_at: {at: 0x1ABE9C}  # cmpi.b #$0C,AICounter(a5)
+    slash.fourth_action: {at: 0x1ABEA4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    slash.end_at: {at: 0x1ABEAA}  # cmpi.b #$10,AICounter(a5)
+    stutter_slash.box.ahead: {at: 0x1ABF06}  # move.w #$28,d5
+    stutter_slash.box.behind: {at: 0x1ABF0A}  # move.w #0,d6
+    stutter_slash.box.side: {at: 0x1ABF0E}  # move.w #$18,d7
+
+# (CB12B) The bosses Ifrit, Nole, the Stone/Gold Warrior and Gola
+Ifrit:
+  file: code/gamelogic/ai/enemies/ifrit.asm
+  start: EnemyAI_Ifrit_B
+  end: EnemyAI_Nole_B
+  values:
+    reset.behaviour: {at: 0x1AE3D4, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    dash.odds: {at: 0x1AE41C}  # move.w #100,d6
+    dash.max_roll: {at: 0x1AE426}  # cmpi.w #10,d7
+    dash.north_pit: {at: 0x1AE436}  # cmpi.w #$1B1D,X(a5)
+    dash.east_pit: {at: 0x1AE43C}  # cmpi.w #$221D,X(a5)
+    dash.west_pit: {at: 0x1AE442}  # cmpi.w #$1B24,X(a5)
+    dash.south_ne: {at: 0x1AE448, constant: BHVS_}  # move.w #BHVS_DASH_NE,d1
+    dash.south_nw: {at: 0x1AE450, constant: BHVS_}  # move.w #BHVS_DASH_NW,d1
+    dash.north_se: {at: 0x1AE45C, constant: BHVS_}  # move.w #BHVS_DASH_SE,d1
+    dash.north_sw: {at: 0x1AE466, constant: BHVS_}  # move.w #BHVS_DASH_SW,d1
+    dash.east_sw: {at: 0x1AE472, constant: BHVS_}  # move.w #BHVS_DASH_SW,d1
+    dash.east_nw: {at: 0x1AE47C, constant: BHVS_}  # move.w #BHVS_DASH_NW,d1
+    dash.west_se: {at: 0x1AE488, constant: BHVS_}  # move.w #BHVS_DASH_SE,d1
+    dash.west_ne: {at: 0x1AE492, constant: BHVS_}  # move.w #BHVS_DASH_NE,d1
+    teleport.odds: {at: 0x1AE4C4}  # move.w #100,d6
+    teleport.max_roll: {at: 0x1AE4CE}  # cmpi.w #20,d7
+    teleport.behaviour: {at: 0x1AE4DA, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    fireball.odds: {at: 0x1AE4F8}  # move.w #100,d6
+    fireball.split: {at: 0x1AE502}  # cmpi.w #75,d7
+    fireball.behaviour: {at: 0x1AE50E, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    triple.behaviour: {at: 0x1AE536, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    dash.glide_action: {at: 0x1AE590, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    dash.step: {at: 0x1AE596}  # addq.b #1,AICounter(a5)
+    dash.glide_end: {at: 0x1AE59A}  # cmpi.b #$05,AICounter(a5)
+    dash.hop_at: {at: 0x1AE5A4}  # cmpi.b #$0F,AICounter(a5)
+    dash.hop_action: {at: 0x1AE5AC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    dash.hop: {at: 0x1AE5B2}  # addi.w #$10,Z(a5)
+    dash.mid_action: {at: 0x1AE5BC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    dash.mid_end: {at: 0x1AE5C2}  # cmpi.b #$10,AICounter(a5)
+    dash.land_at: {at: 0x1AE5D0}  # cmpi.b #$1D,AICounter(a5)
+    dash.land: {at: 0x1AE5DC}  # subi.w #$10,Z(a5)
+    dash.down_action: {at: 0x1AE5E2, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    dash.down_end: {at: 0x1AE5E8}  # cmpi.b #$22,AICounter(a5)
+    dash.settle_action: {at: 0x1AE5F2, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    dash.end_at: {at: 0x1AE5F8}  # cmpi.b #$27,AICounter(a5)
+    teleport.sink_action: {at: 0x1AE618, constant: ACT_ATTACK}  # move.w #ACT_ATTACK6,QueuedAction(a5)
+    teleport.step: {at: 0x1AE61E}  # addq.b #1,AICounter(a5)
+    teleport.sink_end: {at: 0x1AE622}  # cmpi.b #$05,AICounter(a5)
+    teleport.under_action: {at: 0x1AE62C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK7,QueuedAction(a5)
+    teleport.vanish_at: {at: 0x1AE632}  # cmpi.b #$0F,AICounter(a5)
+    teleport.pits: {at: 0x1AE642, min: 1, max: 4}  # move.w #4,d6
+    # (move.w #$0808,SubX(a5), the cell's middle, stays code: the engine keeps SubX and SubY a
+    # nibble each, so a value would let a byte past $0F through that no body can hold)
+    teleport.pit_0: {at: 0x1AE672}  # IfritCoordinates: dc.w $1B1D
+    teleport.pit_1: {at: 0x1AE674}  # dc.w $221D
+    teleport.pit_2: {at: 0x1AE676}  # dc.w $1B24
+    teleport.pit_3: {at: 0x1AE678}  # dc.w $2224
+    teleport.surface_at: {at: 0x1AE67A}  # cmpi.b #$14,AICounter(a5)
+    teleport.rise_action: {at: 0x1AE690, constant: ACT_ATTACK}  # move.w #ACT_ATTACK6,QueuedAction(a5)
+    teleport.end_at: {at: 0x1AE696}  # cmpi.b #$1E,AICounter(a5)
+    cast_one.windup_action: {at: 0x1AE6A4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    cast_one.step: {at: 0x1AE6AA}  # addq.b #1,AICounter(a5)
+    cast_one.effect_at: {at: 0x1AE6AE}  # cmpi.b #$01,AICounter(a5)
+    cast_one.effect_sword: {at: 0x1AE6BC, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    cast_one.palette_at: {at: 0x1AE6C6}  # cmpi.b #$02,AICounter(a5)
+    cast_one.palette: {at: 0x1AE6D0, min: 1, max: 3}  # move.b #$01,d0
+    cast_one.throw_at: {at: 0x1AE6D8}  # cmpi.b #$0A,AICounter(a5)
+    cast_one.throw_action: {at: 0x1AE6E6, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast_one.behaviour: {at: 0x1AE6EC, constant: BHVS_}  # move.w #BHVS_PROJECTILE_64,d6
+    cast_one.recover_action: {at: 0x1AE6FA, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast_one.end_at: {at: 0x1AE700}  # cmpi.b #$14,AICounter(a5)
+    cast_three.windup_action: {at: 0x1AE714, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    cast_three.step: {at: 0x1AE71A}  # addq.b #1,AICounter(a5)
+    cast_three.effect_at: {at: 0x1AE71E}  # cmpi.b #$01,AICounter(a5)
+    cast_three.effect_sword: {at: 0x1AE72C, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    cast_three.palette_at: {at: 0x1AE736}  # cmpi.b #$02,AICounter(a5)
+    cast_three.palette: {at: 0x1AE740, min: 1, max: 3}  # move.b #$01,d0
+    cast_three.throw_at: {at: 0x1AE748}  # cmpi.b #$10,AICounter(a5)
+    cast_three.throw_action: {at: 0x1AE756, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast_three.straight: {at: 0x1AE75C, constant: BHVS_}  # move.w #BHVS_PROJECTILE_64,d6
+    cast_three.right: {at: 0x1AE766, constant: BHVS_}  # move.w #BHVS_PROJECTILE_DIAG_RIGHT,d6
+    cast_three.left: {at: 0x1AE770, constant: BHVS_}  # move.w #BHVS_PROJECTILE_DIAG_LEFT,d6
+    cast_three.recover_action: {at: 0x1AE778, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast_three.end_at: {at: 0x1AE77E}  # cmpi.b #$20,AICounter(a5)
+    spawn.nw.ahead: {at: 0x1AE7C0}  # subi.w #$100,d0
+    spawn.nw.straight: {at: 0x1AE7C4, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_64,d6
+    spawn.nw.right: {at: 0x1AE7CA}  # subi.w #1,d0
+    spawn.nw.right_behaviour: {at: 0x1AE7CE, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_DIAG_RIGHT,d6
+    spawn.nw.left: {at: 0x1AE7D4}  # addi.w #2,d0
+    spawn.ne.ahead: {at: 0x1AE7DA}  # subq.b #1,d0
+    spawn.ne.straight: {at: 0x1AE7DC, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_64,d6
+    spawn.ne.right: {at: 0x1AE7E2}  # addi.w #$100,d0
+    spawn.ne.right_behaviour: {at: 0x1AE7E6, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_DIAG_RIGHT,d6
+    spawn.ne.left: {at: 0x1AE7EC}  # subi.w #$200,d0
+    spawn.se.ahead: {at: 0x1AE7F2}  # addi.w #$100,d0
+    spawn.se.straight: {at: 0x1AE7F6, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_64,d6
+    spawn.se.right: {at: 0x1AE7FC}  # addi.w #1,d0
+    spawn.se.right_behaviour: {at: 0x1AE800, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_DIAG_RIGHT,d6
+    spawn.se.left: {at: 0x1AE806}  # subi.w #2,d0
+    spawn.sw.ahead: {at: 0x1AE80C}  # addq.b #1,d0
+    spawn.sw.straight: {at: 0x1AE80E, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_64,d6
+    spawn.sw.right: {at: 0x1AE814}  # subi.w #$100,d0
+    spawn.sw.right_behaviour: {at: 0x1AE818, constant: BHVS_}  # cmpi.w #BHVS_PROJECTILE_DIAG_RIGHT,d6
+    spawn.sw.left: {at: 0x1AE81E}  # addi.w #$200,d0
+    spawn.type: {at: 0x1AE828, constant: SPR_}  # move.b #SPR_IFRITFIREBALL,d2
+    spawn.strength: {at: 0x1AE82C}  # move.w #$0F00,AttackStrength(a1)
+    spawn.z: {at: 0x1AE836}  # addi.w #$20,d3
+    spawn.tiles: {at: 0x1AE844}  # move.w #$24B4,TileSource(a1)
+    spawn.speed: {at: 0x1AE84E}  # move.b #$04,Speed(a1)
+Nole:
+  file: code/gamelogic/ai/enemies/nole.asm
+  start: EnemyAI_Nole_B
+  end: EnemyAI_StoneWarrior_B
+  include:
+    - {start: TeleportBesidePlayer, end: _startReappear, file: code/gamelogic/ai/enemyteleport.asm}
+  values:
+    detect.ahead: {at: 0x1AE8B0}  # move.w #$60,d5
+    detect.behind: {at: 0x1AE8B4}  # move.w #$20,d6
+    detect.side: {at: 0x1AE8B8}  # move.w #$30,d7
+    hidden.step: {at: 0x1AE8D6}  # addq.b #1,AICounter(a5)
+    hidden.wait: {at: 0x1AE8DA}  # cmpi.b #$1E,AICounter(a5)
+    hidden.back: {at: 0x1AE8E2}  # subq.b #1,AICounter(a5)
+    reappear.odds: {at: 0x1AE926}  # move.w #100,d6
+    reappear.max_roll: {at: 0x1AE930}  # cmpi.w #30,d7
+    reappear.height: {at: 0x1AE938}  # move.w #$1F,d1
+    reappear.behaviour: {at: 0x1AE9DA, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    vanish.odds: {at: 0x1AE9EE}  # move.w #100,d6
+    vanish.max_roll: {at: 0x1AE9F8}  # cmpi.w #1,d7
+    vanish.behaviour: {at: 0x1AEA04, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    projectile.box.ahead: {at: 0x1AEA24}  # move.w #$A0,d5
+    projectile.box.behind: {at: 0x1AEA28}  # move.w #$FFD8,d6
+    projectile.box.side: {at: 0x1AEA2C}  # move.w #$10,d7
+    projectile.odds: {at: 0x1AEA36}  # move.w #1000,d6
+    projectile.max_roll: {at: 0x1AEA40}  # cmpi.w #300,d7
+    projectile.behaviour: {at: 0x1AEA4C, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    leap.box.ahead: {at: 0x1AEA6C}  # move.w #$48,d5
+    leap.box.behind: {at: 0x1AEA70}  # move.w #$30,d6
+    leap.box.side: {at: 0x1AEA74}  # move.w #$10,d7
+    leap.odds: {at: 0x1AEA7E}  # move.w #1000,d6
+    leap.max_roll: {at: 0x1AEA88}  # cmpi.w #25,d7
+    leap.behaviour: {at: 0x1AEA94, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    swing.box.ahead: {at: 0x1AEAB4}  # move.w #$20,d5
+    swing.box.behind: {at: 0x1AEAB8}  # move.w #0,d6
+    swing.box.side: {at: 0x1AEABC}  # move.w #$8,d7
+    swing.behaviour: {at: 0x1AEACC, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    vanish.sink_action: {at: 0x1AEB12, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    vanish.step: {at: 0x1AEB18}  # addq.b #1,AICounter(a5)
+    vanish.sink_end: {at: 0x1AEB1C}  # cmpi.b #$04,AICounter(a5)
+    vanish.gone_action: {at: 0x1AEB24, constant: ACT_ATTACK}  # move.w #ACT_ATTACK6,QueuedAction(a5)
+    vanish.end_at: {at: 0x1AEB2A}  # cmpi.b #$08,AICounter(a5)
+    vanish.z: {at: 0x1AEB38}  # move.w #$100,Z(a5)
+    vanish.z_end: {at: 0x1AEB3E}  # move.w #$120,HitBoxZEnd(a5)
+    reappear.rise_action: {at: 0x1AEB5A, constant: ACT_ATTACK}  # move.w #ACT_ATTACK6,QueuedAction(a5)
+    reappear.step: {at: 0x1AEB60}  # addq.b #1,AICounter(a5)
+    reappear.rise_end: {at: 0x1AEB64}  # cmpi.b #$04,AICounter(a5)
+    reappear.stand_action: {at: 0x1AEB6C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK5,QueuedAction(a5)
+    reappear.end_at: {at: 0x1AEB72}  # cmpi.b #$08,AICounter(a5)
+    projectile.windup_action: {at: 0x1AEB8C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    projectile.step: {at: 0x1AEB92}  # addq.b #1,AICounter(a5)
+    projectile.windup_end: {at: 0x1AEB96}  # cmpi.b #$08,AICounter(a5)
+    projectile.raise_action: {at: 0x1AEB9E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    projectile.raise_end: {at: 0x1AEBA4}  # cmpi.b #$10,AICounter(a5)
+    projectile.throw_action: {at: 0x1AEBAC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    projectile.throw_at: {at: 0x1AEBB2}  # cmpi.b #$18,AICounter(a5)
+    projectile.kind: {at: 0x1AEBC4, min: 1, max: 3}  # move.b #$02,d0
+    projectile.strength: {at: 0x1AEBC8}  # move.w #$1E00,d1
+    projectile.tiles: {at: 0x1AEBD4}  # move.w #$24C0,TileSource(a1)
+    projectile.speed: {at: 0x1AEBDA}  # move.b #$08,Speed(a1)
+    projectile.recover_action: {at: 0x1AEBE2, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    projectile.end_at: {at: 0x1AEBE8}  # cmpi.b #$20,AICounter(a5)
+    swing.windup_action: {at: 0x1AEBFC, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    swing.step: {at: 0x1AEC02}  # addq.b #1,AnimPhase(a5)
+    swing.windup_end: {at: 0x1AEC06}  # cmpi.b #$08,AnimPhase(a5)
+    swing.raise_action: {at: 0x1AEC0E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    swing.sound_at: {at: 0x1AEC14}  # cmpi.b #$10,AnimPhase(a5)
+    swing.hit_box.reach: {at: 0x1AEC22}  # move.w #$21,d1
+    swing.hit_box.behind: {at: 0x1AEC26}  # move.w #$9,d2
+    swing.hit_box.side: {at: 0x1AEC2A}  # move.w #$9,d3
+    swing.strike_action: {at: 0x1AEC32, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    swing.follow_at: {at: 0x1AEC38}  # cmpi.b #$18,AnimPhase(a5)
+    swing.follow_action: {at: 0x1AEC40, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    swing.end_at: {at: 0x1AEC46}  # cmpi.b #$20,AnimPhase(a5)
+StoneWarrior:
+  file: code/gamelogic/ai/enemies/stonewarrior.asm
+  start: EnemyAI_StoneWarrior_B
+  end: EnemyAI_Gola_B
+  include:
+    - {start: ScreenShake, end: _quakeEnd, file: code/gamelogic/ai/screenshake.asm}
+  values:
+    detect.ahead: {at: 0x1AEC8C}  # move.w #$60,d5
+    detect.behind: {at: 0x1AEC90}  # move.w #$20,d6
+    detect.side: {at: 0x1AEC94}  # move.w #$30,d7
+    far_quake.outer.ahead: {at: 0x1AECDC}  # move.w #$80,d5
+    far_quake.outer.behind: {at: 0x1AECE0}  # move.w #$80,d6
+    far_quake.outer.side: {at: 0x1AECE4}  # move.w #$80,d7
+    far_quake.inner.ahead: {at: 0x1AECEE}  # move.w #$30,d5
+    far_quake.inner.behind: {at: 0x1AECF2}  # move.w #$30,d6
+    far_quake.inner.side: {at: 0x1AECF6}  # move.w #$30,d7
+    far_quake.odds: {at: 0x1AED00}  # move.w #1000,d6
+    far_quake.max_roll: {at: 0x1AED0A}  # cmpi.w #6,d7
+    far_quake.behaviour: {at: 0x1AED16, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1AED2E}  # move.w #$20,d5
+    melee.box.behind: {at: 0x1AED32}  # move.w #0,d6
+    melee.box.side: {at: 0x1AED36}  # move.w #$8,d7
+    melee.odds: {at: 0x1AED40}  # move.w #100,d6
+    melee.split: {at: 0x1AED4A}  # cmpi.w #50,d7
+    pounce.behaviour: {at: 0x1AED56, constant: BHVS_}  # move.w #BHVS_POUNCE,BehaviourLUTIndex(a5)
+    melee.quake_behaviour: {at: 0x1AED70, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    slam.step: {at: 0x1AEDD2}  # addq.b #1,AICounter(a5)
+    slam.thud_at: {at: 0x1AEDD6}  # cmpi.b #$01,AICounter(a5)
+    slam.pose: {at: 0x1AEDE2, constant: ACT_ATTACK}  # move.w #ACT_ATTACK4,QueuedAction(a5)
+    quake.raise_action: {at: 0x1AEDF0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    quake.step: {at: 0x1AEDF6}  # addq.b #1,AICounter(a5)
+    quake.raise_end: {at: 0x1AEDFA}  # cmpi.b #$0F,AICounter(a5)
+    quake.swing_action: {at: 0x1AEE04, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    quake.swing_step: {at: 0x1AEE0A}  # addq.b #1,AICounter(a5)
+    quake.thud_at: {at: 0x1AEE0E}  # cmpi.b #$1E,AICounter(a5)
+    quake.hit_box.reach: {at: 0x1AEE1E}  # move.w #$19,d1
+    quake.hit_box.behind: {at: 0x1AEE22}  # move.w #$9,d2
+    quake.hit_box.side: {at: 0x1AEE26}  # move.w #$9,d3
+    quake.down_action: {at: 0x1AEE2E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    quake.shake_at: {at: 0x1AEE34}  # cmpi.b #$20,AICounter(a5)
+    quake.stun: {at: 0x1AEE58}  # move.b #$08,d0
+    quake.end_at: {at: 0x1AEEC4}  # cmpi.b #$2D,AICounter(a5)
+Gola:
+  file: code/gamelogic/ai/enemies/gola.asm
+  start: EnemyAI_Gola_B
+  end: LoadPal3Low
+  values:
+    speed: {at: 0x1AEEDA}  # move.b #$02,Speed(a5)
+    reset.behaviour: {at: 0x1AEF10, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    reset.backdrop: {at: 0x1AEF30}  # move.w #$0000,(VDP_DATA_REG).l
+    reset.colour_15: {at: 0x1AEF42}  # move.w #$0000,(VDP_DATA_REG).l
+    triple.below: {at: 0x1AEF72}  # cmpi.w #$64,Z(a5)
+    triple.odds: {at: 0x1AEF7C}  # move.w #100,d6
+    triple.split: {at: 0x1AEF86}  # cmpi.w #50,d7
+    triple.behaviour: {at: 0x1AEF94, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    swoop.from: {at: 0x1AEFAC}  # cmpi.w #$F0,Z(a5)
+    swoop.sides: {at: 0x1AEFB4}  # move.w #2,d6
+    swoop.y: {at: 0x1AEFC8}  # move.b #$16,Y(a5)
+    swoop.x: {at: 0x1AEFE2}  # move.b #$19,X(a5)
+    quake.from: {at: 0x1AF01A}  # cmpi.w #$94,Z(a5)
+    quake.odds: {at: 0x1AF022}  # move.w #100,d6
+    quake.max_roll: {at: 0x1AF02C}  # cmpi.w #30,d7
+    quake.behaviour: {at: 0x1AF03A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    breath.odds: {at: 0x1AF052}  # move.w #100,d6
+    breath.max_roll: {at: 0x1AF05C}  # cmpi.w #10,d7
+    breath.behaviour: {at: 0x1AF062, constant: BHVS_}  # move.w #BHVS_PAUSE_60_AI_IDLE,BehaviourLUTIndex(a5)
+    advance.below: {at: 0x1AF084}  # cmpi.w #$64,Z(a5)
+    advance.odds: {at: 0x1AF08C}  # move.w #100,d6
+    advance.split: {at: 0x1AF096}  # cmpi.w #85,d7
+    advance.behaviour: {at: 0x1AF0A2, constant: BHVS_}  # move.w #BHVS_FORWARD_12,BehaviourLUTIndex(a5)
+    swoop.behaviour: {at: 0x1AF0C4, constant: BHVS_}  # move.w #BHVS_DESCEND_6,BehaviourLUTIndex(a5)
+    dive.sides: {at: 0x1AF0F4}  # move.w #2,d6
+    dive.back_x: {at: 0x1AF102}  # subi.w #$38,d0
+    dive.back_y: {at: 0x1AF10C}  # subi.w #$38,d1
+    dive.behaviour: {at: 0x1AF164, constant: BHVS_}  # move.w #BHVS_DESCEND_6,BehaviourLUTIndex(a5)
+    dive.drop: {at: 0x1AF172}  # subi.w #$20,Z(a5)
+    dive.drop_end: {at: 0x1AF178}  # subi.w #$20,HitBoxZEnd(a5)
+    rise.below: {at: 0x1AF18A}  # cmpi.w #$64,Z(a5)
+    rise.odds: {at: 0x1AF192}  # move.w #25,d6
+    rise.corner_x: {at: 0x1AF1A2}  # subi.b #$18,d6
+    rise.corner_y: {at: 0x1AF1AC}  # subi.b #$15,d6
+    rise.reach: {at: 0x1AF1B0}  # move.b #$18,d5
+    rise.backdrop: {at: 0x1AF1C4}  # move.w #$0000,(VDP_DATA_REG).l
+    rise.behaviour: {at: 0x1AF1D2, constant: BHVS_}  # move.w #BHVS_ASCEND_15,BehaviourLUTIndex(a5)
+    quake.step: {at: 0x1AF236}  # addq.b #1,AICounter(a5)
+    quake.start_at: {at: 0x1AF23A}  # cmpi.b #$01,AICounter(a5)
+    quake.shake_at: {at: 0x1AF244}  # cmpi.b #$10,AICounter(a5)
+    quake.stun: {at: 0x1AF264}  # move.b #$08,d0
+    quake.shake_swap: {at: 0x1AF26E}  # move.b #$10,d0
+    quake.start_swap: {at: 0x1AF27A}  # move.b #$08,d0
+    quake.dive_at: {at: 0x1AF292}  # cmpi.b #$11,AICounter(a5)
+    breath.action: {at: 0x1AF29E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    breath.step: {at: 0x1AF2A4}  # addq.b #1,AICounter(a5)
+    breath.flash_at: {at: 0x1AF2A8}  # cmpi.b #$01,AICounter(a5)
+    breath.effect_sword: {at: 0x1AF2B6, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    breath.palette: {at: 0x1AF2C0, min: 1, max: 3}  # move.b #$01,d0
+    breath.flash_backdrop: {at: 0x1AF2D6}  # move.w #$000E,(VDP_DATA_REG).l
+    breath.flash_colour_15: {at: 0x1AF2E8}  # move.w #$000E,(VDP_DATA_REG).l
+    breath.dark_at: {at: 0x1AF2F4}  # cmpi.b #$02,AICounter(a5)
+    breath.dark_palette: {at: 0x1AF2FE, min: 1, max: 3}  # move.b #$01,d0
+    breath.dark_backdrop: {at: 0x1AF314}  # move.w #$0000,(VDP_DATA_REG).l
+    breath.dark_colour_15: {at: 0x1AF326}  # move.w #$0000,(VDP_DATA_REG).l
+    breath.spawn_at: {at: 0x1AF332}  # cmpi.b #$03,AICounter(a5)
+    breath.fireball: {at: 0x1AF33C, constant: BHVS_}  # move.w #BHVS_PROJECTILE_LEVEL,d6
+    dive.breath_behaviour: {at: 0x1AF368, constant: BHVS_}  # move.w #BHVS_PAUSE_30_AI_IDLE,BehaviourLUTIndex(a5)
+    advance.windup_action: {at: 0x1AF372, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    advance.step: {at: 0x1AF378}  # addq.b #1,AICounter(a5)
+    advance.effect_at: {at: 0x1AF37C}  # cmpi.b #$01,AICounter(a5)
+    advance.effect_sword: {at: 0x1AF38A, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    advance.palette_at: {at: 0x1AF398}  # cmpi.b #$02,AICounter(a5)
+    advance.palette: {at: 0x1AF3A2, min: 1, max: 3}  # move.b #$01,d0
+    advance.throw_at: {at: 0x1AF3B2}  # cmpi.b #$0A,AICounter(a5)
+    advance.throw_action: {at: 0x1AF3C0, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    advance.fireball: {at: 0x1AF3C6, constant: BHVS_}  # move.w #BHVS_PROJECTILE_64,d6
+    advance.recover_action: {at: 0x1AF3D4, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    advance.end_at: {at: 0x1AF3DA}  # cmpi.b #$14,AICounter(a5)
+    spawn.nw: {at: 0x1AF47C}  # subi.w #$1A,d2
+    spawn.ne: {at: 0x1AF482}  # subi.w #$1A,d3
+    spawn.se: {at: 0x1AF488}  # addi.w #$1A,d2
+    spawn.sw: {at: 0x1AF48E}  # addi.w #$1A,d3
+    spawn.type: {at: 0x1AF4B4, constant: SPR_}  # move.b #SPR_GOLAFIREBALL,d2
+    spawn.strength: {at: 0x1AF4B8}  # move.w #$1400,AttackStrength(a1)
+    spawn.tiles: {at: 0x1AF4C6}  # move.w #$64B4,TileSource(a1)
+    spawn.speed: {at: 0x1AF4D0}  # move.b #$04,Speed(a1)
+    triple.windup_action: {at: 0x1AF4FE, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    triple.step: {at: 0x1AF504}  # addq.b #1,AICounter(a5)
+    triple.effect_at: {at: 0x1AF508}  # cmpi.b #$01,AICounter(a5)
+    triple.effect_sword: {at: 0x1AF516, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    triple.palette_at: {at: 0x1AF520}  # cmpi.b #$02,AICounter(a5)
+    triple.palette: {at: 0x1AF52A, min: 1, max: 3}  # move.b #$01,d0
+    triple.throw_at: {at: 0x1AF536}  # cmpi.b #$10,AICounter(a5)
+    triple.throw_action: {at: 0x1AF544, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    triple.straight: {at: 0x1AF54A, constant: BHVS_}  # move.w #BHVS_PROJECTILE_64,d6
+    triple.right: {at: 0x1AF556, constant: BHVS_}  # move.w #BHVS_PROJECTILE_DIAG_RIGHT,d6
+    triple.left: {at: 0x1AF562, constant: BHVS_}  # move.w #BHVS_PROJECTILE_DIAG_LEFT,d6
+    triple.recover_action: {at: 0x1AF56C, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    triple.end_at: {at: 0x1AF572}  # cmpi.b #$20,AICounter(a5)
+
+# (CB12A) Mir (the hover at a ring around the player, the summoned fireball) and Zak (the fly-up and
+# dive, the slashes, the boomerang)
+Mir:
+  file: code/gamelogic/ai/enemies/mir.asm
+  start: EnemyAI_Mir_B
+  end: EnemyAI_Reaper1_B
+  values:
+    hover.behaviour: {at: 0x1ABF5A, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    far.x: {at: 0x1ABF96}  # subi.w #$70,d0
+    far.x_span: {at: 0x1ABFA0}  # cmpi.w #$E0,d1
+    far.y: {at: 0x1ABFAC}  # subi.w #$70,d0
+    far.y_span: {at: 0x1ABFB6}  # cmpi.w #$E0,d2
+    near.x: {at: 0x1ABFC2}  # subi.w #$60,d0
+    near.x_span: {at: 0x1ABFCC}  # cmpi.w #$C0,d1
+    near.y: {at: 0x1ABFD8}  # subi.w #$60,d0
+    near.y_span: {at: 0x1ABFE2}  # cmpi.w #$C0,d2
+    flee.behaviour: {at: 0x1ABFE8, constant: BHVS_}  # move.w #BHVS_FLEE_8,BehaviourLUTIndex(a5)
+    approach.behaviour: {at: 0x1ABFF8, constant: BHVS_}  # move.w #BHVS_CHASE_8,BehaviourLUTIndex(a5)
+    cast.animation: {at: 0x1AC074}  # addi.w #$8,AnimationIndex(a5)
+    cast.step: {at: 0x1AC086}  # addq.b #1,AICounter(a5)
+    cast.frame: {at: 0x1AC08A}  # move.w #$0,AnimationFrame(a5)
+    cast.windup_action: {at: 0x1AC090, constant: ACT_ATTACK}  # move.w #ACT_ATTACK1,QueuedAction(a5)
+    cast.effect_at: {at: 0x1AC096}  # cmpi.b #$01,AICounter(a5)
+    cast.effect_sword: {at: 0x1AC0A4, constant: ITM_}  # move.b #ITM_MAGICSWORD,d0
+    cast.palette_at: {at: 0x1AC0AE}  # cmpi.b #$02,AICounter(a5)
+    cast.palette: {at: 0x1AC0B8, min: 1, max: 3}  # move.b #$01,d0 (ProjectilePalette1's entries)
+    cast.throw_at: {at: 0x1AC0C0}  # cmpi.b #$0F,AICounter(a5)
+    cast.projectile: {at: 0x1AC0E4, min: 1, max: 3}  # move.b #$01,d0 (_projectileGraphics' kinds)
+    cast.strength: {at: 0x1AC0E8}  # move.w #$300,d1
+    cast.recover_frame: {at: 0x1AC108}  # move.w #$4,AnimationFrame(a5)
+    cast.recover_action: {at: 0x1AC10E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    cast.end: {at: 0x1AC114}  # cmpi.b #$1E,AICounter(a5)
+
+# (CB12A) Zak
+Zak:
+  file: code/gamelogic/ai/enemies/zak.asm
+  start: EnemyAI_Zak_B
+  end: EnemyAI_Golem1_B
+  values:
+    detect.ahead: {at: 0x1ACD3A}  # move.w #$60,d5
+    detect.behind: {at: 0x1ACD3E}  # move.w #$40,d6
+    detect.side: {at: 0x1ACD42}  # move.w #$30,d7
+    boomerang.box.ahead: {at: 0x1ACD98}  # move.w #$80,d5
+    boomerang.box.behind: {at: 0x1ACD9C}  # move.w #$FFC0,d6
+    boomerang.box.side: {at: 0x1ACDA0}  # move.w #$10,d7
+    boomerang.odds: {at: 0x1ACDAA}  # move.w #1000,d6
+    boomerang.max_roll: {at: 0x1ACDB4}  # cmpi.w #16,d7
+    boomerang.behaviour: {at: 0x1ACDC0, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    fly_up.outer.ahead: {at: 0x1ACDD8}  # move.w #$70,d5
+    fly_up.outer.behind: {at: 0x1ACDDC}  # move.w #$70,d6
+    fly_up.outer.side: {at: 0x1ACDE0}  # move.w #$70,d7
+    fly_up.inner.ahead: {at: 0x1ACDEA}  # move.w #$30,d5
+    fly_up.inner.behind: {at: 0x1ACDEE}  # move.w #$30,d6
+    fly_up.inner.side: {at: 0x1ACDF2}  # move.w #$30,d7
+    fly_up.odds: {at: 0x1ACDFC}  # move.w #1000,d6
+    fly_up.max_roll: {at: 0x1ACE06}  # cmpi.w #16,d7
+    fly_up.behaviour: {at: 0x1ACE12, constant: BHVS_}  # move.w #BHVS_WANDER,BehaviourLUTIndex(a5)
+    leap_slash.box.ahead: {at: 0x1ACE2A}  # move.w #$60,d5
+    leap_slash.box.behind: {at: 0x1ACE2E}  # move.w #$FFD0,d6
+    leap_slash.box.side: {at: 0x1ACE32}  # move.w #$10,d7
+    leap_slash.odds: {at: 0x1ACE3C}  # move.w #1000,d6
+    leap_slash.max_roll: {at: 0x1ACE46}  # cmpi.w #12,d7
+    leap_slash.behaviour: {at: 0x1ACE52, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    advance_slash.box.ahead: {at: 0x1ACE66}  # move.w #$40,d5
+    advance_slash.box.behind: {at: 0x1ACE6A}  # move.w #$20,d6
+    advance_slash.box.side: {at: 0x1ACE6E}  # move.w #$10,d7
+    advance_slash.odds: {at: 0x1ACE78}  # move.w #1000,d6
+    advance_slash.max_roll: {at: 0x1ACE82}  # cmpi.w #12,d7
+    advance_slash.behaviour: {at: 0x1ACE8E, constant: BHVS_}  # move.w #BHVS_ADVANCE,BehaviourLUTIndex(a5)
+    melee.box.ahead: {at: 0x1ACEA2}  # move.w #$20,d5
+    melee.box.behind: {at: 0x1ACEA6}  # move.w #0,d6
+    melee.box.side: {at: 0x1ACEAA}  # move.w #$8,d7
+    melee.odds: {at: 0x1ACEB4}  # move.w #100,d6
+    melee.split: {at: 0x1ACEBE}  # cmpi.w #50,d7
+    melee.stand_behaviour: {at: 0x1ACECA, constant: BHVS_}  # move.w #BHVS_IDLE,BehaviourLUTIndex(a5)
+    melee.leap_behaviour: {at: 0x1ACEE4, constant: BHVS_}  # move.w #BHVS_LEAP_ADVANCE,BehaviourLUTIndex(a5)
+    fly.step: {at: 0x1ACF26}  # addq.b #1,AICounter(a5)
+    fly.rise_end: {at: 0x1ACF2A}  # cmpi.b #$1F,AICounter(a5)
+    fly.rise: {at: 0x1ACF38}  # addi.w #4,Z(a5)
+    fly.rise_top: {at: 0x1ACF3E}  # addi.w #$4,HitBoxZEnd(a5)
+    dive.at: {at: 0x1ACF70}  # cmpi.b #$20,AICounter(a5)
+    dive.odds: {at: 0x1ACF7C}  # move.w #2,d6
+    dive.low: {at: 0x1ACF86}  # move.w #$40,d0
+    dive.high: {at: 0x1ACF8E}  # move.w #$58,d0
+    dive.step_back: {at: 0x1ACF98}  # subq.b #1,AICounter(a5)
+    dive.commit_action: {at: 0x1ACFCE, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    stand_slash.windup_action: {at: 0x1ACFDE, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    stand_slash.step: {at: 0x1ACFE4}  # addq.b #1,AnimPhase(a5)
+    stand_slash.strike_at: {at: 0x1ACFE8}  # cmpi.b #$0F,AnimPhase(a5)
+    stand_slash.hit_box.reach: {at: 0x1ACFF0}  # move.w #$19,d1
+    stand_slash.hit_box.behind: {at: 0x1ACFF4}  # move.w #$9,d2
+    stand_slash.hit_box.side: {at: 0x1ACFF8}  # move.w #$9,d3
+    stand_slash.strike_action: {at: 0x1AD000, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    stand_slash.end: {at: 0x1AD006}  # cmpi.b #$1E,AnimPhase(a5)
+    slash.windup_action: {at: 0x1AD014, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    slash.step: {at: 0x1AD01A}  # addq.b #1,AnimPhase(a5)
+    slash.strike_at: {at: 0x1AD01E}  # cmpi.b #$0F,AnimPhase(a5)
+    slash.hit_box.reach: {at: 0x1AD026}  # move.w #$19,d1
+    slash.hit_box.behind: {at: 0x1AD02A}  # move.w #$9,d2
+    slash.hit_box.side: {at: 0x1AD02E}  # move.w #$9,d3
+    slash.strike_action: {at: 0x1AD036, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    slash.end: {at: 0x1AD03C}  # cmpi.b #$1E,AnimPhase(a5)
+    throw.windup_action: {at: 0x1AD04E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK2,QueuedAction(a5)
+    throw.step: {at: 0x1AD054}  # addq.b #1,AICounter(a5)
+    throw.at: {at: 0x1AD058}  # cmpi.b #$0F,AICounter(a5)
+    throw.action: {at: 0x1AD062, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    throw.projectile: {at: 0x1AD06C, min: 1, max: 3}  # move.b #$03,d0 (_projectileGraphics' kinds)
+    throw.strength: {at: 0x1AD070}  # move.w #$1400,d1
+    throw.tiles: {at: 0x1AD07C}  # move.w #$44C0,TileSource(a1)
+    throw.speed: {at: 0x1AD082}  # move.b #$04,Speed(a1)
+    throw.behaviour: {at: 0x1AD088, constant: BHVS_}  # move.w #BHVS_BOOMERANG,BehaviourLUTIndex(a1)
+    throw.recover_action: {at: 0x1AD09E, constant: ACT_ATTACK}  # move.w #ACT_ATTACK3,QueuedAction(a5)
+    throw.end: {at: 0x1AD0A4}  # cmpi.b #$3C,AICounter(a5)

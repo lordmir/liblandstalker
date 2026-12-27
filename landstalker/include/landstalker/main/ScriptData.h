@@ -8,6 +8,9 @@
 #include <landstalker/script/AsmFunctionTable.h>
 #include <landstalker/script/RoomActionTable.h>
 #include <landstalker/script/ItemUseTable.h>
+#include <landstalker/items/ItemUseCode.h>
+#include <landstalker/cutscenes/CutsceneCode.h>
+#include <landstalker/dialogue/DialogueCode.h>
 #include <landstalker/script/ScriptTable.h>
 #include <landstalker/rooms/RoomIndexMap.h>
 #include <landstalker/behaviours/Conditions.h>
@@ -47,6 +50,14 @@ public:
     std::shared_ptr<std::vector<ScriptTable::Action>> GetCutsceneTable();
     std::shared_ptr<const std::vector<ScriptTable::Shop>> GetShopTable() const;
     std::shared_ptr<std::vector<ScriptTable::Shop>> GetShopTable();
+    // The rooms with a ShopScript record, in the table's order: those FindShopForRoom finds by
+    // g_OriginalRoom (shoppricing.asm), as RunShopItemPickUp asks (GetShopTable's rooms).
+    std::vector<uint16_t> GetShopScriptRooms() const;
+    // A ROM's shop tables (GetShopTable, GetItemTable) are read from where the stock
+    // FindShopForRoom's and RunShopSpecialItemScript's code points (each word decoded as RunTextCmd
+    // runs it: a script line, or a routine of RomLabels::Actions::SHOP_CODE_PREFIX's). Empty, with
+    // this saying why, if the code or the tables aren't what this library knows.
+    const std::string& GetShopTablesError() const;
     // The shop table names the room each shop sits in. Go through GameData::MoveRoom
     // rather than calling this directly.
     void RemapRooms(const RoomIndexMap& mapping);
@@ -131,6 +142,45 @@ public:
     std::optional<int64_t> GetBigTreeCount() const;
     void SetBigTreeCount(std::optional<int64_t> count);
 
+    // Item use (items/use/ItemNNN.yaml, items/item_use.yaml), read from the code by shape
+    // (ItemUse::ReadRom, ItemUseCode.h; from a disassembly, the same templates matched against the
+    // item-use files, the build's options deciding its "if" code). None if it couldn't be read
+    // (GetItemUseDataError says why); the rest of the project loads regardless. A ROM takes new
+    // values only (ItemUse::EncodeRom): RefreshPendingWrites throws, saying why, for anything else.
+    // A disassembly takes the same (ItemUse::WriteAsm, spliced into the text): Save(dir) throws,
+    // before writing any file, for anything else, and if the text table (GetItemUse) changed too.
+    const std::optional<ItemUse::ItemUseData>& GetItemUseData() const;
+    const std::string& GetItemUseDataError() const;
+    // Replaces it, refusing (false, with error set) an entry ItemUse::Check refuses
+    bool SetItemUseData(const ItemUse::ItemUseData& data, std::string* error = nullptr);
+    // As the archive's files (ItemUse::AllToYaml), and back (ItemUse::AllFromYaml: strict)
+    std::map<std::string, std::string> GetItemUseYaml(const ItemUse::Names& names) const;
+    bool ApplyItemUseYaml(const std::map<std::string, std::string>& files, const ItemUse::RoomNames& rooms, std::string* error = nullptr);
+
+    // The cutscenes (cutscenes/CutsceneNNN.yaml, cutscenes/helpers.yaml), read from the cutscene
+    // module's code by statement templates (Cutscenes::ReadRom, CutsceneCode.h; from a disassembly,
+    // the same templates over its three files, the build's options deciding its "if" code). None
+    // if it couldn't be read (GetCutsceneDataError says why); the rest of the project loads
+    // regardless. A ROM takes new values only (Cutscenes::EncodeRom): RefreshPendingWrites throws,
+    // saying why, for anything else. A disassembly takes the same (Cutscenes::WriteAsm, spliced
+    // into the text): Save(dir) throws, before writing any file, for anything else, and if the
+    // cutscene actions' text (GetCutsceneActions) changed too.
+    const std::optional<Cutscenes::CutsceneSet>& GetCutsceneData() const;
+    const std::string& GetCutsceneDataError() const;
+    // Replaces it, refusing (false, with error set) a set Cutscenes::Check refuses
+    bool SetCutsceneData(const Cutscenes::CutsceneSet& data, std::string* error = nullptr);
+
+    // The dialogue scripts (dialogue/*.yaml, strings/item_articles.yaml), read from the script
+    // modules' code by shape (Dialogue::ReadRom, DialogueCode.h; from a disassembly, the same over
+    // its files, the build's options deciding its "if" code). None if they couldn't be read
+    // (GetDialogueDataError says why); the rest of the project loads regardless. Read only here:
+    // the text model above (GetCharFuncs ...) owns these files' saving; Dialogue::EncodeRom and
+    // Dialogue::WriteAsm write the data back.
+    const std::optional<Dialogue::DialogueData>& GetDialogueData() const;
+    const std::string& GetDialogueDataError() const;
+    // As the archive's files (Dialogue::AllToYaml)
+    std::map<std::string, std::string> GetDialogueYaml(const Dialogue::Names& names) const;
+
     bool HasItemArticles() const;
     uint8_t GetItemArticle(uint8_t item) const;
     void SetItemArticle(uint8_t item, uint8_t article);
@@ -157,6 +207,21 @@ private:
     bool RomPrepareInjectConditions(const Rom& rom);
 
     bool AsmLoadRoomActionList();
+    bool AsmLoadItemUseData();
+    bool AsmLoadCutsceneData();
+    bool AsmLoadDialogueData();
+    bool RomLoadDialogueData(const Rom& rom);
+    bool RomLoadCutsceneData(const Rom& rom);
+    bool RomPrepareInjectCutsceneData(const Rom& rom);
+    bool CutsceneDataChanged() const;
+    Cutscenes::AsmFiles ReadCutsceneAsmFiles() const;
+    std::filesystem::path GetCutsceneHelpersFilename() const;
+    bool RomLoadItemUseData(const Rom& rom);
+    bool RomPrepareInjectItemUseData(const Rom& rom);
+    bool ItemUseDataChanged() const;
+    bool ItemUseTableChanged() const;
+    ItemUse::AsmPaths GetItemUseAsmPaths() const;
+    ItemUse::AsmFiles ReadItemUseAsmFiles() const;
     bool RomLoadRoomActionList(const Rom& rom);
     bool RomPrepareInjectRoomActionList(const Rom& rom);
     bool RoomActionListChanged() const;
@@ -164,6 +229,7 @@ private:
 
     bool RomLoadScript(const Rom& rom);
     bool RomLoadItemArticles(const Rom& rom);
+    bool RomLoadShopTables(const Rom& rom);
 
     bool AsmSaveScript(const std::filesystem::path& dir);
     bool AsmSaveScriptTables(const std::filesystem::path& dir);
@@ -221,6 +287,8 @@ private:
     std::shared_ptr<std::vector<ScriptTable::Action>> m_cutscene_table_orig;
     std::shared_ptr<std::vector<ScriptTable::Shop>> m_shoptable;
     std::shared_ptr<std::vector<ScriptTable::Shop>> m_shoptable_orig;
+    // Why a ROM's shop tables couldn't be read (RomLoadShopTables)
+    std::string m_shop_tables_error;
     std::shared_ptr<std::vector<ScriptTable::Item>> m_itemtable;
     std::shared_ptr<std::vector<ScriptTable::Item>> m_itemtable_orig;
 
@@ -254,6 +322,14 @@ private:
     std::optional<RoomActions::RoomActionList> m_room_action_list;
     std::optional<RoomActions::RoomActionList> m_room_action_list_orig;
     std::string m_room_action_list_error;
+    std::optional<ItemUse::ItemUseData> m_item_use_data;
+    std::optional<ItemUse::ItemUseData> m_item_use_data_orig;
+    std::string m_item_use_data_error;
+    std::optional<Cutscenes::CutsceneSet> m_cutscene_data;
+    std::optional<Cutscenes::CutsceneSet> m_cutscene_data_orig;
+    std::string m_cutscene_data_error;
+    std::optional<Dialogue::DialogueData> m_dialogue_data;
+    std::string m_dialogue_data_error;
     std::optional<int64_t> m_big_tree_count;
     std::optional<int64_t> m_big_tree_count_target;
 

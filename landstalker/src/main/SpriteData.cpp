@@ -12,6 +12,7 @@
 #include <landstalker/sprites/SpriteFrame.h>
 #include <yaml-cpp/yaml.h>
 #include "CodeShape.h"
+#include "CombatCode.h"
 
 namespace Landstalker {
 
@@ -121,7 +122,8 @@ static std::pair<ByteVector, ByteVector> PackBehaviours(const Behaviours::Script
 			}
 		}
 	}
-	Behaviours::ValidateInputScripts(scripts, static_cast<int>(std::count(input_playback.cbegin(), input_playback.cend(), 0x80)));
+	// The sequences PlaybackInput can reach: the table's (an unreadable table refuses, saying why)
+	Behaviours::ValidateInputScripts(scripts, static_cast<int>(InputPlayback::FromBytes(input_playback).sequences.size()));
 	return Behaviours::Pack(scripts);
 }
 
@@ -367,7 +369,14 @@ SpriteData::SpriteData(const std::filesystem::path& asm_file)
 	AsmLoadPhysicsRules();
 	AsmLoadEquipmentRules();
 	AsmLoadEnemyAiTypes();
+	AsmLoadEnemyAiRoutines();
+	AsmLoadEnemyAiParams();
+	AsmLoadCombatRules();
+	AsmLoadPlayerActionRules();
+	AsmLoadDebugMenu();
+	AsmLoadFridayRules();
 	AsmLoadBehaviourCodeRules();
+	AsmLoadInputPlaybackUses();
 	InitCache();
 }
 
@@ -391,7 +400,14 @@ SpriteData::SpriteData(const Rom& rom)
 	RomLoadPhysicsRules(rom);
 	RomLoadEquipmentRules(rom);
 	RomLoadEnemyAiTypes(rom);
+	RomLoadEnemyAiRoutines(rom);
+	RomLoadEnemyAiParams(rom);
+	RomLoadCombatRules(rom);
+	RomLoadPlayerActionRules(rom);
+	RomLoadDebugMenu(rom);
+	RomLoadFridayRules(rom);
 	RomLoadBehaviourCodeRules(rom);
+	RomLoadInputPlaybackUses(rom);
 
 	InitCache();
 }
@@ -457,6 +473,10 @@ bool SpriteData::Save(const std::filesystem::path& dir)
 	{
 		throw std::runtime_error(std::string("Unable to save sprite palette data to \'") + m_palette_data_file.string() + '\'');
 	}
+	if (const auto problem = CheckInputPlaybackWrite())
+	{
+		throw std::runtime_error("Unable to save sprite data to '" + directory.string() + "': " + *problem);
+	}
 	if (!AsmSaveSpriteData(directory))
 	{
 		throw std::runtime_error(std::string("Unable to save sprite data to \'") + directory.string() + '\'');
@@ -478,6 +498,26 @@ bool SpriteData::Save(const std::filesystem::path& dir)
 	if (!AsmSaveEnemyAiTypes(directory))
 	{
 		throw std::runtime_error(std::string("Unable to save the enemy AI types to \'") + RomLabels::Sprites::ENEMY_AI_FILE + '\'');
+	}
+	if (!AsmSaveEnemyAiRoutines(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save the enemy AI routines to \'") + RomLabels::Sprites::ENEMY_AI_FILE + '\'');
+	}
+	if (!AsmSaveEnemyAiParams(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save the enemy AI's values"));
+	}
+	if (!AsmSaveCombatRules(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save the combat rules"));
+	}
+	if (!AsmSavePlayerActionRules(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save the player action rules"));
+	}
+	if (!AsmSaveFridayRules(directory))
+	{
+		throw std::runtime_error(std::string("Unable to save Friday's rules"));
 	}
 	CommitAllChanges();
 	return true;
@@ -592,7 +632,7 @@ bool SpriteData::HasBeenModified() const
 	{
 		return true;
 	}
-	if (m_input_playback_orig != m_input_playback)
+	if (m_input_playback_orig != m_input_playback || m_input_playback_uses_orig != m_input_playback_uses)
 	{
 		return true;
 	}
@@ -628,6 +668,10 @@ bool SpriteData::HasBeenModified() const
 	{
 		return true;
 	}
+	if (m_enemy_ai_routines_orig != m_enemy_ai_routines || m_enemy_ai_params_orig != m_enemy_ai_params || CombatRulesModified() || PlayerActionRulesModified() || FridayRulesModified())
+	{
+		return true;
+	}
 	return false;
 }
 
@@ -641,6 +685,10 @@ void SpriteData::RefreshPendingWrites(const Rom& rom)
 	if (!RomPrepareInjectSpritePalettes(rom))
 	{
 		throw std::runtime_error(std::string("Unable to prepare sprite palette data for ROM injection"));
+	}
+	if (const auto problem = CheckInputPlaybackWrite())
+	{
+		throw std::runtime_error("Unable to prepare sprite data for ROM injection: " + *problem);
 	}
 	if (!RomPrepareInjectSpriteData(rom))
 	{
@@ -661,6 +709,26 @@ void SpriteData::RefreshPendingWrites(const Rom& rom)
 	if (!RomPrepareInjectEnemyAiTypes(rom))
 	{
 		throw std::runtime_error(std::string("Unable to prepare the enemy AI types for ROM injection"));
+	}
+	if (!RomPrepareInjectEnemyAiRoutines(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare the enemy AI routines for ROM injection"));
+	}
+	if (!RomPrepareInjectEnemyAiParams(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare the enemy AI's values for ROM injection"));
+	}
+	if (!RomPrepareInjectCombatRules(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare the combat rules for ROM injection"));
+	}
+	if (!RomPrepareInjectPlayerActionRules(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare the player action rules for ROM injection"));
+	}
+	if (!RomPrepareInjectFridayRules(rom))
+	{
+		throw std::runtime_error(std::string("Unable to prepare Friday's rules for ROM injection"));
 	}
 }
 
@@ -922,6 +990,7 @@ SpriteData::SpriteMetadata SpriteData::GetSpriteMetadata(uint8_t id) const
 			{
 				metadata.compressed_frames.push_back(i);
 			}
+			metadata.frame_pieces.push_back(static_cast<int>(m_frames.at(frame_names.at(i))->GetData()->GetSubSpriteCount()));
 		}
 		for(const auto& anim_name : m_animations.at(id))
 		{
@@ -959,6 +1028,14 @@ std::string SpriteData::GetSpriteMetadataYaml(uint8_t id) const
 	for (const auto& frame_index : metadata.compressed_frames)
 	{
 		out << frame_index;
+	}
+	out << YAML::EndSeq;
+	// Read only (derived from the frames): each frame's VDP pieces, for the engine's count of the
+	// sprite table's entries (RunQuakeEffect's free sprites)
+	out << YAML::Key << "frame_pieces" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+	for (const auto pieces : metadata.frame_pieces)
+	{
+		out << pieces;
 	}
 	out << YAML::EndSeq;
 	out << YAML::Key << "animation_flags" << YAML::Value << YAML::BeginMap;
@@ -2300,6 +2377,7 @@ namespace
 	const char* const HITBOX_HEIGHT_KEY = "height";
 	const char* const MAX_TILE_COUNT_KEY = "max_tile_count";
 	const char* const COMPRESSED_FRAMES_KEY = "compressed_frames";
+	const char* const FRAME_PIECES_KEY = "frame_pieces";
 	const char* const ANIMATION_FLAGS_BLOCK_KEY = "animation_flags";
 	const char* const ANIMATIONS_KEY = "animations";
 	const char* const IDLE_FRAME_COUNT_KEY = "idle_frame_count";
@@ -3233,7 +3311,7 @@ bool SpriteData::ApplySpriteMetadataYaml(uint8_t id, const std::string& yaml_dat
 		}
 		const std::string where = GetSpriteName(id);
 		CheckMetadataKeys(body, where, { SPRITE_ID_KEY, FRAME_WIDTH_KEY, FRAME_HEIGHT_KEY, FRAME_COUNT_KEY,
-			ORIGIN_KEY, HITBOX_KEY, MAX_TILE_COUNT_KEY, COMPRESSED_FRAMES_KEY, ANIMATION_FLAGS_BLOCK_KEY, ANIMATIONS_KEY });
+			ORIGIN_KEY, HITBOX_KEY, MAX_TILE_COUNT_KEY, COMPRESSED_FRAMES_KEY, FRAME_PIECES_KEY, ANIMATION_FLAGS_BLOCK_KEY, ANIMATIONS_KEY });
 		const auto field = [&](const char* key) { return where + '.' + key; };
 		ReadMetadataInt(body[SPRITE_ID_KEY], field(SPRITE_ID_KEY), 0, 0xFF);
 		// Read everything before changing anything.
@@ -4298,11 +4376,103 @@ bool SpriteData::AsmLoadDamageConstants()
 	return true;
 }
 
+namespace {
+
+// Rewrites, in the damage.inc at path, the value of each constant that differs between now and orig
+// on the line defining it (NAME equ VALUE or NAME: equ VALUE, then anything), as $XXXX, keeping
+// everything else byte for byte. False, writing nothing, if the file can't be read or written or a
+// changed constant isn't defined on exactly one such line.
+bool PatchDamageConstantsFile(const std::filesystem::path& path, const std::map<std::string, uint16_t>& now,
+	const std::map<std::string, uint16_t>& orig)
+{
+	std::ifstream in(path, std::ios::binary);
+	if (!in)
+	{
+		return false;
+	}
+	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	in.close();
+	for (const auto& [name, value] : now)
+	{
+		const auto old = orig.find(name);
+		if (old != orig.cend() && old->second == value)
+		{
+			continue;
+		}
+		// The line: the name at its start, an optional colon, blanks, equ, blanks, the value's token
+		std::size_t found = std::string::npos;
+		int count = 0;
+		std::size_t value_begin = 0, value_end = 0;
+		for (std::size_t line = 0; line < text.size();)
+		{
+			const std::size_t end = std::min(text.find('\n', line), text.size());
+			std::size_t at = line;
+			if (text.compare(at, name.size(), name) == 0)
+			{
+				at += name.size();
+				if (at < end && text[at] == ':')
+				{
+					++at;
+				}
+				const std::size_t blanks = at;
+				while (at < end && (text[at] == ' ' || text[at] == '\t'))
+				{
+					++at;
+				}
+				if (at > blanks && text.compare(at, 3, "equ") == 0 && at + 3 < end && (text[at + 3] == ' ' || text[at + 3] == '\t'))
+				{
+					at += 3;
+					while (at < end && (text[at] == ' ' || text[at] == '\t'))
+					{
+						++at;
+					}
+					std::size_t token = at;
+					while (token < end && text[token] != ' ' && text[token] != '\t' && text[token] != ';' && text[token] != '\r')
+					{
+						++token;
+					}
+					if (token > at)
+					{
+						++count;
+						found = line;
+						value_begin = at;
+						value_end = token;
+					}
+				}
+			}
+			line = end + 1;
+		}
+		if (count != 1 || found == std::string::npos)
+		{
+			return false;
+		}
+		char hex[8];
+		std::snprintf(hex, sizeof(hex), "$%04X", value);
+		text.replace(value_begin, value_end - value_begin, hex);
+	}
+	std::ofstream out(path, std::ios::binary | std::ios::trunc);
+	out << text;
+	return static_cast<bool>(out);
+}
+
+} // namespace
+
 bool SpriteData::AsmSaveDamageConstants(const std::filesystem::path& dir)
 {
 	// ROM-loaded projects never had an include file; do not fabricate one - the ROM tables are the
 	// authority in that case (they are patched directly by RomPrepareInjectSpriteData).
 	if (m_damage_constants_file.empty())
+	{
+		return true;
+	}
+	// Unchanged, the file is left as it is; changed, only the changed constants' values are
+	// rewritten, in place, when the file defines each of them on a line of its own (NAME equ VALUE,
+	// with or without a colon): the rest of the file is kept byte for byte
+	if (m_damage_constants == m_damage_constants_orig && std::filesystem::exists(dir / m_damage_constants_file))
+	{
+		return true;
+	}
+	if (PatchDamageConstantsFile(dir / m_damage_constants_file, m_damage_constants, m_damage_constants_orig))
 	{
 		return true;
 	}
@@ -6507,6 +6677,10 @@ std::optional<std::string> SpriteData::CheckPhysicsRules(const std::optional<Phy
 		return "The collision rules (" + RomLabels::Sprites::PHYS_FIX_COLL_1 + " and " + RomLabels::Sprites::PHYS_FIX_COLL_2 +
 			") are the build's code, so they cannot be changed here.";
 	}
+	if (auto problem = CombatCode::FloorDamageProblem(r, &orig))
+	{
+		return problem;
+	}
 	return std::nullopt;
 }
 
@@ -6570,6 +6744,7 @@ std::string SpriteData::GetPhysicsRulesYaml() const
 		out << YAML::Key << PHYSICS_HEALTH_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.statue_health);
 		out << YAML::Key << PHYSICS_SOUND_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.statue_sound);
 		out << YAML::EndMap;
+		CombatCode::EmitFloorDamageYaml(out, r);
 		out << YAML::EndMap;
 		out << YAML::Key << PHYSICS_ARRIVAL_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
 		out << YAML::Key << PHYSICS_PIT_DROP_KEY << YAML::Value << static_cast<int>(r.arrival.pit_drop);
@@ -6652,7 +6827,10 @@ bool SpriteData::ApplyPhysicsRulesYaml(const std::string& yaml, std::string* err
 					" or " + PHYSICS_UNTESTED + '.');
 			}
 			const auto& floors = root[PHYSICS_FLOORS_KEY];
-			CheckPhysicsYamlKeys(floors, PHYSICS_FLOORS_KEY, { PHYSICS_NOLE_STAIRCASE_KEY, PHYSICS_GODDESS_STATUE_KEY });
+			CheckPhysicsYamlKeys(floors, PHYSICS_FLOORS_KEY, { PHYSICS_NOLE_STAIRCASE_KEY, PHYSICS_GODDESS_STATUE_KEY,
+				CombatCode::FloorDamageKey() });
+			CombatCode::ReadFloorDamageYaml(floors[CombatCode::FloorDamageKey()], r, CheckPhysicsYamlKeys, ReadPhysicsYamlByte,
+				ReadPhysicsYamlWord);
 			const auto& staircase = floors[PHYSICS_NOLE_STAIRCASE_KEY];
 			const std::string staircase_at = in(PHYSICS_FLOORS_KEY, PHYSICS_NOLE_STAIRCASE_KEY);
 			CheckPhysicsYamlKeys(staircase, staircase_at, { PHYSICS_UP_KEY, PHYSICS_DOWN_KEY });
@@ -6708,6 +6886,7 @@ bool SpriteData::RomLoadPhysicsRules(const Rom& rom)
 		auto rules = ReadRomPhysicsRules(rom);
 		ReadFloorRules(CodeShape::ReadRom(rom, NoleStaircaseShape()), CodeShape::ReadRom(rom, GoddessStatueShape()), rules);
 		ReadArrivalRules(CodeShape::ReadRom(rom, ArrivalShape()), rules);
+		CombatCode::ReadFloorDamageRom(rom, rules);
 		CheckLoadedPhysicsValues(rules);
 		if (!IsSprite(rules.flat_top_sprite))
 		{
@@ -6753,6 +6932,7 @@ bool SpriteData::RomPrepareInjectPhysicsRules(const Rom& rom)
 		m_pending_writes.push_back({ L::PHYS_NOLE_STAIRCASE_CODE, CodeShape::EncodeRom(rom, NoleStaircaseShape(), NoleStaircaseValues(r)) });
 		m_pending_writes.push_back({ L::PHYS_GODDESS_STATUE_CODE, CodeShape::EncodeRom(rom, GoddessStatueShape(), GoddessStatueValues(r)) });
 		m_pending_writes.push_back({ L::PHYS_ARRIVAL_CODE, CodeShape::EncodeRom(rom, ArrivalShape(), ArrivalValues(r)) });
+		CombatCode::EncodeFloorDamageRom(rom, r, m_pending_writes);
 	}
 	catch (const std::exception&)
 	{
@@ -6933,6 +7113,7 @@ bool SpriteData::AsmLoadPhysicsRules()
 		const auto floor_lines = read(L::PHYS_FLOOR_FILE);
 		ReadFloorRules(CodeShape::ReadAsm(floor_lines, NoleStaircaseShape(), m_sprite_constants),
 			CodeShape::ReadAsm(floor_lines, GoddessStatueShape(), m_sprite_constants), r);
+		CombatCode::ReadFloorDamageAsm(GetBasePath(), m_sprite_constants, r);
 		CheckLoadedPhysicsValues(r);
 		const auto [coll1, coll2] = AsmReadCollisionBuildOptions();
 		r.non_hostile_test_blocks_permanent = coll1;
@@ -7035,12 +7216,16 @@ bool SpriteData::AsmSavePhysicsRules(const std::filesystem::path& dir)
 		const bool floors_unchanged = r.staircase_up == m_physics_rules_orig->staircase_up &&
 			r.staircase_down == m_physics_rules_orig->staircase_down && r.statue_effect == m_physics_rules_orig->statue_effect &&
 			r.statue_health == m_physics_rules_orig->statue_health && r.statue_sound == m_physics_rules_orig->statue_sound;
-		return CodeShape::PatchAsmFile(dir, GetBasePath(), L::PHYS_FLOOR_FILE, floors_unchanged, [&](std::vector<std::string>& lines)
+		if (!CodeShape::PatchAsmFile(dir, GetBasePath(), L::PHYS_FLOOR_FILE, floors_unchanged, [&](std::vector<std::string>& lines)
 		{
 			const bool staircase = CodeShape::WriteAsm(lines, NoleStaircaseShape(), NoleStaircaseValues(r), m_sprite_constants);
 			const bool statue = CodeShape::WriteAsm(lines, GoddessStatueShape(), GoddessStatueValues(r), m_sprite_constants);
 			return staircase || statue;
-		});
+		}))
+		{
+			return false;
+		}
+		return CombatCode::WriteFloorDamageAsm(dir, GetBasePath(), r, *m_physics_rules_orig, m_sprite_constants);
 	}
 	catch (const std::exception&)
 	{
@@ -7138,6 +7323,9 @@ void SpriteData::CommitAllChanges()
 	m_physics_rules_orig = m_physics_rules;
 	m_equipment_rules_orig = m_equipment_rules;
 	m_enemy_ai_types_orig = m_enemy_ai_types;
+	m_enemy_ai_routines_orig = m_enemy_ai_routines;
+	m_combat_rules_orig = m_combat_rules;
+	m_player_action_rules_orig = m_player_action_rules;
 	m_pending_writes.clear();
 }
 
@@ -9451,6 +9639,10 @@ std::string SpriteData::GetEnemyAiTypesYaml() const
 			out << static_cast<int>(type) << YAML::Comment(wstr_to_utf8(GetEntityDisplayName(type)));
 		}
 		out << YAML::EndSeq;
+		if (m_enemy_ai_routines)
+		{
+			out << YAML::Key << EnemyAiRoutinesKey() << YAML::Value << YAML::Flow << *m_enemy_ai_routines;
+		}
 	}
 	out << YAML::EndMap;
 	return std::string(out.c_str()) + "\n";
@@ -9468,6 +9660,7 @@ bool SpriteData::ApplyEnemyAiTypesYaml(const std::string& yaml, std::string* err
 		return false;
 	};
 	std::optional<std::vector<uint8_t>> types;
+	std::optional<std::vector<std::string>> routines;
 	try
 	{
 		const YAML::Node root = YAML::Load(yaml);
@@ -9477,7 +9670,21 @@ bool SpriteData::ApplyEnemyAiTypesYaml(const std::string& yaml, std::string* err
 		}
 		if (root.size() > 0)
 		{
-			CheckPhysicsYamlKeys(root, "The enemy AI types", { ENEMY_AI_TYPES_KEY });
+			// The routines too, where the project has them
+			if (m_enemy_ai_routines_orig)
+			{
+				CheckPhysicsYamlKeys(root, "The enemy AI types", { ENEMY_AI_TYPES_KEY, EnemyAiRoutinesKey() });
+				const auto& names = root[EnemyAiRoutinesKey()];
+				if (!names.IsSequence())
+				{
+					return fail(std::string(EnemyAiRoutinesKey()) + " must be a list of routine names.");
+				}
+				routines = names.as<std::vector<std::string>>();
+			}
+			else
+			{
+				CheckPhysicsYamlKeys(root, "The enemy AI types", { ENEMY_AI_TYPES_KEY });
+			}
 			const auto& list = root[ENEMY_AI_TYPES_KEY];
 			if (!list.IsSequence())
 			{
@@ -9504,7 +9711,12 @@ bool SpriteData::ApplyEnemyAiTypesYaml(const std::string& yaml, std::string* err
 	{
 		return fail(*reason);
 	}
+	if (const auto reason = CheckEnemyAiRoutines(routines))
+	{
+		return fail(*reason);
+	}
 	m_enemy_ai_types = types;
+	m_enemy_ai_routines = routines;
 	return true;
 }
 
@@ -9768,6 +9980,669 @@ void SpriteData::AsmLoadBehaviourCodeRules()
 		m_behaviour_code_rules.reset();
 		m_behaviour_code_rules_error = e.what();
 	}
+}
+
+namespace {
+
+namespace IP = InputPlayback;
+
+// The input playback's code, as every release has it but for the calls' and branches'
+// displacements. "call" is the ROM's operand of a call to PlaybackInput (its jsr's address, or its
+// bsr.w's displacement), checked to reach it (InputPlaybackCallReaches); the disassembly names it.
+const CodeShape::Shape& PlaybackInputShape()
+{
+	namespace L = RomLabels::Sprites;
+	// table: lea InputPlayback(pc)'s displacement, checked to reach the table
+	static const CodeShape::Shape shape{ "PlaybackInput", L::PLAYBACK_INPUT_CODE_FILE, L::PLAYBACK_INPUT_CODE, {
+		{ "4880",              "ext.w",  { "d0" } },
+		{ "41fa {table:w}",    "lea",    { "InputPlayback(pc)", "a0" } },
+		{ "5340",              "subq.w", { "#1", "d0" } },
+		{ "6b0a",              "bmi.s",  { "_loadPair" } },
+		{ "0c18 0080",         "cmpi.b", { "#$80", "(a0)+" } },
+		{ "66fa",              "bne.s",  { "_skipSeq" } },
+		{ "51c8 fff8",         "dbf",    { "d0", "_skipSeq" } },
+		{ "13d8 00ff 12de",    "move.b", { "(a0)+", "(g_ControllerPlayback).l" } },
+		{ "13d8 00ff 12df",    "move.b", { "(a0)+", "(g_ControllerPlaybackTimer).l" } },
+		{ "23c8 00ff 1870",    "move.l", { "a0", "(g_InputPlaybackAddr).l" } },
+		{ "4e75",              "rts",    {} },
+	}, {} };
+	return shape;
+}
+
+const CodeShape::Shape& ProcessControlScriptShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "ProcessControlScript", L::PLAYBACK_CONTROL_CODE_FILE, L::PLAYBACK_CONTROL_CODE, {
+		{ "3039 00ff 12de",           "move.w",  { "(g_ControllerPlayback).l", "d0" } },
+		{ "6736",                     "beq.s",   { "_liveInput" } },
+		{ "13f9 00ff 12de 00ff 0f8e", "move.b",  { "(g_ControllerPlayback).l", "(g_Controller1State).l" } },
+		{ "0c00 00fe",                "cmpi.b",  { "#$FE", "d0" } },
+		{ "671e",                     "beq.s",   { "_keepInput" } },
+		{ "5300",                     "subq.b",  { "#1", "d0" } },
+		{ "6614",                     "bne.s",   { "_setPlayback" } },
+		{ "2079 00ff 1870",           "movea.l", { "(g_InputPlaybackAddr).l", "a0" } },
+		{ "1018",                     "move.b",  { "(a0)+", "d0" } },
+		{ "6b12",                     "bmi.s",   { "_scriptEnd" } },
+		{ "e148",                     "lsl.w",   { "#8", "d0" } },
+		{ "1018",                     "move.b",  { "(a0)+", "d0" } },
+		{ "23c8 00ff 1870",           "move.l",  { "a0", "(g_InputPlaybackAddr).l" } },
+		{ "33c0 00ff 12de",           "move.w",  { "d0", "(g_ControllerPlayback).l" } },
+		{ "4e75",                     "rts",     {} },
+		{ "4279 00ff 12de",           "clr.w",   { "(g_ControllerPlayback).l" } },
+		{ "4a39 00ff 1145",           "tst.b",   { "(g_PlayerAnimation).l" } },
+		{ "6618",                     "bne.s",   { "_animLock" } },
+		{ "6100 ????",                "bsr.w",   { "UpdateControllerInputs" } },
+		{ "0839 0002 00ff 1146",      "btst",    { "#STATUS_PARALYSIS", "(g_PlayerStatus).l" } },
+		{ "6708",                     "beq.s",   { "_ctrlDone" } },
+		{ "0239 0080 00ff 0f8e",      "andi.b",  { "#CTRLBF_START", "(g_Controller1State).l" } },
+		{ "4e75",                     "rts",     {} },
+		{ "4239 00ff 0f8e",           "clr.b",   { "(g_Controller1State).l" } },
+		{ "4e75",                     "rts",     {} },
+	}, {} };
+	return shape;
+}
+
+// The doors' sequences (ne, se, sw, nw), and their lock tests: NE, SE and SW test the lock
+// (cmpi.w #$FE,(g_ControllerPlayback).l), NW doesn't (its move.b follows the Sleep)
+const CodeShape::Shape& DoorNEShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "HandleFloorDoorNE", L::PLAYBACK_FLOOR_CODE_FILE, L::PLAYBACK_DOOR_NE_CODE, {
+		{ "0c39 0007 00ff 5403", "cmpi.b", { "#$07", "(Player_SubY).l" } },
+		{ "6400 ????",           "bcc.w",  { "_floorDone" } },
+		{ "6100 ????",           "bsr.w",  { "CheckForDoorNE" } },
+		{ "64??",                "bcc.s",  { "_doorNEGo" } },
+		{ "303c 0006",           "move.w", { "#6", "d0" } },
+		{ "6100 ????",           "bsr.w",  { "Sleep" } },
+		{ "0c79 00fe 00ff 12de", "cmpi.w", { "#$FE", "(g_ControllerPlayback).l" } },
+		{ "6700 ????",           "beq.w",  { "_doorEnter" } },
+		{ "103c {ne:b}",         "move.b", { "#{ne}", "d0" } },
+		{ "4eb9 {call:l}",       "jsr",    { "(j_PlaybackInput).l" } },
+		{ "6000 ????",           "bra.w",  { "_doorEnter" } },
+	}, {} };
+	return shape;
+}
+
+const CodeShape::Shape& DoorSEShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "HandleFloorDoorSE", L::PLAYBACK_FLOOR_CODE_FILE, L::PLAYBACK_DOOR_SE_CODE, {
+		{ "0c39 0009 00ff 5402",      "cmpi.b", { "#$09", "(Player_SubX).l" } },
+		{ "6300 ????",                "bls.w",  { "_doorSEDone" } },
+		{ "1039 00ff 5404",           "move.b", { "(Player_RotationAndSize).l", "d0" } },
+		{ "0200 00c0",                "andi.b", { "#$C0", "d0" } },
+		{ "0c00 0040",                "cmpi.b", { "#$40", "d0" } },
+		{ "6600 ????",                "bne.w",  { "_doorSEDone" } },
+		{ "33f9 00ff 5422 00ff 1208", "move.w", { "(Player_GroundHeight).l", "(g_PrevGroundHeight).l" } },
+		{ "0c79 00fe 00ff 12de",      "cmpi.w", { "#$FE", "(g_ControllerPlayback).l" } },
+		{ "67??",                     "beq.s",  { "_doorSEDone" } },
+		{ "103c {se:b}",              "move.b", { "#{se}", "d0" } },
+		{ "4eb9 {call:l}",            "jsr",    { "(j_PlaybackInput).l" } },
+		{ "08f9 0007 00ff 1146",      "bset",   { "#STATUS_FLIP_DIR", "(g_PlayerStatus).l" } },
+		{ "4e75",                     "rts",    {} },
+	}, {} };
+	return shape;
+}
+
+const CodeShape::Shape& DoorSWShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "HandleFloorDoorSW", L::PLAYBACK_FLOOR_CODE_FILE, L::PLAYBACK_DOOR_SW_CODE, {
+		{ "0c39 0009 00ff 5403",      "cmpi.b", { "#$09", "(Player_SubY).l" } },
+		{ "6300 ????",                "bls.w",  { "_doorSWDone" } },
+		{ "1039 00ff 5404",           "move.b", { "(Player_RotationAndSize).l", "d0" } },
+		{ "0200 00c0",                "andi.b", { "#$C0", "d0" } },
+		{ "0c00 0080",                "cmpi.b", { "#$80", "d0" } },
+		{ "6600 ????",                "bne.w",  { "_doorSWDone" } },
+		{ "0c79 00fe 00ff 12de",      "cmpi.w", { "#$FE", "(g_ControllerPlayback).l" } },
+		{ "67??",                     "beq.s",  { "_doorSWGo" } },
+		{ "103c {sw:b}",              "move.b", { "#{sw}", "d0" } },
+		{ "4eb9 {call:l}",            "jsr",    { "(j_PlaybackInput).l" } },
+		{ "33f9 00ff 5422 00ff 1208", "move.w", { "(Player_GroundHeight).l", "(g_PrevGroundHeight).l" } },
+		{ "08f9 0007 00ff 1146",      "bset",   { "#STATUS_FLIP_DIR", "(g_PlayerStatus).l" } },
+		{ "4e75",                     "rts",    {} },
+	}, {} };
+	return shape;
+}
+
+const CodeShape::Shape& DoorNWShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "HandleFloorDoorNW", L::PLAYBACK_FLOOR_CODE_FILE, L::PLAYBACK_DOOR_NW_CODE, {
+		{ "0c39 0007 00ff 5402", "cmpi.b", { "#$07", "(Player_SubX).l" } },
+		{ "64??",                "bcc.s",  { "_doorDone" } },
+		{ "6100 ????",           "bsr.w",  { "CheckForDoorNW" } },
+		{ "64??",                "bcc.s",  { "_doorNWGo" } },
+		{ "303c 0006",           "move.w", { "#6", "d0" } },
+		{ "6100 ????",           "bsr.w",  { "Sleep" } },
+		{ "103c {nw:b}",         "move.b", { "#{nw}", "d0" } },
+		{ "4eb9 {call:l}",       "jsr",    { "(j_PlaybackInput).l" } },
+	}, {} };
+	return shape;
+}
+
+// HandleFloorDoor's start: under the lock, _chkCameFromDoor; otherwise the warp only when the timer
+// byte is timer (cmpi.b #CTRLBF_DOWN: the disassembly names the 2 a button)
+const CodeShape::Shape& FloorDoorShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "HandleFloorDoor", L::PLAYBACK_FLOOR_CODE_FILE, L::PLAYBACK_FLOOR_DOOR_CODE, {
+		{ "0c79 00fe 00ff 12de",  "cmpi.w", { "#$FE", "(g_ControllerPlayback).l" } },
+		{ "67??",                 "beq.s",  { "_chkCameFromDoor" } },
+		{ "0c39 {timer:b} 00ff 12df", "cmpi.b", { "#{timer}", "(g_ControllerPlaybackTimer).l" } },
+		{ "6600 ????",            "bne.w",  { "_doorDone" } },
+		{ "60??",                 "bra.s",  { "_warpIfNewFloor" } },
+	}, {} };
+	return shape;
+}
+
+// HandleIceNE..NW (way NE, SE, SW or NW), each whole: only while no playback runs (tst.w)
+CodeShape::Shape IceShape(const std::string& way, const std::string& address)
+{
+	return CodeShape::Shape{ "HandleIce" + way, RomLabels::Sprites::PLAYBACK_FLOOR_CODE_FILE, address, {
+		{ "0c39 0008 00ff 1150", "cmpi.b", { "#ITM_SNOWSPIKES", "(g_EquippedBoots).l" } },
+		{ "67??",                "beq.s",  { "_ice" + way + "Done" } },
+		{ "4a79 00ff 12de",      "tst.w",  { "(g_ControllerPlayback).l" } },
+		{ "66??",                "bne.s",  { "_ice" + way + "Done" } },
+		{ "103c {ice:b}",        "move.b", { "#{ice}", "d0" } },
+		{ "4eb9 {call:l}",       "jsr",    { "(j_PlaybackInput).l" } },
+		{ "4e75",                "rts",    {} },
+	}, {} };
+}
+
+const std::array<CodeShape::Shape, 4>& IceShapes()
+{
+	namespace L = RomLabels::Sprites;
+	static const std::array<CodeShape::Shape, 4> shapes = { IceShape("NE", L::PLAYBACK_ICE_NE_CODE), IceShape("SE", L::PLAYBACK_ICE_SE_CODE),
+		IceShape("SW", L::PLAYBACK_ICE_SW_CODE), IceShape("NW", L::PLAYBACK_ICE_NW_CODE) };
+	return shapes;
+}
+
+// _dmgFromFacing and _dmgRecoil (combat.asm): the recoil's sequence is DamageRecoilCmd's byte for
+// the facing. They follow ParalysisClearChance's dc.w table, a global label, so that is the routine
+// the disassembly holds them under. The move.b's displacement is part of the shape: it must reach
+// DamageRecoilCmd (RECOIL_TABLE_OFFSET from the code's start).
+const CodeShape::Shape& RecoilShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "ParalysisClearChance", L::PLAYBACK_COMBAT_CODE_FILE, L::PLAYBACK_RECOIL_CODE, {
+		{ "1239 00ff 5404", "move.b", { "(Player_RotationAndSize).l", "d1" } },
+		{ "ec09",           "lsr.b",  { "#6", "d1" } },
+		{ "4881",           "ext.w",  { "d1" } },
+		{ "103b 102a",      "move.b", { "DamageRecoilCmd(pc,d1.w)", "d0" } },
+		{ "6100 {call:w}",  "bsr.w",  { "PlaybackInput" } },
+	}, {} };
+	return shape;
+}
+// Where the move.b's d8(pc,d1.w) reaches: its extension word (12 bytes in) + $2A
+constexpr uint32_t RECOIL_TABLE_OFFSET = 12 + 0x2A;
+
+const CodeShape::Shape& DeathShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "PlayerDeath", L::PLAYBACK_COMBAT_CODE_FILE, L::PLAYBACK_DEATH_CODE, {
+		{ "4239 00ff 1142",      "clr.b",  { "(g_PlayerHurtTimer).l" } },
+		{ "4239 00ff 1143",      "clr.b",  { "(g_PlayerPendingHit).l" } },
+		{ "13fc 0001 00ff 1145", "move.b", { "#$01", "(g_PlayerAnimation).l" } },
+		{ "103c {death:b}",      "move.b", { "#{death}", "d0" } },
+		{ "6100 {call:w}",       "bsr.w",  { "PlaybackInput" } },
+		{ "4e40",                "trap",   { "#$00" } },
+		{ "????",                "dc.w",   { "*" } },
+		{ "4239 00ff 1146",      "clr.b",  { "(g_PlayerStatus).l" } },
+		{ "4e75",                "rts",    {} },
+	}, {} };
+	return shape;
+}
+
+// _massanRescue's end (playerspecialanim.asm), under EkeEkeRecover, the global label before it
+const CodeShape::Shape& RescueShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "EkeEkeRecover", L::PLAYBACK_RESCUE_CODE_FILE, L::PLAYBACK_RESCUE_CODE, {
+		{ "103c {rescue:b}", "move.b", { "#{rescue}", "d0" } },
+		{ "6100 {call:w}",   "bsr.w",  { "PlaybackInput" } },
+		{ "4ef9 ????????",   "jmp",    { "(j_FadeInFromDarkness).l" } },
+	}, {} };
+	return shape;
+}
+
+// EB_LockPlayerInput, whole: the lock's sequence, then clr.w Player_Action
+const CodeShape::Shape& LockShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape{ "EB_LockPlayerInput", L::BEHAVIOUR_CODE_FILE, L::PLAYBACK_LOCK_CODE, {
+		{ "103c {lock:b}",  "move.b", { "#{lock}", "d0" } },
+		{ "4eb9 {call:l}",  "jsr",    { "(PlaybackInput).l" } },
+		{ "4279 00ff 542c", "clr.w",  { "(Player_Action).l" } },
+		{ "6000 ????",      "bra.w",  { "ProcessNextCmdImmediately_1" } },
+	}, {} };
+	return shape;
+}
+
+// The quake's stun of EnemyAI_StoneWarrior and EnemyAI_Gola: only if the player isn't hurt
+CodeShape::Shape StunShape(const std::string& routine, const std::string& file, const std::string& address, const std::string& skip)
+{
+	return CodeShape::Shape{ routine, file, address, {
+		{ "4a39 00ff 1142", "tst.b",  { "(g_PlayerHurtTimer).l" } },
+		{ "66??",           "bne.s",  { skip } },
+		{ "103c {stun:b}",  "move.b", { "#{stun}", "d0" } },
+		{ "4eb9 {call:l}",  "jsr",    { "(j_PlaybackInput).l" } },
+	}, {} };
+}
+
+const CodeShape::Shape& StoneWarriorStunShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape = StunShape("EnemyAI_StoneWarrior", L::PLAYBACK_STONE_WARRIOR_CODE_FILE,
+		L::PLAYBACK_STUN_STONE_WARRIOR_CODE, "_quakeNoStun");
+	return shape;
+}
+
+const CodeShape::Shape& GolaStunShape()
+{
+	namespace L = RomLabels::Sprites;
+	static const CodeShape::Shape shape = StunShape("EnemyAI_Gola", L::PLAYBACK_GOLA_CODE_FILE, L::PLAYBACK_STUN_GOLA_CODE, "_quakeShake");
+	return shape;
+}
+
+// The byte offset of the shape's operand name (in its ROM bytes)
+std::size_t OperandOffset(const CodeShape::Shape& shape, const std::string& name)
+{
+	std::size_t at = 0;
+	for (const auto& line : shape.lines)
+	{
+		for (const auto& token : CodeShape::Detail::Tokens(line.rom))
+		{
+			if (token.name == name)
+			{
+				return at;
+			}
+			at += token.name.empty() ? token.bytes.size() : CodeShape::Detail::FieldSize(token.kind);
+		}
+	}
+	throw std::logic_error(shape.routine + "'s shape has no operand " + name);
+}
+
+uint32_t RomLong(const Rom& rom, uint32_t address)
+{
+	uint32_t value = 0;
+	for (uint32_t i = 0; i < 4; ++i)
+	{
+		value = (value << 8) | rom.read<uint8_t>(address + i);
+	}
+	return value;
+}
+
+// Throws unless the shape's "call" (a jsr's address, a bsr.w's displacement) reaches PlaybackInput,
+// at once or through a jmp to it (j_PlaybackInput, the jump table's entry: jmp PlaybackInput(pc),
+// or jmp (PlaybackInput).l)
+void CheckCallsPlaybackInput(const Rom& rom, const CodeShape::Shape& shape, const CodeShape::Values& values)
+{
+	const uint32_t playback_input = rom.get_section(RomLabels::Sprites::PLAYBACK_INPUT_CODE).begin;
+	const uint32_t at = CodeShape::Detail::Address(rom, shape) + static_cast<uint32_t>(OperandOffset(shape, "call"));
+	const int64_t call = values.at("call");
+	const bool bsr = CodeShape::Detail::Kinds(shape).at("call") == 'w';
+	const uint32_t target = bsr ? static_cast<uint32_t>(at + static_cast<int16_t>(call)) : static_cast<uint32_t>(call);
+	bool jump = false;
+	if (target + 6 <= rom.size() && rom.read<uint8_t>(target) == 0x4E)
+	{
+		const uint8_t mode = rom.read<uint8_t>(target + 1);
+		const int16_t disp = static_cast<int16_t>((rom.read<uint8_t>(target + 2) << 8) | rom.read<uint8_t>(target + 3));
+		jump = (mode == 0xF9 && RomLong(rom, target + 2) == playback_input) ||
+			(mode == 0xFA && static_cast<uint32_t>(target + 2 + disp) == playback_input);
+	}
+	if (target != playback_input && !jump)
+	{
+		throw std::runtime_error(shape.routine + " (" + shape.file + ") calls " + CodeShape::Detail::Hex(target) +
+			", not PlaybackInput (" + CodeShape::Detail::Hex(playback_input) + ")");
+	}
+}
+
+uint8_t UseValue(const CodeShape::Values& values, const std::string& name)
+{
+	return static_cast<uint8_t>(values.at(name));
+}
+
+// DamageRecoilCmd's four bytes in the disassembly: its label's dc.b (on the label's line or the next)
+std::array<uint8_t, 4> AsmRecoilTable(const std::vector<std::string>& lines, const CodeShape::Defines& defines)
+{
+	const std::string& label = RomLabels::Sprites::DAMAGE_RECOIL_CMD;
+	const std::string file = RomLabels::Sprites::PLAYBACK_COMBAT_CODE_FILE;
+	for (std::size_t i = 0; i < lines.size(); ++i)
+	{
+		const std::string& text = lines[i];
+		if (text.compare(0, label.size() + 1, label + ":") != 0)
+		{
+			continue;
+		}
+		std::optional<AsmSource::CodeLine> line = AsmSource::ParseCodeLine(" " + text.substr(label.size() + 1), i);
+		for (std::size_t next = i + 1; !line && next < lines.size(); ++next)
+		{
+			line = AsmSource::ParseCodeLine(lines[next], next);
+		}
+		if (!line || line->mnemonic != "dc.b" || line->operands.size() != 4)
+		{
+			throw std::runtime_error(label + " (" + file + ") isn't the four bytes this library knows (dc.b, one a facing)");
+		}
+		std::array<uint8_t, 4> table{};
+		for (std::size_t k = 0; k < table.size(); ++k)
+		{
+			const int64_t value = CodeShape::Evaluate(line->operands[k], defines);
+			if (value < 0 || value > 0xFF)
+			{
+				throw std::runtime_error(label + " (" + file + ")'s byte " + std::to_string(k) + " isn't a byte this library reads");
+			}
+			table[k] = static_cast<uint8_t>(value);
+		}
+		return table;
+	}
+	throw std::runtime_error(label + " (" + file + ") isn't there");
+}
+
+std::string UseValueText(int value)
+{
+	return std::to_string(value);
+}
+
+} // namespace
+
+InputPlayback::Table SpriteData::GetInputPlaybackTable() const
+{
+	auto table = IP::FromBytes(m_input_playback);
+	for (std::size_t k = 0; k < table.sequences.size(); ++k)
+	{
+		if (k < m_input_playback_names.size() && !m_input_playback_names[k].empty())
+		{
+			table.sequences[k].name = m_input_playback_names[k];
+		}
+		else if (const auto label = Labels::Get(Labels::C_INPUT_SCRIPT, static_cast<int>(k)))
+		{
+			table.sequences[k].name = wstr_to_utf8(*label);
+		}
+	}
+	return table;
+}
+
+bool SpriteData::SetInputPlaybackTable(const InputPlayback::Table& table, std::string* error)
+{
+	std::optional<std::string> problem = IP::Validate(table, true);
+	if (!problem && m_input_playback_uses)
+	{
+		problem = IP::ValidateUses(*m_input_playback_uses, table.sequences.size());
+	}
+	if (problem)
+	{
+		if (error)
+		{
+			*error = *problem;
+		}
+		Debug("Input playback table not set: " + *problem);
+		return false;
+	}
+	m_input_playback = IP::ToBytes(table);
+	m_input_playback_names.clear();
+	for (const auto& sequence : table.sequences)
+	{
+		m_input_playback_names.push_back(sequence.name);
+	}
+	return true;
+}
+
+const std::optional<InputPlayback::Uses>& SpriteData::GetInputPlaybackUses() const
+{
+	return m_input_playback_uses;
+}
+
+const std::string& SpriteData::GetInputPlaybackUsesError() const
+{
+	return m_input_playback_uses_error;
+}
+
+std::string SpriteData::GetInputPlaybackYaml() const
+{
+	const auto table = GetInputPlaybackTable();
+	// What plays each sequence: the uses' keys, and the behaviours' PlaybackInput (its parameter
+	// through ext.w: $80 or more plays sequence 0) and LockPlayerInput (uses.lock)
+	std::vector<std::vector<std::string>> uses(table.sequences.size());
+	if (m_input_playback_uses)
+	{
+		for (const auto& [key, value] : IP::UseList(*m_input_playback_uses, true))
+		{
+			if (static_cast<std::size_t>(value) < uses.size())
+			{
+				uses[static_cast<std::size_t>(value)].push_back("uses." + key);
+			}
+		}
+	}
+	std::vector<std::vector<int>> plays(table.sequences.size());
+	std::size_t locks = 0;
+	std::set<int> lockers;
+	for (const auto& [id, script] : m_sprite_behaviours)
+	{
+		for (const auto& command : script.second)
+		{
+			if (command.command == Behaviours::CommandType::LOCK_PLAYER_INPUT)
+			{
+				++locks;
+				lockers.insert(id);
+			}
+			if (command.command != Behaviours::CommandType::PLAYBACK_INPUT || command.params.size() != 1)
+			{
+				continue;
+			}
+			const int* param = std::get_if<int>(&std::get<1>(command.params[0]));
+			if (!param)
+			{
+				continue;
+			}
+			const std::size_t k = static_cast<std::size_t>(*param >= 0x80 ? 0 : *param);
+			if (k < plays.size() && (plays[k].empty() || plays[k].back() != id))
+			{
+				plays[k].push_back(id);
+			}
+		}
+	}
+	const auto comment = [&](std::size_t k)
+	{
+		std::string text;
+		for (const auto& use : uses[k])
+		{
+			text += (text.empty() ? "" : ", ") + use;
+		}
+		if (!plays[k].empty())
+		{
+			constexpr std::size_t LISTED = 8;
+			std::string list;
+			for (std::size_t i = 0; i < plays[k].size() && i < LISTED; ++i)
+			{
+				list += (i > 0 ? ", B" : "B") + std::to_string(plays[k][i]);
+			}
+			if (plays[k].size() > LISTED)
+			{
+				list += " and " + std::to_string(plays[k].size() - LISTED) + " more";
+			}
+			text += (text.empty() ? "" : "; ") + std::string("PlaybackInput in ") + list;
+		}
+		if (m_input_playback_uses && k == m_input_playback_uses->lock && locks > 0)
+		{
+			text += (text.empty() ? "" : "; ") + std::string("LockPlayerInput in ") + std::to_string(locks) + " commands of " +
+				std::to_string(lockers.size()) + " behaviours";
+		}
+		return text;
+	};
+	return IP::ToYaml(table, m_input_playback_uses, comment);
+}
+
+bool SpriteData::ApplyInputPlaybackYaml(const std::string& yaml, std::string* error)
+{
+	std::pair<InputPlayback::Table, InputPlayback::Uses> read;
+	try
+	{
+		read = IP::FromYaml(yaml);
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		Debug(std::string("Input playback not applied: ") + e.what());
+		return false;
+	}
+	const auto uses = m_input_playback_uses;
+	m_input_playback_uses.reset();
+	if (!SetInputPlaybackTable(read.first, error))
+	{
+		m_input_playback_uses = uses;
+		return false;
+	}
+	m_input_playback_uses = read.second;
+	return true;
+}
+
+std::optional<std::string> SpriteData::CheckInputPlaybackWrite() const
+{
+	if (m_input_playback_uses != m_input_playback_uses_orig)
+	{
+		if (!m_input_playback_uses || !m_input_playback_uses_orig)
+		{
+			return std::string("the input playback's uses can't be written: the code they are read from ") +
+				(m_input_playback_uses_orig ? "can't be told to drop them" : "wasn't recognised (" + m_input_playback_uses_error + ")");
+		}
+		const auto have = IP::UseList(*m_input_playback_uses);
+		const auto code = IP::UseList(*m_input_playback_uses_orig);
+		for (std::size_t i = 0; i < have.size(); ++i)
+		{
+			if (have[i].second != code[i].second)
+			{
+				return "the input playback's uses." + have[i].first + " is " + UseValueText(have[i].second) + ", but the game's code has " +
+					UseValueText(code[i].second) + ": the uses are read only (the code can't be written from them)";
+			}
+		}
+	}
+	if (m_input_playback != m_input_playback_orig)
+	{
+		try
+		{
+			const auto table = IP::FromBytes(m_input_playback);
+			if (auto problem = IP::Validate(table, true))
+			{
+				return problem;
+			}
+			if (m_input_playback_uses_orig)
+			{
+				if (auto problem = IP::ValidateUses(*m_input_playback_uses_orig, table.sequences.size()))
+				{
+					return problem;
+				}
+			}
+		}
+		catch (const std::exception& e)
+		{
+			return std::string(e.what());
+		}
+	}
+	return std::nullopt;
+}
+
+void SpriteData::RomLoadInputPlaybackUses(const Rom& rom)
+{
+	// Code that differs from the stock routines (a modified ROM) simply has no uses
+	m_input_playback_uses.reset();
+	m_input_playback_uses_error.clear();
+	try
+	{
+		const auto input = CodeShape::ReadRom(rom, PlaybackInputShape());
+		const uint32_t lea = CodeShape::Detail::Address(rom, PlaybackInputShape()) + static_cast<uint32_t>(OperandOffset(PlaybackInputShape(), "table"));
+		const uint32_t table = rom.get_section(RomLabels::Sprites::INPUT_PLAYBACK_SECTION).begin;
+		if (static_cast<uint32_t>(lea + static_cast<int16_t>(input.at("table"))) != table)
+		{
+			throw std::runtime_error("PlaybackInput (" + PlaybackInputShape().file + ") doesn't read the table at " + CodeShape::Detail::Hex(table));
+		}
+		CodeShape::ReadRom(rom, ProcessControlScriptShape());
+		const auto read = [&](const CodeShape::Shape& shape, const std::string& name)
+		{
+			const auto values = CodeShape::ReadRom(rom, shape);
+			CheckCallsPlaybackInput(rom, shape, values);
+			return UseValue(values, name);
+		};
+		IP::Uses uses;
+		uses.doors = { read(DoorNEShape(), "ne"), read(DoorSEShape(), "se"), read(DoorSWShape(), "sw"), read(DoorNWShape(), "nw") };
+		uses.door_warp_timer = UseValue(CodeShape::ReadRom(rom, FloorDoorShape()), "timer");
+		const auto& ice = IceShapes();
+		uses.ice = { read(ice[0], "ice"), read(ice[1], "ice"), read(ice[2], "ice"), read(ice[3], "ice") };
+		const auto recoil_code = CodeShape::ReadRom(rom, RecoilShape());
+		CheckCallsPlaybackInput(rom, RecoilShape(), recoil_code);
+		const uint32_t recoil_table = rom.get_section(RomLabels::Sprites::DAMAGE_RECOIL_CMD).begin;
+		if (CodeShape::Detail::Address(rom, RecoilShape()) + RECOIL_TABLE_OFFSET != recoil_table)
+		{
+			throw std::runtime_error("_dmgRecoil (" + RecoilShape().file + ") doesn't read DamageRecoilCmd at " + CodeShape::Detail::Hex(recoil_table));
+		}
+		uses.recoil = { rom.read<uint8_t>(recoil_table), rom.read<uint8_t>(recoil_table + 1), rom.read<uint8_t>(recoil_table + 2),
+			rom.read<uint8_t>(recoil_table + 3) };
+		uses.death = read(DeathShape(), "death");
+		uses.enemy_stun = { read(GolaStunShape(), "stun"), read(StoneWarriorStunShape(), "stun") };
+		uses.lock = read(LockShape(), "lock");
+		uses.rescue_lock = read(RescueShape(), "rescue");
+		m_input_playback_uses = uses;
+	}
+	catch (const std::exception& e)
+	{
+		m_input_playback_uses.reset();
+		m_input_playback_uses_error = e.what();
+	}
+	m_input_playback_uses_orig = m_input_playback_uses;
+}
+
+void SpriteData::AsmLoadInputPlaybackUses()
+{
+	m_input_playback_uses.reset();
+	m_input_playback_uses_error.clear();
+	try
+	{
+		// The operands may be constants (CTRLBF_DOWN), among the disassembly's defines
+		const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+		std::map<std::string, std::vector<std::string>> files;
+		const auto lines = [&](const std::string& file) -> const std::vector<std::string>&
+		{
+			auto found = files.find(file);
+			if (found == files.end())
+			{
+				found = files.emplace(file, AsmSource::ReadLines(GetBasePath() / file)).first;
+			}
+			return found->second;
+		};
+		const auto read = [&](const CodeShape::Shape& shape, const std::string& name)
+		{
+			const int64_t value = CodeShape::ReadAsm(lines(shape.file), shape, defines).at(name);
+			if (value < 0 || value > 0xFF)
+			{
+				throw std::runtime_error(shape.routine + " (" + shape.file + ")'s " + name + " isn't a byte");
+			}
+			return static_cast<uint8_t>(value);
+		};
+		CodeShape::ReadAsm(lines(PlaybackInputShape().file), PlaybackInputShape(), defines);
+		CodeShape::ReadAsm(lines(ProcessControlScriptShape().file), ProcessControlScriptShape(), defines);
+		IP::Uses uses;
+		uses.doors = { read(DoorNEShape(), "ne"), read(DoorSEShape(), "se"), read(DoorSWShape(), "sw"), read(DoorNWShape(), "nw") };
+		uses.door_warp_timer = read(FloorDoorShape(), "timer");
+		const auto& ice = IceShapes();
+		uses.ice = { read(ice[0], "ice"), read(ice[1], "ice"), read(ice[2], "ice"), read(ice[3], "ice") };
+		CodeShape::ReadAsm(lines(RecoilShape().file), RecoilShape(), defines);
+		const auto recoil = AsmRecoilTable(lines(RomLabels::Sprites::PLAYBACK_COMBAT_CODE_FILE), defines);
+		uses.recoil = { recoil[0], recoil[1], recoil[2], recoil[3] };
+		uses.death = read(DeathShape(), "death");
+		uses.enemy_stun = { read(GolaStunShape(), "stun"), read(StoneWarriorStunShape(), "stun") };
+		uses.lock = read(LockShape(), "lock");
+		uses.rescue_lock = read(RescueShape(), "rescue");
+		m_input_playback_uses = uses;
+	}
+	catch (const std::exception& e)
+	{
+		m_input_playback_uses.reset();
+		m_input_playback_uses_error = e.what();
+	}
+	m_input_playback_uses_orig = m_input_playback_uses;
 }
 
 } // namespace Landstalker

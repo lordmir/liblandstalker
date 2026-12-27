@@ -1,0 +1,218 @@
+# The cutscene reader's statement templates (CutsceneCode.cpp; embedded by gen_cutscene_templates.py).
+#
+# Each template is a run of instructions as the disassembly writes them ("; " between lines):
+#   {name}    a hole: the operand's value (an immediate, an address, a displacement), a branch's
+#             target (its label), or a data register (as an operand of its own);
+#   @L:       a label on the template's line; @L as a branch target names it.
+# and the step(s) it reads as: `step` (one) or `steps` (a list), where =name is the hole's value,
+# converted as `holes` says (default hex2):
+#   hex2 hex3 hex4   a number written in hex with at least that many digits
+#   dec              decimal; plus1: decimal, the code's value + 1 (frames: Sleep(n) waits n + 1)
+#   neg              decimal, the code's value negated (subi)
+#   room             RoomNNN; facing: NE SE SW NW (DIR_x); friday: the FRIDAY_x name
+#   sound flag item dialogue   hex with the name as a comment
+#   slot             SpriteN_X's slot (N - 1); local: a data register's let: {local: dN}
+#   tile_swap        DoTileSwap's d0 (n + 1) * 8 as n; door_cell: SetHeightmap's word as [x, y]
+#   heightmap_cell   (CB12B) an address of g_HeightMap's (a long) as its cell [x, y] (74 words a row)
+#   cell             a word as [high byte, low byte]
+# `ends: true`: the run ends the body (a tail call, a tail jump). `prefer: true` marks the shape a
+# new step is written with when two templates read as the same YAML.
+# Statement templates are tried longest first, at each instruction that isn't a branch, a call of
+# the module's own routines (call/goto steps), a test (if/repeat/wait_until) or an entity field
+# write (set/add steps: CutsceneCode.cpp reads those by the entity struct's names).
+
+Steps:
+  # Dialogue (the placeholder seam: LoadCutsceneDialogue)
+  - {asm: "move.w #{id},d0; bsr.? LoadCutsceneDialogue", step: {dialogue: =id}, holes: {id: dialogue}, prefer: true}
+  - {asm: "move.w #{id},d0; bra.? LoadCutsceneDialogue", step: {dialogue: =id}, holes: {id: dialogue}, ends: true}
+  - {asm: "bsr.? LoadCutsceneDialogue", step: {dialogue: {local: d0}}}
+  - {asm: "bra.? LoadCutsceneDialogue", step: {dialogue: {local: d0}}, ends: true}
+  - {asm: "move.w #{id},d0; move.w #{hold},d1; bsr.? ShowCutsceneDialogueAndWait", step: {dialogue: {id: =id, hold: =hold}}, holes: {id: dialogue, hold: plus1}}
+  # Waits
+  - {asm: "move.w #{n},d0; jsr (j_Sleep).l", step: {wait: =n}, holes: {n: plus1}, prefer: true}
+  - {asm: "move.w #{n},d0; jmp (j_Sleep).l", step: {wait: =n}, holes: {n: plus1}, ends: true}
+  - {asm: "moveq #{n},d0; jsr (j_Sleep).l", step: {wait: =n}, holes: {n: plus1}}
+  - {asm: "jsr (j_FlushDMACopyQueue).l", step: {wait: 1}, prefer: true}
+  - {asm: "jsr (j_WaitUntilVBlank).l", step: {wait: 1}}
+  - {asm: "jmp (j_FlushDMACopyQueue).l", step: {wait: 1}, ends: true}
+  # Redraw
+  - {asm: "jsr (j_LoadSprites).l", step: redraw, prefer: true}
+  - {asm: "movem.l a5,-(sp); jsr (j_LoadSprites).l; movem.l (sp)+,a5", step: redraw}
+  - {asm: "movem.l d7-a0/a5,-(sp); jsr (j_LoadSprites).l; jsr (j_FlushDMACopyQueue).l; movem.l (sp)+,d7-a0/a5", steps: [redraw, {wait: 1}]}
+  - {asm: "jsr (j_EnableDMAQueueProcessing).l", step: {redraw: dma}}
+  # Sound and music
+  - {asm: "trap #0; dc.w {id}", step: {sound: =id}, holes: {id: sound}}
+  - {asm: "bsr.? _restartBGM", step: restart_bgm}
+  - {asm: "jsr (j_RestoreBGM).l", step: restore_bgm}
+  - {asm: "jmp (j_RestoreBGM).l", step: restore_bgm, ends: true}
+  - {asm: "move.b #{m},(g_BGM).l", step: {set: {music: =m}}}
+  # Story state
+  - {asm: "SetFlag {f}", step: {set_flag: =f}, holes: {f: flag}}
+  - {asm: "ClearFlag {f}", step: {clear_flag: =f}, holes: {f: flag}}
+  - {asm: "move.b #{i},d0; jsr (j_CheckAndConsumeItem).l", step: {take_item: =i}, holes: {i: item}}
+  - {asm: "move.b #{i},d0; jmp (j_CheckAndConsumeItem).l", step: {take_item: =i}, holes: {i: item}, ends: true}
+  - {asm: "move.w #{r},(g_CurrentRoom).l", step: {set: {room: =r}}, holes: {r: room}}
+  - {asm: "move.w #{r},(g_OriginalRoom).l", step: {set: {original_room: =r}}, holes: {r: room}}
+  - {asm: "move.w #{r},d0; bsr.? SetRoomNumber", step: {set: {room: =r, original_room: =r}}, holes: {r: room}}
+  - {asm: "move.b #{n},(g_IntroStringToDisplay).l", step: {intro_text: =n}, holes: {n: dec}}
+  # Friday
+  - {asm: "move.b #{c},(g_FridayAnimation1).l; move.b #{n},(g_FridayAnimation2).l", step: {friday: {current: =c, next: =n}}, holes: {c: friday, n: friday}}
+  - {asm: "move.b #{c},(g_FridayAnimation1).l", step: {friday: {current: =c}}, holes: {c: friday}}
+  - {asm: "move.b #{n},(g_FridayAnimation2).l", step: {friday: {next: =n}}, holes: {n: friday}}
+  - {asm: "clr.b (g_FridayAnimation1).l; clr.w (gVDPSprFriday_Y).l", step: {friday: hide}}
+  # Playback
+  - {asm: "move.b #{n},d0; bsr.? PlaybackInput", step: {playback: {start: =n}}, holes: {n: dec}}
+  - {asm: "move.b #{n},d0; bra.? PlaybackInput", step: {playback: {start: =n}}, holes: {n: dec}, ends: true}
+  - {asm: "clr.w (g_ControllerPlayback).l", step: {set: {playback: {word: 0}}}}
+  - {asm: "move.w #{w},(g_ControllerPlayback).l", step: {set: {playback: {word: =w}}}, holes: {w: hex4}}
+  # Entities
+  - {asm: "jsr (j_HideSprite).l", step: {hide: [self]}}
+  - {asm: "jmp (j_HideSprite).l", step: {hide: [self]}, ends: true}
+  - {asm: "lea ({s}).l,a5; jsr (j_HideSprite).l", step: {hide: [=s]}, holes: {s: slot}}
+  - {asm: "lea ({s}).l,a5; jmp (j_HideSprite).l", step: {hide: [=s]}, holes: {s: slot}, ends: true}
+  - {asm: "movem.l a5,-(sp); lea ({s}).l,a5; jsr (j_HideSprite).l; movem.l (sp)+,a5", step: {hide: [=s]}, holes: {s: slot}}
+  - {asm: "movem.l a5,-(sp); lea ({s}).l,a5; jsr (j_HideSprite).l; lea ({t}).l,a5; jsr (j_HideSprite).l; movem.l (sp)+,a5", step: {hide: [=s, =t]}, holes: {s: slot, t: slot}}
+  - {asm: "move.w #{t},d0; jsr (j_DoTileSwap).l", step: {tile_swap: =t}, holes: {t: tile_swap}}
+  - {asm: "move.b #{t},d0; jsr (j_DoTileSwap).l", step: {tile_swap: =t}, holes: {t: tile_swap}}
+  - {asm: "move.w (Player_HeightmapOffset).l,d0; movem.w d0,-(sp); SetHeightmap {c}; jsr (j_CheckForDoorNW).l; movem.w (sp)+,d0; move.w d0,(Player_HeightmapOffset).l", step: {open_door: {cell: =c}}, holes: {c: door_cell}}
+  # Screen
+  - {asm: "jsr (j_FadeOutToDarkness).l", step: {fade: {out: dark}}}
+  - {asm: "jsr (j_FadeToWhite).l", step: {fade: {out: white}}}
+  - {asm: "jsr (j_FadeToBlack).l", step: {fade: {out: black}}}
+  - {asm: "jsr (j_FadeFromWhite).l", step: {fade: {in: white}}}
+  - {asm: "jmp (j_FadeFromWhite).l", step: {fade: {in: white}}, ends: true}
+  - {asm: "jsr (j_FadeInFromDarkness).l", step: {fade: {in: dark}}}
+  - {asm: "moveq #{v},d0; jsr (j_DoVisualEffect).l", step: {visual_effect: =v}, holes: {v: dec}}
+  - {asm: "moveq #{n},d0; jsr (j_DisplayIslandMap).l", step: {island_map: =n}, holes: {n: dec}}
+  - {asm: "jsr (j_ClearTextbox).l", step: {textbox: clear}}
+  - {asm: "jmp (j_ClearTextbox).l", step: {textbox: clear}, ends: true}
+  # Rooms
+  - {asm: "jsr (j_LookupWarpDestination).l; clr.b d0; jsr (j_LoadRoom_0).l; jsr (j_InitRoomDisplay).l", step: {load_room: {display: plain}}}
+  - {asm: "clr.b d0; jsr (j_LoadRoom_0).l; jsr (j_InitRoomDisplay).l", step: {load_room: {display: plain, lookup_warp: false}}}
+  - {asm: "jsr (j_LookupWarpDestination).l; clr.b d0; jsr (j_LoadRoom_0).l; jsr (j_StartGame).l", step: {load_room: {display: start_game}}}
+  - {asm: "jsr (j_WarpToRoom).l", steps: [{fade: {out: dark}}, {load_room: {display: fade_in, bell: true}}]}
+  - {asm: "jsr (j_WarpToRoomNoFade).l", step: {load_room: {display: fade_in, bell: true}}}
+  - {asm: "jsr (j_TransitionToNewRoom).l", steps: [{fade: {out: dark}}, {load_room: {display: fade_in, bell: true, reload_graphics: true}}]}
+  - {asm: "move.b #$FF,(g_PriBlockset).l; move.b #$FF,(g_SecBlockset).l; move.b #$FF,(g_CurrentTileset).l; move.b #$FF,(g_CurPalIdx).l; jmp (j_WarpToRoomNoFade).l", step: {load_room: {display: fade_in, bell: true, reload_graphics: true}}, ends: true}
+  # The return that abandons the script: the caller's registers popped, the rts returns to the game loop
+  - {asm: "movem.l (sp)+,d0; movem.l (sp)+,a5; movem.l (sp)+,d0; movem.l (sp)+,d7/a5", step: abandon}
+  # Shops (the shop placeholder)
+  - {asm: "jmp (j_RunShopWelcome).l", step: {shop_event: welcome}, ends: true}
+  - {asm: "jmp (j_RunShopSteal).l", step: {shop_event: steal}, ends: true}
+  - {asm: "jmp (j_RunShopFarewell).l", step: {shop_event: farewell}, ends: true}
+  # Tile swaps, room words, rooms without the warp lookup
+  - {asm: "move.b #{t},d0; jmp (j_DoTileSwap).l", step: {tile_swap: =t}, holes: {t: tile_swap}, ends: true}
+  - {asm: "move.w #{t},d0; jmp (j_DoTileSwap).l", step: {tile_swap: =t}, holes: {t: tile_swap}, ends: true}
+  - {asm: "move.w (g_CurrentRoom).l,d0; jsr (j_CheckForRoomTransition).l; move.w d0,(g_CurrentRoom).l", step: {set: {room: {transition: current}}}}
+  - {asm: "clr.b d0; jsr (j_LoadRoom_0).l; jsr (j_InitRoomDisplayAndFadeIn).l", step: {load_room: {display: fade_in, lookup_warp: false}}}
+  # Sprite appearance swaps (SwapSpriteAppearance: two entities' VDP pieces and looks)
+  - {asm: "move.b #{a},d0; move.b #{b},d1; bsr.w SwapSpriteAppearance", step: {swap_appearance: [=a, =b]}, holes: {a: dec, b: dec}}
+  - {asm: "move.l a5,d0; subi.l #Player_X,d0; lsr.w #7,d0; subi.b #1,d0; move.b d0,d1; addi.b #{k},d1; bsr.w SwapSpriteAppearance", step: {swap_appearance: [self, {self_plus: =k}]}, holes: {k: dec}}
+  - {asm: "jsr (j_LoadSprites).l; jsr (j_QueueScrollUpdates).l; jsr (j_EnableVRAMCopyQueueProcessing).l; jsr (j_EnableDMAQueueProcessing).l", step: {redraw: full}}
+  - {asm: "jsr (j_LoadSprites).l; jsr (j_QueueScrollUpdates).l; jsr (j_EnableVRAMCopyQueueProcessing).l; jmp (j_EnableDMAQueueProcessing).l", step: {redraw: full}, ends: true}
+  - {asm: "jmp (j_LoadSprites).l", step: redraw, ends: true}
+  # Poses and facings the game's routines refresh
+  - {asm: "bsr.w ForceIdleFrame", step: {refresh: idle_frame}}
+  - {asm: "jsr (j_SetPlayerIdlePose).l", step: {refresh: idle_pose}}
+  - {asm: "movea.l a5,a1; bsr.w SetSpriteRotationAnimFlags", step: {rotate: {target: self, facing: {local: d1}}}}
+  - {asm: "lea (Player_X).l,a1; move.b $4(a1),d1; bsr.w SetSpriteRotationAnimFlags", step: {rotate: {target: player, facing: current}}}
+  - {asm: "lea (Player_X).l,a1; andi.b #$3F,$4(a1); clr.b d1; bsr.w SetSpriteRotationAnimFlags", step: {rotate: {target: player, facing: NE}}}
+  - {asm: "lea (Player_X).l,a1; bsr.w SetSpriteRotationAnimFlags", step: {rotate: {target: player, facing: {local: d1}}}}
+  # Random numbers: GenerateRandomNumber(d6) in d7
+  - {asm: "move.w #{n},d6; jsr (j_GenerateRandomNumber).l", step: {let: {d7: {random: =n}}}, holes: {n: dec}}
+  # The HUD
+  - {asm: "bsr.w MarkHUDForUpdate", step: {hud: mark}}
+  - {asm: "bsr.w RefreshHUD", step: {hud: refresh}}
+  - {asm: "bra.w RefreshHUD", step: {hud: refresh}, ends: true}
+  - {asm: "bsr.w RefreshCurrentHealthHUD", step: {hud: health}}
+  - {asm: "jsr (j_UpdateEkeEkeHUD).l", step: {hud: ekeeke}}
+  # Gold and health (d0; a5 the entity)
+  - {asm: "bsr.w AddGold", step: {gold: {add: {local: d0}}}}
+  - {asm: "bsr.w RemoveGold", step: {gold: {remove: {local: d0}}}}
+  - {asm: "bsr.w AddHealth", step: {health: {add: {local: d0}}}}
+  - {asm: "bsr.w RemoveHealth", step: {health: {remove: {local: d0}}}}
+  - {asm: "movem.l a5,-(sp); move.w #{n},d0; lea (Player_X).l,a5; bsr.w RemoveHealth; movem.l (sp)+,a5", step: {health: {remove: =n}}, holes: {n: hex4}}
+  - {asm: "movem.l a5,-(sp); move.w #{n},d0; lea (Player_X).l,a5; bsr.w AddHealth; bsr.w MarkHUDForUpdate; bsr.w RefreshHUD; movem.l (sp)+,a5", steps: [{health: {add: =n}}, {hud: mark}, {hud: refresh}]}
+  # Text, screens
+  - {asm: "jmp (j_SetUpTextbox).l", step: {textbox: open}, ends: true}
+  - {asm: "jsr (j_SetUpTextDisplay).l", step: {textbox: display}}
+  - {asm: "jsr (j_DisplayLithograph).l", step: lithograph}
+  - {asm: "jsr (j_WarpPadFx).l", step: {visual_effect: warp_pad}}
+  # Behaviour scripts: hand-overs, skips, new behaviours (a5 is the target afterwards)
+  - {asm: "movea.l a5,a0; lea ({s}).l,a5; movea.l BehaviourLUTPtr(a0),a1; addq.l #{at},a1; move.l a1,BehaviourLUTPtr(a5); move.b (a1),BehavCmd(a5); move.b $1(a1),BehavParam(a5)", step: {handover: {to: =s, at: =at}}, holes: {s: slot, at: dec}, a5: s}
+  - {asm: "clr.w BehavParam(a5); movea.l BehaviourLUTPtr(a5),a0; addi.l #{skip},BehaviourLUTPtr(a5); addq.l #{at},a0; lea ({s}).l,a5; move.l a0,BehaviourLUTPtr(a5); move.b (a0),BehavCmd(a5); move.b $1(a0),BehavParam(a5)", steps: [{set: {self: {behaviour_word: 0x0000}}}, {handover: {to: =s, at: =at, caller_skip: =skip}}], holes: {s: slot, at: dec, skip: hex2}, a5: s}
+  - {asm: "lea ({s}).l,a5; addi.l #{b},BehaviourLUTPtr(a5); movea.l BehaviourLUTPtr(a5),a0; move.b (a0),BehavCmd(a5); move.b $1(a0),BehavParam(a5)", step: {skip_records: {slot: =s, bytes: =b}}, holes: {s: slot, b: hex2}, a5: s}
+  - {asm: "movem.l a5,-(sp); lea ({s}).l,a5; move.w #{b},BehaviourLUTIndex(a5); jsr (j_LoadSpriteBehaviour).l; movem.l (sp)+,a5", step: {set_behaviour: {slot: =s, behaviour: =b}}, holes: {s: slot, b: dec}}
+  # The talking entity's facing; the ground under the player
+  - {asm: "movea.l (g_TalkingSprite).l,a0; move.b $4(a0),d0", step: {let: {d0: {from: {talker: rotation}}}}}
+  - {asm: "moveq #-1,d0; move.w (Player_HeightmapOffset).l,d0; movea.l d0,a0; move.w (a0),(Player_GroundHeight).l", step: {set: {player: {ground_height: from_heightmap}}}}
+  # Playback with the input id in a let; the palette darkening (_fadeSteps: d6 + 1 steps)
+  - {asm: "bsr.? PlaybackInput", step: {playback: {start: {local: d0}}}}
+  - {asm: "bra.? PlaybackInput", step: {playback: {start: {local: d0}}}, ends: true}
+  - {asm: "move.w #{n},d6; bsr.? _fadeSteps", step: {darken: {steps: =n}}, holes: {n: plus1}}
+
+  # Palettes
+  - {asm: "jsr (j_LoadPlayerPalette).l; jsr (j_CopyBasePaletteToActivePalette).l", step: {palette: player}}
+  - {asm: "jsr (j_UpdateEquipPal).l; jsr (j_CopyBasePaletteToActivePalette).l", step: {palette: equipment}}
+  - {asm: "jsr (j_CopyBasePaletteToActivePalette).l", step: {palette: restore}}
+  - {asm: "jsr (j_InitFadeToBlackParams).l", step: {darken: prepare}}
+  # The HUD through the jump table; a5 is the player afterwards
+  - {asm: "jsr (j_MarkHUDForUpdate).l", step: {hud: mark}}
+  - {asm: "jsr (j_RefreshHUD).l", step: {hud: refresh}}
+  - {asm: "move.w #{n},d0; lea (Player_X).l,a5; jsr (j_AddHealth).l", step: {health: {add: =n}}, holes: {n: hex4}, a5: player}
+  # The ending's pose: EndingSequence's a0 (the caller's, or the ROM address it left)
+  - {asm: "movem.l a0,-(sp); bsr.w EndingSequence; movem.l (sp)+,a0", step: {ending: {coin_gold: =coin_gold, pose_target: caller_a0}}}
+  - {asm: "bsr.w EndingSequence", step: {ending: {coin_gold: =coin_gold, pose_target: rom_address}}}
+  - {asm: "ori.b #(1<<AC_FRAME_DIRTY),AnimCtrl(a0)", step: {refresh: pose_target}}
+  - {asm: "lea (g_HUD_Row1).l,a1; move.w #{n},d7; @F: move.w #{t},(a1)+; dbf d7,@F; jsr (j_QueueFullHUDTilemapDMA).l", step: {hud: {fill: =t, words: =n}}, holes: {n: plus1, t: hex4}}
+  - {asm: "clr.w d0; move.b #$EF,d1; jsr (j_MaskVDPReg).l; jsr (j_PlayEndCredits).l; jmp (j_EndGame).l", steps: [credits, end_game], ends: true}
+  - {asm: "jsr (j_LookupWarpDestination).l; clr.b d0; jsr (j_LoadRoom_0).l; jsr (j_InitRoomDisplay).l; jsr (j_FadeFromWhite).l", steps: [{load_room: {display: plain}}, {fade: {in: white}}]}
+  # The magic sword's tiles and colours
+  - {asm: "lea ($F180).l,a2; move.b #$01,d0; jsr (j_LoadMagicSwordEffect).l; move.l #$C05A0000,(VDP_CTRL_REG).l; move.w #{c1},d1; move.w d1,(VDP_DATA_REG).l; move.w d1,(g_Pal2Base+$1A).l; move.w d1,(g_Pal2Active+$1A).l; move.w #{c2},d1; move.w d1,(VDP_DATA_REG).l; move.w d1,(g_Pal2Base+$1C).l; move.w d1,(g_Pal2Active+$1C).l", step: {sword_effect_tiles: {palette: 2, colours: [=c1, =c2]}}, holes: {c1: hex3, c2: hex3}}
+  - {asm: "movem.l a5,-(sp); move.b #$01,d0; lea ($F180).l,a2; jsr (j_LoadMagicSwordEffect).l; move.l #$C03A0000,(VDP_CTRL_REG).l; move.w #{c1},d1; move.w d1,(VDP_DATA_REG).l; move.w d1,(g_Pal1Base+$1A).l; move.w d1,(g_Pal1Active+$1A).l; move.w #{c2},d1; move.w d1,(VDP_DATA_REG).l; move.w d1,(g_Pal1Base+$1C).l; move.w d1,(g_Pal1Active+$1C).l; move.l #$C05A0000,(VDP_CTRL_REG).l; move.w #{c3},(VDP_DATA_REG).l; move.w #{c4},(VDP_DATA_REG).l; lea ($9880).l,a2; move.b #$01,d0; jsr (j_LoadMagicSwordEffect).l; movem.l (sp)+,a5", step: {sword_effect_tiles: {palette: 1, colours: [=c1, =c2], palette2_colours: [=c3, =c4], second_copy: true}}, holes: {c1: hex3, c2: hex3, c3: hex3, c4: hex3}}
+  # Heightmap cells marked (19 rows of three columns)
+  - {asm: "lea ({a}).l,a0; lea ({b}).l,a1; lea ({c}).l,a2; move.w #{v},d0; or.w d0,(a0); or.w d0,(a1); or.w d0,(a2); or.w d0,$94(a0); or.w d0,$94(a1); or.w d0,$94(a2); or.w d0,$128(a0); or.w d0,$128(a1); or.w d0,$128(a2); or.w d0,$1BC(a0); or.w d0,$1BC(a1); or.w d0,$1BC(a2); or.w d0,$250(a0); or.w d0,$250(a1); or.w d0,$250(a2); or.w d0,$2E4(a0); or.w d0,$2E4(a1); or.w d0,$2E4(a2); or.w d0,$378(a0); or.w d0,$378(a1); or.w d0,$378(a2); or.w d0,$40C(a0); or.w d0,$40C(a1); or.w d0,$40C(a2); or.w d0,$4A0(a0); or.w d0,$4A0(a1); or.w d0,$4A0(a2); or.w d0,$534(a0); or.w d0,$534(a1); or.w d0,$534(a2); or.w d0,$5C8(a0); or.w d0,$5C8(a1); or.w d0,$5C8(a2); or.w d0,$65C(a0); or.w d0,$65C(a1); or.w d0,$65C(a2); or.w d0,$6F0(a0); or.w d0,$6F0(a1); or.w d0,$6F0(a2); or.w d0,$784(a0); or.w d0,$784(a1); or.w d0,$784(a2); or.w d0,$818(a0); or.w d0,$818(a1); or.w d0,$818(a2); or.w d0,$8AC(a0); or.w d0,$8AC(a1); or.w d0,$8AC(a2); or.w d0,$940(a0); or.w d0,$940(a1); or.w d0,$940(a2)", step: {heightmap: {or: =v, columns: [=a, =b, =c], rows: 17}}, holes: {a: heightmap_cell, b: heightmap_cell, c: heightmap_cell, v: hex4}}
+  # Loops over the entities from a slot on (to the list's end)
+  - {asm: "lea ({s}).l,a0; moveq #{n},d7; @S: tst.w (a0); bmi.s @R; bclr #IF_HOSTILE,InteractFlags(a0); bclr #IF_HOSTILE,InitInteractFlags(a0); beq.s @N; clr.w BehavParam(a0); @N: lea SPRITE_SIZE(a0),a0; dbf d7,@S; @R: rts", step: {for_each_entity: {from: =s, count: =n, do: [{set: {each: {hostile: false}}}, {if: {each: {init_hostile: true}}, then: [{set: {each: {init_hostile: false}}}, {set: {each: {behaviour_word: 0x0000}}}]}]}}, holes: {s: slot, n: plus1}, ends: true}
+  - {asm: "lea ({s}).l,a1; moveq #{n},d7; @S: tst.b (a1); bmi.s @R; move.b #{v},Speed(a1); bclr #IF_LIFTABLE,InteractFlags(a1); lea SPRITE_SIZE(a1),a1; dbf d7,@S; @R: rts", step: {for_each_entity: {from: =s, count: =n, do: [{set: {each: {speed: =v}}}, {set: {each: {liftable: false}}}]}}, holes: {s: slot, n: plus1, v: hex2}, ends: true}
+  - {asm: "lea ({s}).l,a1; moveq #{n},d7; @S: tst.b (a1); bmi.s @R; tst.w $12(a1); bne.s @N; move.w InitX(a1),X(a1); move.w InitSubX(a1),SubX(a1); move.w InitRotAndSize(a1),RotationAndSize(a1); move.w InitZ(a1),Z(a1); movem.l a1/a5,-(sp); jsr (j_CalcSpriteHitbox).l; jsr (j_ValidateSpritePosition).l; movem.l (sp)+,a1/a5; bcc.s @C; clr.w Z(a1); bra.s @N; @C: addq.b #1,({f}).l; @N: lea SPRITE_SIZE(a1),a1; dbf d7,@S; @R: rts", step: {for_each_entity: {from: =s, count: =n, do: [{if: {each: {z: 0}}, then: [{respawn: each}, {if: placed, then: [{add: {flag_number: {low: =f, bits: 8, value: 1}}}], else: [{set: {each: {z: 0}}}]}]}]}}, holes: {s: slot, n: plus1, f: flag_byte}, ends: true}
+
+# Whole routines read as one set piece (tried at a routine's first line; the routine's label).
+# `data`: data blocks the step holds (read into it by label); `fixed`: code elsewhere the piece's
+# step stands for (each at its label, the shape that must be there: any other reads the routine raw)
+Pieces:
+  - label: CSA_0031
+    asm: "movem.l a5,-(sp); move.b #{spd},(Sprite1_Speed).l; lea (Sprite1_X).l,a1; bset #IF_HOSTILE,InteractFlags(a1); bset #IF_HOSTILE,InitInteractFlags(a1); bclr #IF_TALKABLE,InteractFlags(a1); clr.w d0; move.b ({w}).l,d0; move.b FahlEnemyList(pc,d0.w),d0; move.b d0,SpriteType(a1); bsr.w LookupSpriteGfxIndex; move.b SpriteGraphic(a1),d0; bsr.w GetEnemyStats; bsr.s @A; movem.l (sp)+,a5; jsr (j_RunEnemyAI_B).l; movem.l (sp)+,d0; movem.l (sp)+,a5; movem.l (sp)+,d0; movem.l (sp)+,d7/a5; rts; @A: bsr.w GetSpriteDims; bsr.w LookupSpriteAnimFlags; move.b RotationAndSize(a1),d1; bsr.w SetSpriteRotationAnimFlags; move.b SpriteType(a1),d0; movea.l a1,a0; jsr (j_GetSpritePalette).l; trap #$00; dc.w {snd}; jsr (j_CopyBasePaletteToActivePalette).l; lea (Sprite1_X).l,a1; bset #RF_LAYOUT_DIRTY,RenderFlags(a1); jmp (j_LoadSprites).l"
+    steps: [{retype_enemy: {slot: 0, speed: =spd, hostile: true, by_wins: =w, sound: =snd, run_ai: true}}, abandon]
+    holes: {spd: hex2, snd: sound, w: flag_byte}
+    data: [{label: FahlEnemyList, key: enemies, step: retype_enemy}]
+  # (CB13) CSA_0032: sprite 1 back to Fahl (through _fahlApplySprite, as CSA_0031's), then as
+  # steps: no more at health 0 (the collapse's call), the win counted (the counter byte, as
+  # CSA_0031's by_wins), the milestones' questions (only at health ask_at), the duel's end and
+  # its unwind (the four pops: abandon). The labels are the routine's (_c0032Ask, _c0032End).
+  - label: CSA_0032
+    asm: "lea (Sprite1_X).l,a1; clr.w BehavParam(a1); bclr #IF_HOSTILE,InteractFlags(a1); bclr #IF_HOSTILE,InitInteractFlags(a1); move.b #{spr},d0; move.b d0,SpriteType(a1); bsr.w LookupSpriteGfxIndex; move.b SpriteGraphic(a1),d0; bsr.w _fahlApplySprite; tst.w (Player_CurrentHealth).l; beq.w @R; addq.b #1,({w}).l; cmpi.b #{t1},({w}).l; beq.s @W1; cmpi.b #{t2},({w}).l; beq.s @W2; cmpi.b #{t3},({w}).l; beq.s @W3; cmpi.b #{t4},({w}).l; beq.s @W4; cmpi.b #{t5},({w}).l; beq.s @W5; cmpi.b #{t6},({w}).l; beq.s @W6; @R: rts; @W1: move.w #{d1},d0; bra.s @ASK; @W2: move.w #{d2},d0; bra.s @ASK; @W3: move.w #{d3},d0; bra.s @ASK; @W4: move.w #{d4},d0; bra.s @ASK; @W5: move.w #{d5},d0; @ASK: cmpi.w #{hp},(Player_CurrentHealth).l; bne.s @END; bsr.w LoadCutsceneDialogue; tst.b (g_YesNoPromptResult).l; beq.w @END; rts; @W6: move.w #{d6},d0; bsr.w LoadCutsceneDialogue; @END: ClearFlag {f1}; ClearFlag {f2}; move.w (Player_TempHealth).l,(Player_CurrentHealth).l; bsr.w RefreshCurrentHealthHUD; bsr.w MarkHUDForUpdate; bsr.w RefreshHUD; jsr (j_EnableDMAQueueProcessing).l; clr.b (g_PlayerAnimation).l; clr.b (g_PlayerHurtTimer).l; clr.b (g_PlayerPendingHit).l; clr.w (g_ControllerPlayback).l; bclr #IF_NO_ROTATE,(Player_InteractFlags).l; bclr #STATUS_NOHEAL,(g_PlayerStatus).l; bclr #LPA_NO_MENU,(g_LockPlayerActions).l; clr.w (Sprite1_BehavParam).l; clr.w (Sprite2_BehavParam).l; movem.l (sp)+,d0; movem.l (sp)+,a5; movem.l (sp)+,d0; movem.l (sp)+,d7/a5; rts"
+    steps: [{retype_enemy: {slot: 0, to: =spr, hostile: false}}, {if: {player: {health: 0}}, then: [return]}, {add: {flag_number: {low: =w, bits: 8, value: 1}}}, {if: {flag_number: {low: =w, bits: 8, eq: =t1}}, then: [{let: {d0: =d1}}, {goto: {cutscene: Cutscene050, at: ask}}]}, {if: {flag_number: {low: =w, bits: 8, eq: =t2}}, then: [{let: {d0: =d2}}, {goto: {cutscene: Cutscene050, at: ask}}]}, {if: {flag_number: {low: =w, bits: 8, eq: =t3}}, then: [{let: {d0: =d3}}, {goto: {cutscene: Cutscene050, at: ask}}]}, {if: {flag_number: {low: =w, bits: 8, eq: =t4}}, then: [{let: {d0: =d4}}, {goto: {cutscene: Cutscene050, at: ask}}]}, {if: {flag_number: {low: =w, bits: 8, eq: =t5}}, then: [{let: {d0: =d5}}, {goto: {cutscene: Cutscene050, at: ask}}]}, {if: {flag_number: {low: =w, bits: 8, eq: =t6}}, then: [{dialogue: =d6}, {goto: {cutscene: Cutscene050, at: end}}]}, return, {label: ask}, {if: {player: {health: {ne: =hp}}}, then: [{goto: {cutscene: Cutscene050, at: end}}]}, {dialogue: {local: d0}}, {if: {yes_no: true}, then: [return]}, {label: end}, {clear_flag: =f1}, {clear_flag: =f2}, {set: {player: {health: {from: {player: temp_health}}}}}, {hud: health}, {hud: mark}, {hud: refresh}, {redraw: dma}, {set: {player: {special_animation: 0x00}}}, {set: {player: {hurt_timer: 0x00}}}, {set: {player: {pending_hit: 0x00}}}, {set: {playback: {word: 0}}}, {set: {player: {no_rotate: false}}}, {set: {status: {noheal: false}}}, {set: {locks: {no_menu: false}}}, {set: {entity: {slot: 0, behaviour_word: 0x0000}}}, {set: {entity: {slot: 1, behaviour_word: 0x0000}}}, abandon]
+    holes: {spr: hex2, w: flag_byte, t1: dec, t2: dec, t3: dec, t4: dec, t5: dec, t6: dec, d1: dialogue, d2: dialogue, d3: dialogue, d4: dialogue, d5: dialogue, d6: dialogue, hp: hex4, f1: flag, f2: flag}
+  - label: CSA_00B2
+    asm: "move.w #{d1},d0; bsr.w LoadCutsceneDialogue; addi.w #{h},HitBoxXStart(a5); addi.w #{h},HitBoxXEnd(a5); addi.w #{h},HitBoxYStart(a5); addi.w #{h},HitBoxYEnd(a5); addi.w #{h},HitBoxXStart+SPRITE_SIZE(a5); addi.w #{h},HitBoxXEnd+SPRITE_SIZE(a5); addi.w #{h},HitBoxYStart+SPRITE_SIZE(a5); addi.w #{h},HitBoxYEnd+SPRITE_SIZE(a5); lea ZakLaraCutsceneFlyCmds(pc),a0; @C: move.b $1(a0),d7; bmi.s @D; ext.w d7; @S: move.b (a0),d0; add.b d0,d0; ext.w d0; jsr j_CSA_00B2_ZakOnlyFlyUp(pc,d0.w); bsr.w ZakFlapWings; movem.l d7-a0/a5,-(sp); jsr (j_LoadSprites).l; jsr (j_FlushDMACopyQueue).l; movem.l (sp)+,d7-a0/a5; dbf d7,@S; addq.l #2,a0; bra.s @C; @D: move.w #{d2},d0; bra.w LoadCutsceneDialogue"
+    steps: [{dialogue: =d1}, {motion_program: {pair: self, hitbox_offset: =h}}, {dialogue: =d2}]
+    holes: {d1: dialogue, d2: dialogue, h: hex4}
+    data: [{label: ZakLaraCutsceneFlyCmds, key: program, group: 2, step: motion_program}]
+    # The program's routines (the jsr's table and what it reaches) are the motion_program's own:
+    # code the step stands for, not read into it. Any other shape reads CSA_00B2 raw
+    fixed:
+      - label: j_CSA_00B2_ZakOnlyFlyUp
+        asm: "bra.s CSA_00B2_ZakOnlyFlyUp; bra.s CSA_00B2_ZakOnlyMoveNW; bra.s CSA_00B2_MoveUp; bra.s CSA_00B2_MoveSW; bra.s CSA_00B2_MoveNE; bra.s CSA_00B2_MoveSE; bra.s CSA_00B2_MoveNW; bra.s CSA_00B2_FlyUpSE; bra.s CSA_00B2_FlyS; bra.s CSA_00B2_FlyUpSE_Spd2; bra.s CSA_00B2_FlyUpSE_Spd3; @U: addq.w #1,Z+SPRITE_SIZE(a5); addq.w #1,HitBoxZEnd+SPRITE_SIZE(a5); @Z: addq.w #1,Z(a5); addq.w #1,HitBoxZEnd(a5); rts; @NW1: subq.w #1,CentreX(a5); rts; @SW: addq.w #1,CentreY(a5); addq.w #1,CentreY+SPRITE_SIZE(a5); rts; @NE: subq.w #1,CentreY(a5); subq.w #1,CentreY+SPRITE_SIZE(a5); rts; @SE: addq.w #1,CentreX(a5); addq.w #1,CentreX+SPRITE_SIZE(a5); rts; @NW: subq.w #1,CentreX(a5); subq.w #1,CentreX+SPRITE_SIZE(a5); rts; @F1: bsr.s @U; bsr.s @U; bsr.s @SE; bsr.s @SE; bsr.s @SE; bsr.w ZakFlapWings; rts; @FS: bsr.s @SW; bsr.s @SE; bsr.w ZakFlapWings; rts; @F2: bsr.s @F1; bsr.s @U; bsr.s @SE; bsr.s @SE; bsr.w ZakFlapWings; bsr.w ZakFlapWings; bsr.w ZakFlapWings; rts; @F3: bsr.s @F2; bsr.s @U; bsr.s @SE; bsr.s @SE; bsr.w ZakFlapWings; bsr.w ZakFlapWings; bsr.w ZakFlapWings; rts"
+
+# EndingSequence's coin loop (at _endLoop), read into the ending step's coin_gold: the gold each
+# frame of the coin shower adds (ENABLE_GOLD_COUNT), and whether the counter shows it (REFRESH_GOLD_CTR)
+Ending:
+  - asm: "@L: bsr.w _quakeStep; bsr.w _updateCoins; move.w #{n},d0; jsr (AddGold).l; jsr (j_QueuePartialHUDTilemapDMA).l; jsr (j_FlushDMACopyQueue).l; bsr.w _coinsEndCheck; bra.w @L"
+    coin_gold: {amount: =n, add: true}
+    holes: {n: dec}
+  - asm: "@L: bsr.w _quakeStep; bsr.w _updateCoins; move.w #{n},d0; jsr (j_FlushDMACopyQueue).l; bsr.w _coinsEndCheck; bra.w @L"
+    coin_gold: {amount: =n, add: false}
+    holes: {n: dec}
+  - asm: "@L: bsr.w _quakeStep; bsr.w _updateCoins; jsr (j_FlushDMACopyQueue).l; bsr.w _coinsEndCheck; bra.w @L"
+    coin_gold: none

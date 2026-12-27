@@ -1,0 +1,330 @@
+# The item handlers' templates' patterns, one per code shape (gen_item_use_templates.py), keyed by
+# the shape's first handler (Pre000: item 0's pre-use handler, Post027: item 27's post-use
+# handler; Pre032-FIX_WHISTLE_CHECK: the shape without the lines under that build option). Each
+# gives:
+#   ids:       the handlers of that shape (checked against the code)
+#   pattern:   the pass as items/use/ItemNNN.yaml holds it under Pre or Post (docs/assets_format.md),
+#              in its normal form, with holes as the conditions' (condition_templates.yaml): "=name",
+#              "${name}" (a number in a name: "Room${r1}"). A status set is written as the list of its
+#              bits ({status: [1]} for {status: {confusion: false}}): the reader turns one into the other.
+#   read, write, where: as the conditions'. A value the code holds fixed is written fixed (write) and
+#              read back fixed, so a value the code can't hold is refused.
+
+Pre000:
+  ids: [Pre000]
+  pattern: |
+    Do:
+      - call: {helper: ekeeke_heal}
+      - consume
+      - sound: =snd1
+      - succeed
+
+Pre018:
+  ids: [Pre018]
+  read: [[bits, "1<<bit1"]]
+  write: [[bit1, "log2(bits)"]]
+  where:
+    - ["bits>=1&&bits<=128&&(bits&(bits-1))==0", "tests one bit of g_PlayerStatus (btst #n,d0): any_bits must be one bit"]
+  pattern: |
+    Do:
+      - require: {player: {status: {any_bits: =bits}}}
+      - consume
+      - set: {status: [0]}
+      - sound: =snd1
+      - succeed
+
+Pre019:
+  ids: [Pre019]
+  pattern: |
+    Do:
+      - if: [{flags: {clear: [=f1]}}, {room: "Room${r1}"}]
+        then: [{set_flag: =f2}]
+        else: [{require: any_hostile_enemies}]
+      - consume
+      - queue_gaia_attack
+      - succeed
+
+Pre020:
+  ids: [Pre020]
+  pattern: |
+    Do:
+      - set: {golden_statue_timer: =tm1}
+      - consume
+      - succeed
+
+Pre021:
+  ids: [Pre021, Pre028]
+  read: [[bits, "1<<bit1"]]
+  write: [[bit1, "log2(bits)"]]
+  where:
+    - ["bits>=1&&bits<=128&&(bits&(bits-1))==0", "tests one bit of g_PlayerStatus (btst #n,d0): any_bits must be one bit"]
+    - ["k1>=0&&k1<=4", "clears one status bit (0-4)"]
+  pattern: |
+    Do:
+      - require: {player: {status: {any_bits: =bits}}}
+      - consume
+      - set: {status: [=k1]}
+      - sound: =snd1
+      - succeed
+
+Pre024:
+  ids: [Pre024, Pre048]
+  pattern: |
+    Do:
+      - succeed
+
+Pre026:
+  ids: [Pre026]
+  pattern: |
+    Do:
+      - require: {lantern: unlit}
+      - light_room
+      - succeed
+
+Pre027:
+  ids: [Pre027]
+  pattern: |
+    Do:
+      - require: [{room: "Room${r1}"}, {player: {y: {max: =y1}}}]
+      - succeed: post
+
+Pre032:
+  ids: [Pre032]
+  read: [[xmax, "sub1+c1-1"], [ymax, "sub2+c2-1"]]
+  write: [[c1, "xmax-sub1+1"], [c2, "ymax-sub2+1"]]
+  where:
+    - ["xmax>=sub1&&ymax>=sub2&&xmax<=255&&ymax<=255", "tests a cell range the code holds as (x - low) < count (low must not be past high)"]
+  pattern: |
+    Do:
+      - require: [{room: "Room${r1}"}, {player: {x: [=sub1, =xmax], y: [=sub2, =ymax]}}, {flags: {clear: [=f1]}}]
+      - succeed: post
+
+Pre032-FIX_WHISTLE_CHECK:
+  ids: [Pre032-FIX_WHISTLE_CHECK]
+  read: [[xmax, "sub1+c1-1"], [ymax, "sub2+c2-1"]]
+  write: [[c1, "xmax-sub1+1"], [c2, "ymax-sub2+1"]]
+  where:
+    - ["xmax>=sub1&&ymax>=sub2&&xmax<=255&&ymax<=255", "tests a cell range the code holds as (x - low) < count (low must not be past high)"]
+  pattern: |
+    Do:
+      - require: [{room: "Room${r1}"}, {player: {x: [=sub1, =xmax], y: [=sub2, =ymax]}}]
+      - succeed: post
+
+Pre036:
+  ids: [Pre036]
+  pattern: |
+    Do:
+      - consume
+      - succeed
+
+Pre039:
+  ids: [Pre039]
+  pattern: |
+    Do:
+      - fail
+
+Pre041:
+  ids: [Pre041]
+  read: [[w, "k3+1"]]
+  write: [[k3, "w-1"]]
+  pattern: |
+    Do:
+      - require: {flags: {clear: [=f1]}}
+      - set_flag: =f1
+      - drain_health_for_gold: {step: =sub1, gold: =k2, floor: =k1, sound: =snd1, wait: =w}
+      - succeed
+
+Pre043:
+  ids: [Pre043]
+  read: [[xmax, "sub1+c1-1"], [ymax, "sub2+c2-1"]]
+  write: [[c1, "xmax-sub1+1"], [c2, "ymax-sub2+1"]]
+  where:
+    - ["xmax>=sub1&&ymax>=sub2&&xmax<=255&&ymax<=255", "tests a cell range the code holds as (x - low) < count (low must not be past high)"]
+  pattern: |
+    Do:
+      - require: [{room: "Room${r1}"}, {player: {x: [=sub1, =xmax], y: [=sub2, =ymax], floor: =fh1}}, {flags: {clear: [=f1]}}]
+      - succeed: post
+
+Pre044:
+  ids: [Pre044]
+  read: [[m7, "c1-1"], [m11, "c2-1"], [plus, "0-sub1"]]
+  write: [[c1, "m7+1"], [c2, "m11+1"], [sub1, "0-plus"]]
+  where:
+    - ["c1>=1&&c2>=1", "tests roll < n (cmpi.b #n,d7; bcs.s): max must be 0 or more"]
+  pattern: |
+    Do:
+      - message: =k1
+      - let: {roll: {random: =rnd1}}
+      - if: {local: roll, max: =m7}
+        then:
+          - inflict: {local: roll, mask: =m1}
+        else:
+          - if: {local: roll, max: =m11}
+            then:
+              - health: {add: =k2}
+            else:
+              - set_item: {item: {table: bonus, index: {local: roll, plus: =plus}}, count: =q1}
+      - consume
+      - succeed
+    Data:
+      bonus: [=t1, =t2, =t3, =t4, =t5, =t6, =t7, =t8, =t9, =t9]
+
+Pre045:
+  ids: [Pre045]
+  pattern: |
+    Do:
+      - health: {add: =k1}
+      - consume
+      - sound: =snd1
+      - succeed
+
+Pre046:
+  ids: [Pre046]
+  where:
+    - ["k1<k2&&k2<k3&&k3<=4&&k1>=0", "clears three status bits (0-4), each once, in order"]
+  pattern: |
+    Do:
+      - require: {player: {status: {any_bits: =m1}}}
+      - set: {status: [=k1, =k2, =k3]}
+      - consume
+      - sound: =snd1
+      - succeed
+
+Pre047:
+  ids: [Pre047]
+  read: [[x1, "c1>>8"], [y1, "c1&255"], [x1max, "(c1>>8)+1"], [y1max, "(c1&255)+1"], [x2max, "c2+1"], [y2, "c3+1"], [y2max, "c3+2"]]
+  write: [[c1, "x1*256+y1"], [m1, "0xFEFE"], [m2, "0xFE"], [m3, "0xFE"], [c3, "y2-1"]]
+  where:
+    - ["x1%2==0&&y1%2==0&&x1max==x1+1&&y1max==y1+1", "tests a 2x2 cell square the code holds as (x:y & $FEFE) = even x:y"]
+    - ["c2%2==0&&x2max==c2+1&&(y2-1)%2==0&&y2max==y2+1&&y2>=1", "tests a 2x2 cell square the code holds as x & $FE = even x and (y - 1) & $FE = even y - 1"]
+  pattern: |
+    Do:
+      - if: {room: "Room${r1}"}
+        then:
+          - require: {player: {x: [=x1, =x1max], y: [=y1, =y1max]}}
+          - require: {flags: {clear: [=f1]}}
+          - set_flag: =f1
+          - consume
+          - succeed
+        else:
+          - require: [{room: "Room${r2}"}, {player: {x: [=c2, =x2max], y: [=y2, =y2max]}}]
+          - require: {flags: {clear: [=f2]}}
+          - set_flag: =f2
+          - consume
+          - succeed
+
+Pre049:
+  ids: [Pre049]
+  where:
+    - ["y1<=y2", "tests a range (low must not be past high)"]
+  pattern: |
+    Do:
+      - require: [{flags: {clear: [=f1]}}, {room: "Room${r1}"}, {player: {x: {max: =x1}, y: [=y1, =y2]}}]
+      - succeed: post
+
+Pre050:
+  ids: [Pre050]
+  write: [[m1, "0x3F"]]
+  pattern: |
+    Do:
+      - require: {player: {ground_type: {min: =c1}}}
+      - if: {player: {ground_type: {min: =c2}}}
+        then:
+          - require: [{player: {ground_type: {one_of: [=c3, =c4]}}}, {locked_door: unlockable}]
+      - consume
+      - succeed: post
+
+Pre053:
+  ids: [Pre053]
+  pattern: |
+    Do:
+      - require: life_stock_nearby
+      - succeed
+
+Pre054:
+  ids: [Pre054]
+  pattern: |
+    Do:
+      - consume
+      - succeed: post
+
+Post027:
+  ids: [Post027]
+  pattern: |
+    Do:
+      - set_flag: =f1
+
+Post032:
+  ids: [Post032]
+  read: [[w1, "k1+1"], [cx, "x1>>8"], [cy, "x1&255"]]
+  write: [[k1, "w1-1"], [x1, "cx*256+cy"], [snd3, "0xFFFF"]]
+  pattern: |
+    Do:
+      - sound: =snd1
+      - wait: =w1
+      - let: {spot: {player: position}}
+      - set: {room: "Room${r1}"}
+      - set: {player: {cell: [=cx, =cy], no_draw: true}}
+      - set_flag: =f1
+      - fade: {out: dark}
+      - load_room: {display: fade_in, bell: true}
+      - sound: =snd2
+      - dialogue: =k2
+      - set: {room: "Room${r2}"}
+      - set: {player: {position: {local: spot}, no_draw: false}}
+      - clear_flag: =f2
+      - fade: {out: dark}
+      - load_room: {display: fade_in, bell: true}
+      - restart_bgm
+      - set_flag: =f3
+
+Post043:
+  ids: [Post043]
+  pattern: |
+    Do:
+      - set_flag: =f1
+      - set_flag: =f2
+
+Post049:
+  ids: [Post049]
+  read: [[n1, "k1/8-1"], [w, "k2+1"], [n2, "k3/8-1"]]
+  write: [[k1, "(n1+1)*8"], [k2, "w-1"], [k3, "(n2+1)*8"]]
+  where:
+    - ["k1%8==0&&k1>=8&&k3%8==0&&k3>=8", "names a tile swap as (n + 1) * 8 (DoTileSwap)"]
+  pattern: |
+    Do:
+      - sound: =snd1
+      - tile_swap: =n1
+      - wait: =w
+      - tile_swap: =n2
+      - set_flag: =f1
+
+Post050:
+  ids: [Post050]
+  write: [[m1, "0x3F"]]
+  where:
+    - ["sub1>=1", "unlocks the door tile swap ground_type - n, n at least 1 (0 is the sprite door's form)"]
+  pattern: |
+    Do:
+      - sound: =snd1
+      - if: {player: {ground_type: {one_of: [=c1, =c2]}}}
+        then:
+          - unlock_door: sprite
+        else:
+          - unlock_door: {tileswap: "player.ground_type-${sub1}"}
+          - set: {player: {ground_height: from_heightmap}}
+
+Post054:
+  ids: [Post054]
+  pattern: |
+    Do:
+      - let: {roll: {random: =rnd1}}
+      - if: {local: roll, mask: 0xFF, eq: 0}
+        then:
+          - dialogue: =k4
+          - set: {player: {health: =hp1}}
+          - set_item: {item: =k5, count: =q2}
+        else:
+          - dialogue: =k1
+          - set_item: {item: =k2, count: =q1}
+          - health: {add: =k3}

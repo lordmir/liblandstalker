@@ -28,7 +28,8 @@ const std::unordered_map<Palette::Type, std::vector<bool>> LOCKED_ENTRIES =
 								  false, false, false, false, false, false, false,  true}},
 	{Palette::Type::PROJECTILE,  { true,  true,  true,  true,  true,  true,  true,  true,
 								  false, false,  true,  true,  true,  true,  true,  true}},
-	{Palette::Type::PROJECTILE2, { true,  true,  true,  true, false, false, false, false,
+	// (CB12B) LoadPal3Low's colours: CRAM $64 on (line 3's colours 2-5, g_Pal3Base+4 on)
+	{Palette::Type::PROJECTILE2, { true,  true, false, false, false, false,  true,  true,
 								   true,  true,  true,  true,  true,  true,  true,  true}},
 	{Palette::Type::SWORD,       { true,  true,  true,  true,  true,  true,  true,  true,
 								   true,  true,  true,  true,  true, false, false,  true}},

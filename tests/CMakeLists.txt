@@ -100,3 +100,76 @@ target_include_directories(view_masks_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/
 target_link_libraries(view_masks_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
 gtest_discover_tests(view_masks_tests)
+
+# The input playback table (entities/input_playback.yaml, InputPlayback.h): its bytes as the game
+# reads them, the strict YAML and its round trip; each release's table and uses
+# (SpriteData::GetInputPlaybackUses) from its ROM's bytes and code or its disassembly's, patched
+# code read or refused, the table written back into a ROM and a disassembly (the US one, copied),
+# uses that differ from the code's refused, on the ROMs and .asm main files given as arguments, or
+# in LANDSTALKER_BEHAVIOUR_ROMS, or LANDSTALKER_ROM_PATH; skipped otherwise.
+add_executable(input_playback_tests test_input_playback.cpp)
+target_include_directories(input_playback_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(input_playback_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+gtest_discover_tests(input_playback_tests)
+
+# Item use (items/use/ItemNNN.yaml, items/item_use.yaml, ItemUse.h, ItemUseCode.h): the strict YAML
+# and its contexts; each release's handlers and module read by code shape (the whistle's
+# FIX_WHISTLE_CHECK test where the release has it), value edits written back into a ROM and read
+# back, structural edits refused; the disassembly read as its ROM and written back by splicing, on
+# the ROMs and .asm main files given as arguments, or in LANDSTALKER_BEHAVIOUR_ROMS, or
+# LANDSTALKER_ROM_PATH; skipped otherwise.
+add_executable(item_use_tests test_item_use.cpp)
+target_include_directories(item_use_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(item_use_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+gtest_discover_tests(item_use_tests)
+
+# Friday's overlay animation (entities/friday.yaml, SpriteData::GetFridayRules): each release's
+# values read from UpdateFridayAnimation's code by shape, the same in all six, and its 15 paths; the
+# strict YAML's round trip and refusals; edits written into a ROM and a disassembly (the first given,
+# copied) and read back, only the changed operands; patched code refused, naming the routine, on the
+# ROMs and .asm main files given as arguments, or in LANDSTALKER_BEHAVIOUR_ROMS; skipped otherwise.
+add_executable(friday_tests test_friday.cpp)
+target_include_directories(friday_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(friday_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+gtest_discover_tests(friday_tests)
+
+# Cutscenes (cutscenes/CutsceneNNN.yaml, cutscenes/helpers.yaml, Cutscenes.h, CutsceneCode.h): the
+# strict YAML and its checks; each release's 347 handlers and their helpers read by statement
+# templates with no Raw, the releases' differences (the ending's coins and pose target, the
+# Armlet's hidden entities), value edits written back into a ROM and read back, structural edits
+# refused, ScriptData's cutscene data; the disassembly read as its ROM and written back by
+# splicing, on the ROMs and .asm main files given as arguments, or in LANDSTALKER_BEHAVIOUR_ROMS,
+# or LANDSTALKER_ROM_PATH; skipped otherwise.
+add_executable(cutscene_tests test_cutscenes.cpp)
+target_include_directories(cutscene_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(cutscene_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+gtest_discover_tests(cutscene_tests)
+
+# The dialogue scripts (dialogue/*.yaml, Dialogue.h, DialogueCode.h): the strict YAML, its round trip
+# and Check's refusals; each release's blob, tables, functions, progress lists and rules read from
+# its ROM and its disassembly (equal, no Raw code), value edits written into a ROM and a
+# disassembly and read back, structural edits refused on the ROM and written whole into the
+# disassembly, on the ROMs and .asm main files given as arguments, or in LANDSTALKER_BEHAVIOUR_ROMS;
+# skipped otherwise. With LANDSTALKER_DISASM_BUILD (a scratch folder) and wine, the archive form is
+# re-emitted and assembled into each release's ROM.
+add_executable(dialogue_tests test_dialogue.cpp)
+target_include_directories(dialogue_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(dialogue_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+gtest_discover_tests(dialogue_tests)
+
+# The enemy AI's ported modules (entities/enemy_ai/<Module>.yaml and .lua, EnemyAi.h): the schemas,
+# the strict params files and their refusals, the canonical bodies and the edited-body check; each
+# release's values read through the templates (the same in all six), value edits written into a
+# ROM and a disassembly (the first given, copied) and read back, only the changed operands; patched
+# code refused naming the routine, the address or line and the first line that differs, on the ROMs
+# and .asm main files given as arguments, or in LANDSTALKER_BEHAVIOUR_ROMS; skipped otherwise.
+add_executable(enemy_ai_tests test_enemy_ai.cpp)
+target_include_directories(enemy_ai_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(enemy_ai_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+gtest_discover_tests(enemy_ai_tests)

@@ -1,4 +1,5 @@
 #include <landstalker/main/ScriptData.h>
+#include "CodeShape.h"
 #include <landstalker/behaviours/ConditionCode.h>
 #include <landstalker/rooms/RoomActionCode.h>
 
@@ -8,11 +9,26 @@
 #include <landstalker/misc/Labels.h>
 #include <landstalker/misc/Utils.h>
 
+#include <fstream>
 #include <set>
+#include <sstream>
 
 namespace Landstalker {
 
 namespace {
+
+// A file's text, or empty if there is none
+std::string ReadText(const std::filesystem::path& path)
+{
+	if (!std::filesystem::exists(path))
+	{
+		return std::string();
+	}
+	std::ifstream in(path, std::ios::binary);
+	std::stringstream ss;
+	ss << in.rdbuf();
+	return ss.str();
+}
 
 // The conditions as code: their names aside, which are the trigger_action labels (ConditionCode.h)
 std::optional<Conditions::ConditionMap> WithoutNames(const std::optional<Conditions::ConditionMap>& conditions)
@@ -102,6 +118,9 @@ ScriptData::ScriptData(const std::filesystem::path& asm_file)
 	{
 		throw std::runtime_error(std::string("Unable to load item use handlers from \'") + asm_file.string() + '\'');
 	}
+	AsmLoadItemUseData();
+	AsmLoadCutsceneData();
+	AsmLoadDialogueData();
 	if (!AsmLoadItemArticles())
 	{
 		throw std::runtime_error(std::string("Unable to load item articles from \'") + m_item_articles_filename.string() + '\'');
@@ -121,6 +140,131 @@ ScriptData::ScriptData(const std::filesystem::path& asm_file)
 	InitCache();
 }
 
+namespace
+{
+// FindShopForRoom (code/scripthandling/shops/shoppricing.asm)
+const CodeShape::Shape& FindShopShape()
+{
+	static const CodeShape::Shape shape{ "FindShopForRoom", "code/scripthandling/shops/shoppricing.asm", RomLabels::Actions::FIND_SHOP_CODE, {
+		{ "48a7 c000",                          "movem.w", { "d0-d1", "-(sp)" } },
+		{ "3039 00ff 1206",                     "move.w",  { "(g_OriginalRoom).l", "d0" } },
+		{ "43fa 001c",                          "lea",     { "ShopScript(pc)", "a1" } },
+		{ "3211",                               "move.w",  { "(a1)", "d1" } },
+		{ "6d10",                               "blt.s",   { "_fsrNone" } },
+		{ "b240",                               "cmp.w",   { "d0", "d1" } },
+		{ "6706",                               "beq.s",   { "_fsrDone" } },
+		{ "43e9 000e",                          "lea",     { "$E(a1)", "a1" } },
+		{ "60f2",                               "bra.s",   { "_fsrScan" } },
+		{ "4c9f 0003",                          "movem.w", { "(sp)+", "d0-d1" } },
+		{ "4e75",                               "rts",     {  } },
+		{ "003c 0001",                          "ori",     { "#$01", "ccr" } },
+		{ "60f4",                               "bra.s",   { "_fsrDone" } },
+	}, {  } };
+	return shape;
+}
+
+// A ShopScript record's size, and the most records a table is read for (the room words are
+// below $8000; the table ends at a negative one)
+constexpr uint32_t SHOP_SCRIPT_RECORD_SIZE = 14;
+constexpr std::size_t SHOP_SCRIPT_MAX_RECORDS = 0x400;
+// FindShopForRoom's lea ShopScript(pc),a1: where in its code, and its opcode
+constexpr uint32_t FIND_SHOP_LEA_AT = 10;
+constexpr uint16_t LEA_PC_A1 = 0x43FA;
+
+// RunShopSpecialItemScript (code/scripthandling/shops/shopactions.asm): the special items' table
+// its lea points at, the first record whose item is the shop item's and whose room is any (a
+// negative word) or g_OriginalRoom; it runs that record's word at the event's column
+const CodeShape::Shape& SpecialItemsShape()
+{
+	static const CodeShape::Shape shape{ "RunShopSpecialItemScript", "code/scripthandling/shops/shopactions.asm", RomLabels::Actions::SPECIAL_ITEMS_CODE, {
+		{ "48e7 c080",                           "movem.l", { "d0-d1/a0", "-(sp)" } },
+		{ "6100 0174",                           "bsr.w",   { "GetItemShopSellPrice" } },
+		{ "41fa 0038",                           "lea",     { "ShopSpecialItemsScript(pc)", "a0" } },
+		{ "1210",                                "move.b",  { "(a0)", "d1" } },
+		{ "6d2c",                                "blt.s",   { "_rssNone" } },
+		{ "b200",                                "cmp.b",   { "d0", "d1" } },
+		{ "660e",                                "bne.s",   { "_rssSkip" } },
+		{ "3228 0002",                           "move.w",  { "$2(a0)", "d1" } },
+		{ "6d12",                                "blt.s",   { "_rssRun" } },
+		{ "b279 00ff 1206",                      "cmp.w",   { "(g_OriginalRoom).l", "d1" } },
+		{ "670a",                                "beq.s",   { "_rssRun" } },
+		{ "4241",                                "clr.w",   { "d1" } },
+		{ "1228 0001",                           "move.b",  { "$1(a0)", "d1" } },
+		{ "d0c1",                                "adda.w",  { "d1", "a0" } },
+		{ "60e0",                                "bra.s",   { "_rssRecord" } },
+		{ "3030 2000",                           "move.w",  { "(a0,d2.w)", "d0" } },
+		{ "6100 08??",                           "bsr.w",   { "RunTextCmd" } },
+		{ "8040",                                "or.w",    { "d0", "d0" } },
+		{ "4cdf 0103",                           "movem.l", { "(sp)+", "d0-d1/a0" } },
+		{ "4e75",                                "rts",     {  } },
+		{ "003c 0001",                           "ori",     { "#$01", "ccr" } },
+		{ "60f4",                                "bra.s",   { "_rssDone" } },
+	}, {  } };
+	return shape;
+}
+
+// RunShopSpecialItemScript's lea ShopSpecialItemsScript(pc),a0: where in its code, and its opcode;
+// a special record's head (item byte, length byte, room word) and the most records read
+constexpr uint32_t SPECIAL_ITEMS_LEA_AT = 8;
+constexpr uint16_t LEA_PC_A0 = 0x41FA;
+constexpr uint32_t SPECIAL_ITEM_HEAD_SIZE = 4;
+constexpr std::size_t SPECIAL_ITEMS_MAX_RECORDS = 0x400;
+
+// The routines the shop tables' code words jump to, by the disassembly's label (each a
+// RomOffsets address, RomLabels::Actions::SHOP_CODE_PREFIX + label)
+const std::vector<std::string>& ShopCodeLabels()
+{
+	static const std::vector<std::string> labels = {
+		"ShopPrice_01", "Shop_01", "CS_NULL", "ShopPrice_02", "Shop_02", "ShopPrice_03", "Shop_03", "ShopPrice_04",
+		"Shop_04", "ShopPrice_05", "Shop_05", "ShopPrice_06", "Shop_06", "ShopEnter_07", "ShopLeave_07", "ShopPrice_07",
+		"Shop_07", "ShopSteal_07", "ShopLeave_08", "ShopPrice_08", "Shop_08", "HandleInnStay", "HandleMap", "ShopMap_07",
+		"ShopConfirmMap_07", "HandleSpellbook", "GainItem", "HandleStatusCure", "HandleIdentifyRecordBook",
+		"HandleRecordBookUse", "HandleRecordBookTheft", "RequestGameSaveMsg", "InitiateGameSaveMsg", "GameSaveCompleteMsg",
+		"GameSaveRefusedMsg", "RequestGameContinueMsg", "ConfirmGameContinueMsg", "ConfirmGameStopMsg",
+	};
+	return labels;
+}
+
+// A table word as RunTextCmd runs it from base: odd, the script line at base + word - 1 (a
+// ScriptID: its index in the script); even, the code at base + word (a ScriptJump: its label).
+// nullopt if it is neither a line of the script nor a routine this library knows.
+std::optional<ScriptTable::Action> DecodeShopWord(const Rom& rom, uint32_t base, uint16_t word)
+{
+	const int64_t target = static_cast<int64_t>(base) + static_cast<int16_t>(word & 0xFFFE);
+	if (word & 1)
+	{
+		const auto script = rom.get_section(RomLabels::Script::SCRIPT_SECTION);
+		if (target < script.begin || target >= script.end || ((target - script.begin) & 1) != 0)
+		{
+			return std::nullopt;
+		}
+		return ScriptTable::Action(static_cast<uint16_t>((target - script.begin) / 2));
+	}
+	for (const auto& label : ShopCodeLabels())
+	{
+		const auto address = RomOffsets::GetAddress(RomLabels::Actions::SHOP_CODE_PREFIX + label, rom.get_region());
+		if (address && *address == target)
+		{
+			return ScriptTable::Action(label);
+		}
+	}
+	return std::nullopt;
+}
+
+// Where a pc-relative lea in code shape's routine points: its opcode at code + at, then its
+// displacement
+uint32_t LeaTarget(const Rom& rom, const CodeShape::Shape& shape, uint32_t at, uint16_t opcode)
+{
+	CodeShape::ReadRom(rom, shape);
+	const uint32_t lea = rom.get_section(shape.address).begin + at;
+	if (rom.read<uint16_t>(lea) != opcode)
+	{
+		throw std::logic_error(shape.routine + "'s lea isn't where this library looks");
+	}
+	return lea + 2 + static_cast<int16_t>(rom.read<uint16_t>(lea + 2));
+}
+} // namespace
+
 ScriptData::ScriptData(const Rom& rom)
 	: DataManager("Script Data", rom),
 	  m_is_asm(false)
@@ -136,7 +280,129 @@ ScriptData::ScriptData(const Rom& rom)
 	}
 	RomLoadConditions(rom);
 	RomLoadRoomActionList(rom);
+	RomLoadItemUseData(rom);
+	RomLoadCutsceneData(rom);
+	RomLoadShopTables(rom);
+	RomLoadDialogueData(rom);
 	InitCache();
+}
+
+bool ScriptData::RomLoadShopTables(const Rom& rom)
+{
+	// The table FindShopForRoom scans (its lea's target: records of 14 bytes up to a negative room
+	// word, each the room, the price modifiers and five words from ShopScript), and the special
+	// items' RunShopSpecialItemScript scans (its lea's: records of their own length, up to a
+	// negative item byte, each the item, the length, the room and words from the record's start;
+	// a last word that is neither a script line nor known code is the record's data). Code that
+	// isn't the stock routines has no tables (nothing here fails the load).
+	m_shoptable = std::make_shared<std::vector<ScriptTable::Shop>>();
+	m_itemtable = std::make_shared<std::vector<ScriptTable::Item>>();
+	m_shop_tables_error.clear();
+	try
+	{
+		const auto word = [&](uint32_t at)
+		{
+			if (at + 2 > rom.size())
+			{
+				throw std::runtime_error(StrPrintf("the shop tables run past the ROM's end at $%06X", at));
+			}
+			return rom.read<uint16_t>(at);
+		};
+		const uint32_t shops = LeaTarget(rom, FindShopShape(), FIND_SHOP_LEA_AT, LEA_PC_A1);
+		for (uint32_t at = shops; ; at += SHOP_SCRIPT_RECORD_SIZE)
+		{
+			if (m_shoptable->size() > SHOP_SCRIPT_MAX_RECORDS)
+			{
+				throw std::runtime_error(StrPrintf("ShopScript at $%06X has no end", shops));
+			}
+			const uint16_t room = word(at);
+			if (room & 0x8000)
+			{
+				break;
+			}
+			ScriptTable::Shop shop;
+			shop.room = room;
+			shop.markup = static_cast<uint8_t>(word(at + 2) >> 8);
+			shop.lifestock_markup = static_cast<uint8_t>(word(at + 2) & 0xFF);
+			for (std::size_t i = 0; i < shop.actions.size(); ++i)
+			{
+				const uint32_t where = at + 4 + static_cast<uint32_t>(i) * 2;
+				const auto action = DecodeShopWord(rom, shops, word(where));
+				if (!action)
+				{
+					throw std::runtime_error(StrPrintf("ShopScript's word at $%06X is neither a script line nor known code", where));
+				}
+				shop.actions[i] = *action;
+			}
+			m_shoptable->push_back(shop);
+		}
+		const uint32_t items = LeaTarget(rom, SpecialItemsShape(), SPECIAL_ITEMS_LEA_AT, LEA_PC_A0);
+		for (uint32_t at = items; ; )
+		{
+			if (m_itemtable->size() > SPECIAL_ITEMS_MAX_RECORDS)
+			{
+				throw std::runtime_error(StrPrintf("ShopSpecialItemsScript at $%06X has no end", items));
+			}
+			const uint16_t head = word(at);
+			if (head & 0x8000)
+			{
+				break;
+			}
+			const uint8_t length = static_cast<uint8_t>(head & 0xFF);
+			if (length < SPECIAL_ITEM_HEAD_SIZE || (length & 1) != 0)
+			{
+				throw std::runtime_error(StrPrintf("ShopSpecialItemsScript's record at $%06X has a length of %d", at, length));
+			}
+			ScriptTable::Item item;
+			item.item = static_cast<uint8_t>(head >> 8);
+			item.shop = word(at + 2);
+			for (uint32_t offset = SPECIAL_ITEM_HEAD_SIZE; offset < length; offset += 2)
+			{
+				const auto action = DecodeShopWord(rom, at, word(at + offset));
+				if (action)
+				{
+					item.actions.push_back(*action);
+				}
+				else if (offset + 2 == length)
+				{
+					item.other = word(at + offset);
+				}
+				else
+				{
+					throw std::runtime_error(StrPrintf("ShopSpecialItemsScript's word at $%06X is neither a script line nor known code", at + offset));
+				}
+			}
+			m_itemtable->push_back(item);
+			at += length;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		m_shoptable->clear();
+		m_itemtable->clear();
+		m_shop_tables_error = e.what();
+	}
+	m_shoptable_orig = std::make_shared<std::vector<ScriptTable::Shop>>(*m_shoptable);
+	m_itemtable_orig = std::make_shared<std::vector<ScriptTable::Item>>(*m_itemtable);
+	return true;
+}
+
+std::vector<uint16_t> ScriptData::GetShopScriptRooms() const
+{
+	std::vector<uint16_t> rooms;
+	if (m_shoptable)
+	{
+		for (const auto& shop : *m_shoptable)
+		{
+			rooms.push_back(shop.room);
+		}
+	}
+	return rooms;
+}
+
+const std::string& ScriptData::GetShopTablesError() const
+{
+	return m_shop_tables_error;
 }
 
 void ScriptData::UseAssemblyPaths(const std::filesystem::path& source)
@@ -166,6 +432,29 @@ bool ScriptData::Save(const std::filesystem::path& dir)
 		};
 		RoomActions::WriteAsm({ read(m_room_actions1_filename), read(m_room_actions2_filename) }, *m_room_action_list, m_defines,
 			m_big_tree_count_target);
+	}
+	if (m_is_asm && CutsceneDataChanged())
+	{
+		// One writer of the cutscene files (AsmSaveCutsceneActions): refused here, before any file
+		// is written, as values the code can't hold are
+		if (m_cutscene_actions && m_cutscene_actions_orig && m_cutscene_actions->IsValid() && *m_cutscene_actions != *m_cutscene_actions_orig)
+		{
+			throw std::runtime_error("The cutscenes changed both as data (cutscenes) and as text: save one change before making the other");
+		}
+		Cutscenes::WriteAsm(ReadCutsceneAsmFiles(), *m_cutscene_data, m_defines,
+			ItemUse::ReadBuildOptions(ReadText(GetAsmFilename()), ReadText(GetBasePath() / "build.yaml"), GetAsmFilename().filename().string()));
+	}
+	if (m_is_asm && ItemUseDataChanged())
+	{
+		// One writer of the item-use files (AsmSaveItemUse): refused here, before any file is
+		// written, as data the code can't hold is
+		if (ItemUseTableChanged())
+		{
+			throw std::runtime_error("The item-use handlers changed both as data (items/use) and as text: save one change before "
+				"making the other");
+		}
+		ItemUse::WriteAsm(ReadItemUseAsmFiles(), GetItemUseAsmPaths(), *m_item_use_data, m_defines,
+			ItemUse::ReadBuildOptions(ReadText(GetAsmFilename()), ReadText(GetBasePath() / "build.yaml"), GetAsmFilename().filename().string()));
 	}
 	std::filesystem::path directory = dir;
 	if (std::filesystem::exists(directory) && std::filesystem::is_regular_file(directory))
@@ -278,6 +567,14 @@ bool ScriptData::HasBeenModified() const
 	{
 		return true;
 	}
+	if (ItemUseDataChanged())
+	{
+		return true;
+	}
+	if (CutsceneDataChanged())
+	{
+		return true;
+	}
 	if (m_is_asm && m_item_use && m_item_use_orig
 		&& *m_item_use != *m_item_use_orig)
 	{
@@ -315,6 +612,8 @@ void ScriptData::RefreshPendingWrites(const Rom& rom)
 	}
 	RomPrepareInjectConditions(rom);
 	RomPrepareInjectRoomActionList(rom);
+	RomPrepareInjectItemUseData(rom);
+	RomPrepareInjectCutsceneData(rom);
 }
 
 std::wstring ScriptData::GetScriptEntryDisplayName(int script_id)
@@ -898,6 +1197,314 @@ bool ScriptData::AsmLoadRoomActionList()
 	return true;
 }
 
+const std::optional<ItemUse::ItemUseData>& ScriptData::GetItemUseData() const
+{
+	return m_item_use_data;
+}
+
+const std::string& ScriptData::GetItemUseDataError() const
+{
+	return m_item_use_data_error;
+}
+
+bool ScriptData::SetItemUseData(const ItemUse::ItemUseData& data, std::string* error)
+{
+	try
+	{
+		for (const auto& [id, e] : data.entries)
+		{
+			ItemUse::Check(e, ItemUse::GetFileName(id), &data.module);
+		}
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		return false;
+	}
+	m_item_use_data = data;
+	return true;
+}
+
+std::map<std::string, std::string> ScriptData::GetItemUseYaml(const ItemUse::Names& names) const
+{
+	if (!m_item_use_data)
+	{
+		return {};
+	}
+	return ItemUse::AllToYaml(*m_item_use_data, names);
+}
+
+bool ScriptData::ApplyItemUseYaml(const std::map<std::string, std::string>& files, const ItemUse::RoomNames& rooms, std::string* error)
+{
+	try
+	{
+		return SetItemUseData(ItemUse::AllFromYaml(files, rooms), error);
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		return false;
+	}
+}
+
+bool ScriptData::ItemUseDataChanged() const
+{
+	return m_item_use_data && m_item_use_data != m_item_use_data_orig;
+}
+
+bool ScriptData::ItemUseTableChanged() const
+{
+	return m_item_use && m_item_use_orig && m_item_use->IsValid() && *m_item_use != *m_item_use_orig;
+}
+
+bool ScriptData::RomLoadItemUseData(const Rom& rom)
+{
+	// A ROM whose module differs from what this library reads has no item-use data: the load goes on
+	m_item_use_data.reset();
+	m_item_use_data_error.clear();
+	try
+	{
+		m_item_use_data = ItemUse::ReadRom(rom);
+	}
+	catch (const std::exception& e)
+	{
+		m_item_use_data_error = e.what();
+	}
+	m_item_use_data_orig = m_item_use_data;
+	return true;
+}
+
+bool ScriptData::RomPrepareInjectItemUseData(const Rom& rom)
+{
+	if (!ItemUseDataChanged())
+	{
+		return true;
+	}
+	for (const auto& [address, bytes] : ItemUse::EncodeRom(rom, *m_item_use_data))
+	{
+		m_pending_writes.push_back({ StrPrintf("ItemUse@%06X", address), std::make_shared<ByteVector>(bytes) });
+	}
+	return true;
+}
+
+ItemUse::AsmPaths ScriptData::GetItemUseAsmPaths() const
+{
+	ItemUse::AsmPaths p;
+	p.pre_table = m_item_preuse_table_filename.generic_string();
+	p.post_table = m_item_postuse_table_filename.generic_string();
+	p.use1 = m_itemuse1_filename.generic_string();
+	p.use2 = m_itemuse2_filename.generic_string();
+	p.post_use = m_itempostuse_filename.generic_string();
+	return p;
+}
+
+ItemUse::AsmFiles ScriptData::ReadItemUseAsmFiles() const
+{
+	const auto p = GetItemUseAsmPaths();
+	ItemUse::AsmFiles files;
+	for (const auto& path : { p.dispatch, p.pre_table, p.post_table, p.use1, p.use2, p.post_use, p.menu })
+	{
+		const auto full = GetBasePath() / path;
+		if (!std::filesystem::exists(full))
+		{
+			throw std::runtime_error("the disassembly has no " + path);
+		}
+		files[path] = ReadText(full);
+	}
+	return files;
+}
+
+const std::optional<Cutscenes::CutsceneSet>& ScriptData::GetCutsceneData() const
+{
+	return m_cutscene_data;
+}
+
+const std::string& ScriptData::GetCutsceneDataError() const
+{
+	return m_cutscene_data_error;
+}
+
+bool ScriptData::SetCutsceneData(const Cutscenes::CutsceneSet& data, std::string* error)
+{
+	try
+	{
+		Cutscenes::Check(data);
+	}
+	catch (const std::exception& e)
+	{
+		if (error)
+		{
+			*error = e.what();
+		}
+		return false;
+	}
+	m_cutscene_data = data;
+	return true;
+}
+
+bool ScriptData::CutsceneDataChanged() const
+{
+	return m_cutscene_data && m_cutscene_data_orig && !(*m_cutscene_data == *m_cutscene_data_orig);
+}
+
+bool ScriptData::RomLoadDialogueData(const Rom& rom)
+{
+	// A ROM whose script modules this library can't read has no dialogue data: the load goes on
+	m_dialogue_data.reset();
+	m_dialogue_data_error.clear();
+	try
+	{
+		m_dialogue_data = Dialogue::ReadRom(rom);
+	}
+	catch (const std::exception& e)
+	{
+		m_dialogue_data_error = e.what();
+	}
+	return true;
+}
+
+bool ScriptData::AsmLoadDialogueData()
+{
+	// As the ROM path; the files are the entry point's (Dialogue::AsmPaths::FromMain)
+	m_dialogue_data.reset();
+	m_dialogue_data_error.clear();
+	try
+	{
+		const auto paths = Dialogue::AsmPaths::FromMain(ReadText(GetAsmFilename()));
+		Dialogue::AsmFiles files;
+		for (const auto& path : paths.All())
+		{
+			const auto full = GetBasePath() / path;
+			if (!std::filesystem::exists(full))
+			{
+				throw std::runtime_error("the disassembly has no " + path);
+			}
+			files[path] = ReadText(full);
+		}
+		m_dialogue_data = Dialogue::ReadAsm(files, paths, m_defines,
+			ItemUse::ReadBuildOptions(ReadText(GetAsmFilename()), ReadText(GetBasePath() / "build.yaml"), GetAsmFilename().filename().string()));
+	}
+	catch (const std::exception& e)
+	{
+		m_dialogue_data_error = e.what();
+	}
+	return true;
+}
+
+const std::optional<Dialogue::DialogueData>& ScriptData::GetDialogueData() const
+{
+	return m_dialogue_data;
+}
+
+const std::string& ScriptData::GetDialogueDataError() const
+{
+	return m_dialogue_data_error;
+}
+
+std::map<std::string, std::string> ScriptData::GetDialogueYaml(const Dialogue::Names& names) const
+{
+	if (!m_dialogue_data)
+	{
+		return {};
+	}
+	return Dialogue::AllToYaml(*m_dialogue_data, names);
+}
+
+bool ScriptData::RomLoadCutsceneData(const Rom& rom)
+{
+	// A ROM whose cutscene module this library can't read has no cutscene data: the load goes on
+	m_cutscene_data.reset();
+	m_cutscene_data_error.clear();
+	try
+	{
+		m_cutscene_data = Cutscenes::ReadRom(rom);
+	}
+	catch (const std::exception& e)
+	{
+		m_cutscene_data_error = e.what();
+	}
+	m_cutscene_data_orig = m_cutscene_data;
+	return true;
+}
+
+bool ScriptData::RomPrepareInjectCutsceneData(const Rom& rom)
+{
+	if (!CutsceneDataChanged())
+	{
+		return true;
+	}
+	for (const auto& [address, bytes] : Cutscenes::EncodeRom(rom, *m_cutscene_data))
+	{
+		m_pending_writes.push_back({ StrPrintf("Cutscenes@%06X", address), std::make_shared<ByteVector>(bytes) });
+	}
+	return true;
+}
+
+std::filesystem::path ScriptData::GetCutsceneHelpersFilename() const
+{
+	// Beside the cutscene actions (dialogueactionshelpers.asm, included after them)
+	return m_cutscene_actions_filename.parent_path() / "dialogueactionshelpers.asm";
+}
+
+Cutscenes::AsmFiles ScriptData::ReadCutsceneAsmFiles() const
+{
+	Cutscenes::AsmFiles files;
+	const std::pair<std::string*, std::filesystem::path> in[] = { { &files.jumptable, m_cutscene_jumptable_filename },
+		{ &files.actions, m_cutscene_actions_filename }, { &files.helpers, GetCutsceneHelpersFilename() } };
+	for (const auto& [text, file] : in)
+	{
+		const auto full = GetBasePath() / file;
+		if (file.empty() || !std::filesystem::exists(full))
+		{
+			throw std::runtime_error("the disassembly has no " + file.generic_string());
+		}
+		*text = ReadText(full);
+	}
+	return files;
+}
+
+bool ScriptData::AsmLoadCutsceneData()
+{
+	// As the ROM path: a disassembly whose cutscene module differs has no cutscene data
+	m_cutscene_data.reset();
+	m_cutscene_data_error.clear();
+	try
+	{
+		m_cutscene_data = Cutscenes::ReadAsm(ReadCutsceneAsmFiles(), m_defines,
+			ItemUse::ReadBuildOptions(ReadText(GetAsmFilename()), ReadText(GetBasePath() / "build.yaml"), GetAsmFilename().filename().string()));
+	}
+	catch (const std::exception& e)
+	{
+		m_cutscene_data_error = e.what();
+	}
+	m_cutscene_data_orig = m_cutscene_data;
+	return true;
+}
+
+bool ScriptData::AsmLoadItemUseData()
+{
+	// As the ROM path: a disassembly whose module differs has no item-use data
+	m_item_use_data.reset();
+	m_item_use_data_error.clear();
+	try
+	{
+		m_item_use_data = ItemUse::ReadAsm(ReadItemUseAsmFiles(), GetItemUseAsmPaths(), m_defines,
+			ItemUse::ReadBuildOptions(ReadText(GetAsmFilename()), ReadText(GetBasePath() / "build.yaml"), GetAsmFilename().filename().string()));
+	}
+	catch (const std::exception& e)
+	{
+		m_item_use_data_error = e.what();
+	}
+	m_item_use_data_orig = m_item_use_data;
+	return true;
+}
+
 bool ScriptData::LoadAsmFilenames()
 {
 	try
@@ -1329,6 +1936,25 @@ bool ScriptData::AsmSaveScriptFunctions(const std::filesystem::path& dir)
 
 bool ScriptData::AsmSaveCutsceneActions(const std::filesystem::path& dir)
 {
+	if (CutsceneDataChanged())
+	{
+		// The cutscenes' new values spliced into the three files; the text table follows the text
+		const auto files = ReadCutsceneAsmFiles();
+		const auto written = Cutscenes::WriteAsm(files, *m_cutscene_data, m_defines,
+			ItemUse::ReadBuildOptions(ReadText(GetAsmFilename()), ReadText(GetBasePath() / "build.yaml"), GetAsmFilename().filename().string()));
+		const std::pair<const std::string*, std::filesystem::path> out[] = { { &written.jumptable, m_cutscene_jumptable_filename },
+			{ &written.actions, m_cutscene_actions_filename }, { &written.helpers, GetCutsceneHelpersFilename() } };
+		for (const auto& [text, file] : out)
+		{
+			CreateDirectoryTree(dir / file);
+			WriteBytes(ByteVector(text->begin(), text->end()), dir / file);
+		}
+		m_cutscene_data_orig = m_cutscene_data;
+		m_cutscene_actions = std::make_shared<AsmFunctionTable>();
+		m_cutscene_actions->Parse(written.jumptable, written.actions, RomLabels::Script::CUTSCENE_ACTION_DISPATCH_LABEL);
+		m_cutscene_actions_orig = std::make_shared<AsmFunctionTable>(*m_cutscene_actions);
+		return true;
+	}
 	// Nothing to save if the disassembly didn't provide these files.
 	if (!m_cutscene_actions || !m_cutscene_actions->IsValid()
 		|| m_cutscene_actions_filename.empty() || m_cutscene_jumptable_filename.empty())
@@ -1415,7 +2041,41 @@ bool ScriptData::AsmSaveRoomActions(const std::filesystem::path& dir)
 
 bool ScriptData::AsmSaveItemUse(const std::filesystem::path& dir)
 {
-	if (!m_item_use || !m_item_use->IsValid())
+	// One writer of the item-use files: the data (ItemUse::WriteAsm, splicing values into the
+	// text), or the text table, whichever changed; unchanged, the files keep their text (both
+	// changed is refused by Save before any file is written)
+	const auto write = [&](const std::string& text, const std::filesystem::path& file)
+	{
+		const auto path = dir / file;
+		if (std::filesystem::exists(path))
+		{
+			const auto bytes = ReadBytes(path);
+			if (std::string(bytes.begin(), bytes.end()) == text)
+			{
+				return;
+			}
+		}
+		CreateDirectoryTree(path);
+		WriteBytes(ByteVector(text.begin(), text.end()), path);
+	};
+	if (ItemUseDataChanged())
+	{
+		const auto files = ReadItemUseAsmFiles();
+		const auto written = ItemUse::WriteAsm(files, GetItemUseAsmPaths(), *m_item_use_data, m_defines,
+			ItemUse::ReadBuildOptions(ReadText(GetAsmFilename()), ReadText(GetBasePath() / "build.yaml"), GetAsmFilename().filename().string()));
+		for (const auto& [path, text] : written)
+		{
+			if (text != files.at(path) || dir != GetBasePath())
+			{
+				write(text, path);
+			}
+		}
+		m_item_use_data_orig = m_item_use_data;
+		AsmLoadItemUse(); // The text table follows the text
+		m_item_use_orig = m_item_use ? std::make_shared<ItemUseTable>(*m_item_use) : nullptr;
+		return true;
+	}
+	if (!ItemUseTableChanged())
 	{
 		return true;
 	}
@@ -1428,11 +2088,11 @@ bool ScriptData::AsmSaveItemUse(const std::filesystem::path& dir)
 	const std::string u1 = m_item_use->EmitItemUse1(h1.ToAssembly());
 	const std::string u2 = m_item_use->EmitItemUse2(h2.ToAssembly());
 	const std::string pu = m_item_use->EmitItemPostUse(h3.ToAssembly());
-	WriteBytes(ByteVector(pre_tbl.begin(), pre_tbl.end()), dir / m_item_preuse_table_filename);
-	WriteBytes(ByteVector(post_tbl.begin(), post_tbl.end()), dir / m_item_postuse_table_filename);
-	WriteBytes(ByteVector(u1.begin(), u1.end()), dir / m_itemuse1_filename);
-	WriteBytes(ByteVector(u2.begin(), u2.end()), dir / m_itemuse2_filename);
-	WriteBytes(ByteVector(pu.begin(), pu.end()), dir / m_itempostuse_filename);
+	write(pre_tbl, m_item_preuse_table_filename);
+	write(post_tbl, m_item_postuse_table_filename);
+	write(u1, m_itemuse1_filename);
+	write(u2, m_itemuse2_filename);
+	write(pu, m_itempostuse_filename);
 	return true;
 }
 

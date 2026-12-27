@@ -86,6 +86,7 @@ inline int FieldSize(char kind)
 {
 	switch (kind)
 	{
+	case 'c': return 1;
 	case 'b': case 'w': case 'q': return 2;
 	case 'l': case 'a': return 4;
 	case 'f': return 6;
@@ -200,6 +201,8 @@ inline std::optional<int64_t> Decode(const Token& token, const std::vector<uint8
 		const int64_t count = (word & QUICK_COUNT_BITS) >> QUICK_COUNT_SHIFT;
 		return count == 0 ? 8 : count;
 	}
+	case 'c':
+		return bytes.at(at);
 	case 'b':
 		return bytes.at(at) == 0 ? std::optional<int64_t>(bytes.at(at + 1)) : std::nullopt;
 	case 'w':
@@ -238,6 +241,10 @@ inline bool Encode(const Token& token, int64_t value, std::vector<uint8_t>& byte
 	case 'q':
 		if (value < 1 || value > 8) return false;
 		PutBig(bytes, at, token.opcode | ((static_cast<uint32_t>(value) & 7) << QUICK_COUNT_SHIFT), 2);
+		return true;
+	case 'c':
+		if (value < 0 || value > 0xFF) return false;
+		PutBig(bytes, at, static_cast<uint32_t>(value), 1);
 		return true;
 	case 'b':
 		if (value < 0 || value > 0xFF) return false;
@@ -372,6 +379,17 @@ inline int64_t Evaluate(std::string text, const Defines& defines)
 			return value << by;
 		}
 	}
+	// a+b, as the disassembly writes a phase past another (THROWPHASE_THROW+THROWPHASE_RIDE)
+	const std::size_t plus = text.find('+');
+	if (plus != std::string::npos && plus > 0 && text.find('(') == std::string::npos)
+	{
+		const int64_t a = Evaluate(text.substr(0, plus), defines);
+		const int64_t b = Evaluate(text.substr(plus + 1), defines);
+		if (a >= 0 && b >= 0)
+		{
+			return a + b;
+		}
+	}
 	return -1;
 }
 
@@ -452,12 +470,64 @@ inline ByteVectorPtr EncodeRom(const Rom& rom, const Shape& shape, const Values&
 	return std::make_shared<ByteVector>(bytes.cbegin(), bytes.cend());
 }
 
+// The operands only, each as its own write: (address, bytes) for every operand whose value differs
+// from orig's (every operand, without orig). No other byte of the code is written, so one that
+// another writer changes in the same inject (a "????" displacement to a table that writer moves)
+// keeps that writer's value. Throws as EncodeRom.
+inline std::vector<std::pair<uint32_t, std::vector<uint8_t>>> EncodeRomOperands(const Rom& rom, const Shape& shape,
+	const Values& values, const Values* orig = nullptr)
+{
+	ReadRom(rom, shape);
+	const uint32_t address = Detail::Address(rom, shape);
+	auto bytes = Detail::RomBytes(rom, shape, address);
+	std::vector<std::pair<uint32_t, std::vector<uint8_t>>> writes;
+	std::size_t at = 0;
+	for (const auto& line : shape.lines)
+	{
+		for (const auto& token : Detail::Tokens(line.rom))
+		{
+			if (token.name.empty())
+			{
+				at += token.bytes.size();
+				continue;
+			}
+			const int64_t value = values.at(token.name);
+			const std::size_t size = Detail::FieldSize(token.kind);
+			if (!Detail::Encode(token, value, bytes, at))
+			{
+				throw std::runtime_error(shape.routine + "'s " + token.name + StrPrintf(" can't hold %lld", static_cast<long long>(value)));
+			}
+			if (!orig || orig->at(token.name) != value)
+			{
+				writes.push_back({ static_cast<uint32_t>(address + at), std::vector<uint8_t>(bytes.cbegin() + at, bytes.cbegin() + at + size) });
+			}
+			at += size;
+		}
+	}
+	return writes;
+}
+
 // The lines of the routine holding the shape, and the operands' values. Throws, saying which,
 // unless the routine holds the shape's lines once, one after another.
 inline std::vector<AsmSource::CodeLine> FindAsm(const std::vector<std::string>& lines, const Shape& shape,
 	const Defines& defines, Values* values = nullptr)
 {
-	const auto code = AsmSource::FindRoutine(lines, shape.routine);
+	auto code = AsmSource::FindRoutine(lines, shape.routine);
+	// A table's label may share its line with the table's first data ("ThrowSpeedTable: dc.b
+	// ..."), which FindRoutine leaves out: that line is the routine's first
+	for (std::size_t i = 0; i < lines.size(); ++i)
+	{
+		const auto& text = lines[i];
+		if (text.size() > shape.routine.size() && text.compare(0, shape.routine.size(), shape.routine) == 0 && text[shape.routine.size()] == ':')
+		{
+			const std::size_t colon = shape.routine.size();
+			if (auto first = AsmSource::ParseCodeLine(std::string(colon + 1, ' ') + text.substr(colon + 1), i))
+			{
+				code.insert(code.begin(), *first);
+			}
+			break;
+		}
+	}
 	const auto match = [&](std::size_t start, Values& found)
 	{
 		for (std::size_t i = 0; i < shape.lines.size(); ++i)
@@ -648,6 +718,9 @@ inline bool PatchAsmFile(const std::filesystem::path& dir, const std::filesystem
 // whose Source is the entry point, or the entry point's header (";; BUILDOPTS = ... /e
 // NAME=value;..."). nullopt if neither says.
 std::optional<std::set<std::string>> ReadBuildDefines(const std::filesystem::path& main_asm, const std::filesystem::path& base);
+// The value the build gives a define (as ReadBuildDefines finds the build), e.g. REGION's; throws,
+// saying why, if neither the build list nor the header gives it
+int64_t BuildOption(const std::filesystem::path& main_asm, const std::filesystem::path& base, const std::string& name);
 
 } // namespace CodeShape
 } // namespace Landstalker

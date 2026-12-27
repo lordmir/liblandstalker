@@ -1626,6 +1626,22 @@ namespace DefaultLabels
                 {{L"cutscene_script", 335}, L"\"killed without me! If it weren't for me, yo..\""},
                 {{L"cutscene_script", 336}, L"Nigel: \"Hey, are you going with me, or not?\""},
                 {{L"cutscene_script", 337}, L"Friday: \"... ... ... Oh! ...er, yes, of course!! Wha..\""},
+                // input_script: the input playback sequences the game's code plays (doors: HandleFloorDoorSE/NW/NE/SW;
+                // recoil: DamageRecoilCmd by the facing; PlayerDeath; EB_LockPlayerInput; ice: HandleIceNE..NW)
+                {{L"input_script",  0}, L"DoorSE"},
+                {{L"input_script",  1}, L"DoorNW"},
+                {{L"input_script",  2}, L"DoorNE"},
+                {{L"input_script",  3}, L"DoorSW"},
+                {{L"input_script",  4}, L"RecoilNW"},
+                {{L"input_script",  5}, L"RecoilSE"},
+                {{L"input_script",  6}, L"RecoilSW"},
+                {{L"input_script",  7}, L"RecoilNE"},
+                {{L"input_script",  8}, L"Collapse"},
+                {{L"input_script",  9}, L"Lock"},
+                {{L"input_script", 54}, L"IceNE"},
+                {{L"input_script", 55}, L"IceSE"},
+                {{L"input_script", 56}, L"IceSW"},
+                {{L"input_script", 57}, L"IceNW"},
                 // trigger_action: the WaitForCondition conditions' default names (Conditions::GetDefaultName)
                 {{L"trigger_action",   0}, L"BoulderTrapRelease"},
                 {{L"trigger_action",   1}, L"SomethingStandsOnMe"},

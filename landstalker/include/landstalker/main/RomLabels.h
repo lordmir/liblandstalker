@@ -257,6 +257,31 @@ namespace RomLabels
 		// EB_ActivateSwitch, whole: the sound its trap #0 plays (see
 		// SpriteData::GetBehaviourCodeRules; a code shape, from this address).
 		extern const std::string SWITCH_SOUND_CODE;
+		// The input playback's code (see SpriteData::GetInputPlaybackUses; code shapes, each from
+		// its address): PlaybackInput, whole; ProcessControlScript, whole; HandleFloorDoorNE, SE and
+		// SW, whole, and NW to its PlaybackInput call; HandleFloorDoor's first five instructions;
+		// HandleIceNE..NW, whole; _dmgFromFacing to _dmgRecoil's PlaybackInput call; PlayerDeath,
+		// whole; _massanRescue's last three instructions; EB_LockPlayerInput, whole; the Stone
+		// Warrior's and Gola's quake stun (tst.b (g_PlayerHurtTimer).l to their PlaybackInput call).
+		extern const std::string PLAYBACK_INPUT_CODE;
+		extern const std::string PLAYBACK_CONTROL_CODE;
+		extern const std::string PLAYBACK_DOOR_NE_CODE;
+		extern const std::string PLAYBACK_DOOR_SE_CODE;
+		extern const std::string PLAYBACK_DOOR_SW_CODE;
+		extern const std::string PLAYBACK_DOOR_NW_CODE;
+		extern const std::string PLAYBACK_FLOOR_DOOR_CODE;
+		extern const std::string PLAYBACK_ICE_NE_CODE;
+		extern const std::string PLAYBACK_ICE_SE_CODE;
+		extern const std::string PLAYBACK_ICE_SW_CODE;
+		extern const std::string PLAYBACK_ICE_NW_CODE;
+		extern const std::string PLAYBACK_RECOIL_CODE;
+		extern const std::string PLAYBACK_DEATH_CODE;
+		extern const std::string PLAYBACK_RESCUE_CODE;
+		extern const std::string PLAYBACK_LOCK_CODE;
+		extern const std::string PLAYBACK_STUN_STONE_WARRIOR_CODE;
+		extern const std::string PLAYBACK_STUN_GOLA_CODE;
+		// DamageRecoilCmd (combat.asm): the four recoil sequences, by facing (dc.b)
+		extern const std::string DAMAGE_RECOIL_CMD;
 		// The routines of loadroomsprites.asm holding those operands. A local (underscore)
 		// label belongs to the routine before it, so these are the global labels the
 		// operands fall under, not necessarily the routines that run them.
@@ -380,6 +405,14 @@ namespace RomLabels
 		extern const std::string SPRITE_CONSTANTS_FILE;
 		// The code file holding the behaviour commands' handlers (EB_ActivateSwitch)
 		extern const std::string BEHAVIOUR_CODE_FILE;
+		// The code files holding the rest of the input playback's code (see PLAYBACK_INPUT_CODE)
+		extern const std::string PLAYBACK_INPUT_CODE_FILE;
+		extern const std::string PLAYBACK_CONTROL_CODE_FILE;
+		extern const std::string PLAYBACK_FLOOR_CODE_FILE;
+		extern const std::string PLAYBACK_COMBAT_CODE_FILE;
+		extern const std::string PLAYBACK_RESCUE_CODE_FILE;
+		extern const std::string PLAYBACK_GOLA_CODE_FILE;
+		extern const std::string PLAYBACK_STONE_WARRIOR_CODE_FILE;
 		// The code file holding EnemyTable (an unlabelled include)
 		extern const std::string ENEMY_AI_FILE;
 		// The code files holding the physics rules (unlabelled includes, as the spawn code is),
@@ -852,8 +885,6 @@ namespace RomLabels
 		extern const std::string STATE_ADD_GOLD;
 		extern const std::string STATE_SWORD_CHARGE;
 		extern const std::string STATE_GET_ITEM;
-		extern const std::string STATE_INTRO_CONSUME;
-		extern const std::string STATE_INTRO_END;
 		extern const std::string STATE_INIT_LOAD_GAME;
 		extern const std::string STATE_HUD_ITEM;
 		// The ROM header's DebugModeEnable word (header_<release>.asm, which the release's entry
@@ -903,8 +934,157 @@ namespace RomLabels
 		extern const std::string STATE_SAVE_CODE_FILE;
 		extern const std::string STATE_STATS_CODE_FILE;
 		extern const std::string STATE_ITEMS_CODE_FILE;
-		extern const std::string STATE_CUTSCENE_CODE_FILE;
 		extern const std::string STATE_HUD_CODE_FILE;
+	}
+	namespace Combat
+	{
+		// The combat code (SpriteData::GetCombatRules), the damage floors' (GetPhysicsRules) and
+		// the AI bank's (GetEnemyAiRoutines): code shapes, each from its address; ENEMY_AI_CODE the
+		// AI routines' code, ENEMY_AI_HANDLERS_SECTION EnemyAIHandlers' bra.w pairs.
+		extern const std::string ENEMY_STATS_CODE;
+		extern const std::string PARALYSIS_CHANCE_CODE;
+		extern const std::string PLAYER_HIT_CODE;
+		extern const std::string PLAYER_DEATH_CODE;
+		extern const std::string DEATH_SOUND_CODE;
+		extern const std::string DAMAGE_POSE_CODE;
+		extern const std::string PLAYER_ATTACK_CODE;
+		extern const std::string ENEMY_ATTACK_CODE;
+		extern const std::string STATUS_UPDATE_CODE;
+		extern const std::string STATUS_ADD_CODE;
+		extern const std::string STATUS_ICON_CODE;
+		extern const std::string STATUS_GFX_CODE;
+		extern const std::string DIRECTIONAL_CONTROL_CODE;
+		extern const std::string FREE_SLOT_CODE;
+		extern const std::string PROJECTILE_SPAWN_CODE;
+		extern const std::string TELEPORT_BESIDE_CODE;
+		extern const std::string CONTACT_DAMAGE_CODE;
+		extern const std::string SWORD_EFFECT_CODE;
+		extern const std::string GAME_OVER_CODE;
+		extern const std::string SWEEP_CODE;
+		extern const std::string HIT_EFFECT_CODE;
+		extern const std::string QUAKE_CODE;
+		// (CB11) GaiaEffect, RunQuakeEffect, InitQuakeDebris, UpdateQuakeDebris (combat.asm), EB_ProjectileHitEnemies (spritebehaviours.asm),
+		// LoadMagicSwordGfx (inventorymenu.asm), BuildVdpSpriteEntry's _chkHitOverlay (spriterender.asm)
+		extern const std::string GAIA_EFFECT_CODE;
+		extern const std::string RUN_QUAKE_CODE;
+		extern const std::string QUAKE_DEBRIS_INIT_CODE;
+		extern const std::string QUAKE_DEBRIS_CODE;
+		extern const std::string PROJECTILE_HIT_CODE;
+		extern const std::string SWORD_GFX_CODE;
+		extern const std::string HIT_OVERLAY_CODE;
+		extern const std::string SCREEN_SHAKE_CODE; // (CB12) ScreenShake (screenshake.asm, in the Stone Warrior's code)
+		extern const std::string Z_MOVE_COLLISION_CODE; // (CB12B) CheckZMoveCollision (spritebehaviours.asm)
+		extern const std::string MARK_DEAD_CODE;
+		extern const std::string ENEMY_DEATH_CODE;
+		extern const std::string COLLAPSE_CODE;
+		extern const std::string RESCUE_TEST_CODE;
+		extern const std::string REVIVE_CODE;
+		extern const std::string LOOT_PICKUP_CODE;
+		extern const std::string LOOT_TIME_CODE;
+		// SetSacredTreeCutFlag's count of the trees before the cut one (roomspriteflags.asm)
+		extern const std::string TREE_CUT_CODE;
+		extern const std::string LAVA_DAMAGE_CODE;
+		extern const std::string SPIKES_DAMAGE_CODE;
+		extern const std::string SWAMP_DAMAGE_CODE;
+		extern const std::string FLOOR_DISPATCH_CODE;
+		// The controller reads' entropy (combat.yaml controller_read): UpdateControllerInputs,
+		// ReadControllerInput and ReadControllerReg (systemutil.asm), checked; ProjectAllSprites
+		// (spriterender.asm), whose d6 the reads add into g_RNG
+		extern const std::string CONTROLLER_UPDATE_CODE;
+		extern const std::string CONTROLLER_READ_CODE;
+		extern const std::string CONTROLLER_REG_CODE;
+		extern const std::string PROJECT_SPRITES_CODE;
+		extern const std::string ENEMY_AI_CODE;
+		extern const std::string ENEMY_AI_HANDLERS_SECTION;
+	}
+	namespace Friday
+	{
+		// Friday's overlay animation (SpriteData::GetFridayRules): UpdateFridayAnimation's code
+		// shapes, each from its address (fridayanimation.asm), and SWAY_TABLE_SECTION the
+		// FridaySwayTable bytes before MOVES_CODE.
+		extern const std::string UPDATE_CODE;
+		extern const std::string SWAY_CODE;
+		extern const std::string APPLY_SWAY_CODE;
+		extern const std::string MOVES_CODE;
+		extern const std::string FRAME_CODE;
+		extern const std::string TILES_CODE;
+		extern const std::string DELTAS_CODE;
+		extern const std::string SWAY_TABLE_SECTION;
+	}
+	namespace Actions
+	{
+		// The player's action button code (SpriteData::GetPlayerActionRules): code shapes, each
+		// from its address. A release has one of CHEST_TAIL_CODE (the found and full strings by
+		// id) and CHEST_TAIL_DE_CODE (by GetItemFoundString), and one of TEXT_WAIT_CODE (the
+		// textbox waits for the block copies) and TEXT_NO_WAIT_CODE (JP, US_BETA).
+		extern const std::string INTERACT_SCAN_CODE;
+		extern const std::string PICK_UP_CODE;
+		extern const std::string TALK_CODE;
+		extern const std::string CHEST_CODE;
+		extern const std::string CHEST_GIVE_CODE;
+		extern const std::string CHEST_TAIL_CODE;
+		extern const std::string CHEST_TAIL_DE_CODE;
+		extern const std::string TEXT_WAIT_CODE;
+		extern const std::string TEXT_NO_WAIT_CODE;
+		extern const std::string OPEN_CHEST_CODE;
+		extern const std::string CHEST_REFILL_CODE;
+		extern const std::string ACTION_HEAD_CODE;
+		extern const std::string SWORD_SWING_CODE;
+		extern const std::string SWING_CODE;
+		extern const std::string CHARGE_CODE;
+		extern const std::string ATTACK_POSE_CODE;
+		extern const std::string CARRY_CODE;
+		extern const std::string CARRY_NO_CHECK_CODE;
+		extern const std::string CARRY_TAIL_CODE;
+		extern const std::string JUMP_CARRY_CODE;
+		extern const std::string MENU_CARRY_CODE;
+		extern const std::string CARRIED_POS_CODE;
+		extern const std::string THROW_SPEED_CODE;
+		extern const std::string THROWN_CODE;
+		extern const std::string PUT_DOWN_OBJECT_CODE;
+		extern const std::string ITEM_CODE;
+		extern const std::string SPECIAL_ANIMATION_CODE;
+		extern const std::string GAIN_ITEM_CODE;
+		extern const std::string GAIN_ITEM_ARTICLE_CODE;
+		// EB_Loot's found string: by id, or (DE) GetItemFoundString's index
+		extern const std::string LOOT_TEXT_CODE;
+		extern const std::string LOOT_TEXT_ARTICLE_CODE;
+		extern const std::string FIND_SHOP_CODE;
+		// The shop doors' events (CheckShopEnter, CheckShopExit), the Wholesaler's stairs
+		// (HandleFloorStairs), the sell price (GetItemShopSellPrice), the item id's mask
+		// (GetItemProperties) and the special items' table (RunShopSpecialItemScript)
+		extern const std::string SHOP_ENTER_CODE;
+		extern const std::string SHOP_EXIT_CODE;
+		extern const std::string SHOP_STAIRS_CODE;
+		extern const std::string SELL_PRICE_CODE;
+		extern const std::string ITEM_PROPERTIES_CODE;
+		extern const std::string SPECIAL_ITEMS_CODE;
+		// The routines the shop tables' even words jump to (RunTextCmd), as RomOffsets addresses:
+		// SHOP_CODE_PREFIX + the disassembly's label
+		extern const std::string SHOP_CODE_PREFIX;
+		// The debug menu (misc/debugmenu.asm), by its global labels: the top menu, its four submenus
+		// and their lists (the flag menu's options in one of two forms, FR and DE's with a 17th) and
+		// the button table (IncrementVar's _buttonActions)
+		extern const std::string DEBUG_MENU_CODE;
+		extern const std::string DEBUG_MENU_OPEN_CODE;
+		extern const std::string DEBUG_MENU_NAMES_CODE;
+		extern const std::string DEBUG_MENU_JUMPS_CODE;
+		extern const std::string DEBUG_SOUND_CODE;
+		extern const std::string DEBUG_SOUND_OPEN_CODE;
+		extern const std::string DEBUG_SOUND_LIST_CODE;
+		extern const std::string DEBUG_MUSIC_CODE;
+		extern const std::string DEBUG_MUSIC_OPEN_CODE;
+		extern const std::string DEBUG_MUSIC_LIST_CODE;
+		extern const std::string DEBUG_MAP_CODE;
+		extern const std::string DEBUG_MAP_OPEN_CODE;
+		extern const std::string DEBUG_MAP_LIST_CODE;
+		extern const std::string DEBUG_FLAG_CODE;
+		extern const std::string DEBUG_FLAG_OPEN_CODE;
+		extern const std::string DEBUG_FLAG_ENTER_CODE;
+		extern const std::string DEBUG_FLAG_OPTIONS_CODE;
+		extern const std::string DEBUG_FLAG_OPTIONS_DEFR_CODE;
+		extern const std::string DEBUG_FLAG_LIST_CODE;
+		extern const std::string DEBUG_POLL_CODE;
 	}
 }
 

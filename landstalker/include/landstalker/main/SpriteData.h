@@ -6,12 +6,14 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 #include <cstdint>
 #include <landstalker/main/DataManager.h>
 #include <landstalker/main/DataTypes.h>
 #include <landstalker/rooms/Entity.h>
 #include <landstalker/rooms/Flags.h>
 #include <landstalker/behaviours/Behaviours.h>
+#include <landstalker/behaviours/InputPlayback.h>
 #include <landstalker/misc/Point.h>
 #include <landstalker/main/StringData.h>
 #include <landstalker/main/ImageBuffer.h>
@@ -162,6 +164,9 @@ public:
 		Hitbox hitbox;
 		unsigned int max_tile_count = 0;
 		std::vector<int> compressed_frames;
+		// Each frame's VDP pieces (SpriteFrame::GetSubSpriteCount), in frame order: derived from
+		// the frames, so written but never read back (the game's BuildSpritePieces emits at most 8)
+		std::vector<int> frame_pieces;
 		std::map<std::string, std::vector<int>> animations;
 	};
 
@@ -384,7 +389,7 @@ public:
 	// Applies the metadata (max tile count, hitbox, animation flags) from a GetSpriteMetadataYaml() block to
 	// an existing sprite, leaving its frames and animations untouched. The YAML may hold several
 	// top-level blocks (as the sprite-sheet export writes) - the one carrying "sprite_id" is used.
-	// The other keys GetSpriteMetadataYaml writes (sprite_id, frame_*, origin, compressed_frames,
+	// The other keys GetSpriteMetadataYaml writes (sprite_id, frame_*, origin, compressed_frames, frame_pieces,
 	// animations) describe the frames and are not applied. An absent key, or an absent field within
 	// hitbox or animation_flags, keeps the sprite's value. hitbox is scaled as emitted
 	// (base = Hitbox::base / 8, height = Hitbox::height / 16), so base must be a multiple of 1/8
@@ -599,11 +604,40 @@ public:
 	const ByteVector& GetEquipInventoryLayout() const;
 	void SetEquipInventoryLayout(const ByteVector& data);
 
-	// The intro/demo input-playback table (InputPlayback). Stored and edited as an opaque byte
-	// blob of input+duration word pairs (0x80 marks end-of-sequence, 0xFE duration means hold);
-	// no structured accessors exist yet.
+	// The input playback table (InputPlayback, playbackinput.asm), as its bytes: each sequence's
+	// buttons+timer byte pairs, then $80 (a timer $FE holds); without the $FF that pads the table.
+	// The ROM and the disassembly are written from these bytes.
 	const ByteVector& GetInputPlayback() const;
 	void SetInputPlayback(const ByteVector& data);
+	// The same table as sequences of steps (InputPlayback.h), each named as SetInputPlaybackTable or
+	// ApplyInputPlaybackYaml last named it, else by its C_INPUT_SCRIPT label (DoorSE, Lock...), else
+	// not. Throws, saying why, if the bytes aren't such a table (InputPlayback::FromBytes).
+	InputPlayback::Table GetInputPlaybackTable() const;
+	// Replaces the table (its bytes, and the sequences' names). Refuses (false, changing nothing,
+	// with the reason in error if given) what InputPlayback::Validate(table, true) rejects (the
+	// bytes are what the ROM and the disassembly hold, so a timer of 128 is refused too) and a
+	// table shorter than GetInputPlaybackUses' sequences need.
+	bool SetInputPlaybackTable(const InputPlayback::Table& table, std::string* error = nullptr);
+	// What the game's code plays and tests (InputPlayback::Uses), read from it: nullopt if the code
+	// (PlaybackInput, ProcessControlScript, the door, ice, recoil, death, rescue, lock and stun code;
+	// RomLabels::Sprites::PLAYBACK_INPUT_CODE) isn't the code this library knows, when the project
+	// was loaded (a modified ROM or disassembly); GetInputPlaybackUsesError says which. Read only:
+	// ApplyInputPlaybackYaml takes the YAML's, but the ROM and the disassembly can't be written
+	// while they differ from the code's (the code can't be written, and the change would be lost).
+	const std::optional<InputPlayback::Uses>& GetInputPlaybackUses() const;
+	const std::string& GetInputPlaybackUsesError() const;
+	// The table and the uses as YAML (InputPlayback::ToYaml), each sequence's comment naming what
+	// plays it: the uses, and the behaviour scripts (B<id>) with a PlaybackInput of it (a parameter
+	// of $80 or more plays sequence 0, PlaybackInput's ext.w) or a LockPlayerInput (uses.lock).
+	// Without uses (GetInputPlaybackUses nullopt), no "uses" key. Throws as GetInputPlaybackTable.
+	std::string GetInputPlaybackYaml() const;
+	// Replaces the table and the uses with the YAML's. Refuses (false, changing nothing, with the
+	// reason in error if given) what InputPlayback::FromYaml or SetInputPlaybackTable refuse.
+	bool ApplyInputPlaybackYaml(const std::string& yaml, std::string* error = nullptr);
+	// Why the ROM or the disassembly can't be written with the table and the uses (the table's
+	// bytes aren't a table, or the uses differ from the code's, naming the key and both values),
+	// or nullopt.
+	std::optional<std::string> CheckInputPlaybackWrite() const;
 
 	// The 15 Friday overlay-animation waypoint tables (FridayAnimation1..15). Each is stored as
 	// an opaque byte blob; no structured accessors exist yet. The count is fixed by the engine.
@@ -886,6 +920,23 @@ public:
 		};
 		Arrival arrival;
 
+		// The damage floors (floortypes.asm): standing on the floor of type floor (the
+		// FloorTypeDispatch entry that branches to its handler; read-only), with no hurt timer
+		// running, queues a hit of strength (_floorDamage: g_PlayerPendingHit $80,
+		// Player_AttackStrength), unless the boots equipped are item blocked_by. HandleFloorSpikes
+		// runs on into HandleFloorSwamp, so the spikes' strength is the swamp's operand (the two
+		// must be equal), and nothing blocks the swamp's (its blocked_by is 0).
+		struct FloorDamage
+		{
+			uint8_t floor = 0;
+			uint16_t strength = 0;
+			uint8_t blocked_by = 0;
+			bool operator==(const FloorDamage& rhs) const = default;
+		};
+		FloorDamage spikes_damage;
+		FloorDamage swamp_damage;
+		FloorDamage lava_damage;
+
 		bool operator==(const PhysicsRules& rhs) const = default;
 	};
 
@@ -1008,6 +1059,275 @@ public:
 	// are none). Refuses (returns false, changing nothing, with the reason in error if given)
 	// YAML that does not parse, adds a key, or holds types CheckEnemyAiTypes rejects.
 	bool ApplyEnemyAiTypesYaml(const std::string& yaml, std::string* error = nullptr);
+
+	// The pair of stock AI routines each type of GetEnemyAiTypes runs (EnemyAIHandlers' bra.w to
+	// EnemyAI_<name>_A and EnemyAI_<name>_B), by name, in the same order. nullopt if there are no
+	// types, if a pair isn't a stock routine's, or if the ROM's AI code isn't the stock routines
+	// (a ported one's by its template, values aside: EnemyAi::ReadRom; the disassembly's labels
+	// are checked, not its code); GetEnemyAiRoutinesError says why.
+	// Written into the bra.w pairs (their displacements, or labels).
+	const std::optional<std::vector<std::string>>& GetEnemyAiRoutines() const;
+	const std::string& GetEnemyAiRoutinesError() const;
+	// The stock routines' names, in the order the AI code holds them
+	static const std::vector<std::string>& GetStockEnemyAiRoutines();
+	// Why the routines could not be written, or nullopt if they can: one stock routine per type.
+	std::optional<std::string> CheckEnemyAiRoutines(const std::optional<std::vector<std::string>>& routines) const;
+	bool SetEnemyAiRoutines(const std::optional<std::vector<std::string>>& routines);
+	// GetEnemyAiTypesYaml's key for them: routines: [Orc1, Orc2, ...]
+	static const char* EnemyAiRoutinesKey();
+
+	// The values of the enemy AI's modules ported to Lua (EnemyAi.h: ai_common and the ported
+	// routines, entities/enemy_ai/<Module>.yaml), by module, each read from its code through its
+	// template. nullopt if a module's code isn't its template's when the project was loaded (a
+	// modified ROM or disassembly): GetEnemyAiParamsError then names the routine, its address or
+	// line, and the first line that differs, and nothing but nullopt is accepted. Written back into
+	// the operands only.
+	using EnemyAiParams = std::map<std::string, std::vector<std::pair<std::string, int64_t>>>;
+	const std::optional<EnemyAiParams>& GetEnemyAiParams() const;
+	const std::string& GetEnemyAiParamsError() const;
+	// Why the values could not be written into the code, or nullopt if they can: every module's,
+	// every value of its schema once, each in its operand's range.
+	std::optional<std::string> CheckEnemyAiParams(const std::optional<EnemyAiParams>& params) const;
+	bool SetEnemyAiParams(const std::optional<EnemyAiParams>& params);
+	// A module's values as its params file (EnemyAi::ToYaml); "" if there are none
+	std::string GetEnemyAiParamsYaml(const std::string& module) const;
+	// Replaces a module's values with the params file's (EnemyAi::FromYaml). Refuses (false,
+	// changing nothing, with the reason in error if given) what that refuses, an unknown module, or
+	// a project without values.
+	bool ApplyEnemyAiParamsYaml(const std::string& module, const std::string& yaml, std::string* error = nullptr);
+	// The archive's pair of files for a module written back (entities/enemy_ai/<Module>.yaml and
+	// .lua): the values as ApplyEnemyAiParamsYaml, the body only checked. A body that isn't the
+	// canonical one (EnemyAi::CheckBody, line endings aside) is a mod's Lua, which a ROM or the
+	// disassembly can't hold: refused (false, changing nothing), the error naming the routine and
+	// its first line that differs.
+	bool ApplyEnemyAiFiles(const std::string& module, const std::string& yaml, const std::string& body,
+		std::string* error = nullptr);
+
+	// The combat values the game keeps in its code (entities/combat.yaml): operands of the
+	// combat routines (combat.asm, playerspecialanim.asm, GetEnemyStats, AddStatusEffect,
+	// FindFreeSpriteSlot, EB_Loot and GameOver), read by code shape in the ROM or the
+	// disassembly, by section and key, in the file's order. A value is one operand or a list of
+	// them; an operand used more than once holds one value. Read-only values are the code's
+	// structure. charged.boost is ChargedSwordBoost's, which the damage constants hold
+	// (MAGIC_SWORD_BOOST ... GAIA_SWORD_BOOST, by g_ChargedSword - 1): SetCombatRules sets them.
+	struct CombatRules
+	{
+		struct Value
+		{
+			std::string section;
+			std::string key;
+			std::vector<int64_t> values;
+			bool writable = true;
+			bool operator==(const Value& rhs) const = default;
+		};
+		std::vector<Value> values;
+		bool operator==(const CombatRules& rhs) const = default;
+		// The values of section.key, or nullptr
+		const std::vector<int64_t>* Find(const std::string& section, const std::string& key) const;
+	};
+	// nullopt if a combat routine did not have the expected instructions when the project was
+	// loaded (a modified ROM or disassembly); GetCombatRulesError says which. Then nothing but
+	// nullopt is accepted. Otherwise nullopt is refused: the code always holds its values.
+	const std::optional<CombatRules>& GetCombatRules() const;
+	const std::string& GetCombatRulesError() const;
+	// Why the rules could not be written into the code, or nullopt if they can: every value, as
+	// read, read-only ones unchanged, each one its operand can hold.
+	std::optional<std::string> CheckCombatRules(const std::optional<CombatRules>& rules) const;
+	bool SetCombatRules(const std::optional<CombatRules>& rules);
+	// The rules as YAML, a map per section, e.g. for the US release:
+	//   enemy_stats:
+	//     invincible_health: 0xff
+	//     defence_shift: 0x7
+	//     attack_mask: 0x7f  # read-only
+	//   ...
+	//   charged:
+	//     boost: [0x1c0, 0x180, 0x200, 0x140]
+	// An empty map if there are no rules.
+	std::string GetCombatRulesYaml() const;
+	// Replaces the rules with those in the YAML, which must give every section and key once (or
+	// be empty, if there are no rules). Refuses (returns false, changing nothing, with the reason
+	// in error if given) YAML that does not, that does not parse, or that CheckCombatRules rejects.
+	bool ApplyCombatRulesYaml(const std::string& yaml, std::string* error = nullptr);
+
+	// What the player's action button routines keep in their code (entities/player_actions.yaml):
+	// operands of ProcessActionButton's probes (_interactScanInit, CheckPickUpEntity,
+	// CheckOpenChest, CheckTalk, playeractions.asm) and of the textbox's set-up
+	// (ClearTextboxTiles, textbox.asm), read by code shape in the ROM or the disassembly, by
+	// section and key, in the file's order. A value is one operand or a list of them; an operand
+	// used in more than one place holds one value. Read-only values are the code's structure
+	// (a count of unrolled compares, which of a release's two forms its code has). Some keys are
+	// a release's own: the DE chest prints its found and full strings through
+	// GetItemFoundString (found_article, full_article), the others theirs (found, full);
+	// JP and US_BETA don't wait for the block copies before a textbox opens.
+	struct PlayerActionRules
+	{
+		struct Value
+		{
+			std::string section;
+			std::string key;
+			std::vector<int64_t> values;
+			bool writable = true;
+			bool list = false;    // A list (else values holds one)
+			bool boolean = false; // true or false (0 or 1)
+			bool operator==(const Value& rhs) const = default;
+		};
+		std::vector<Value> values;
+		bool operator==(const PlayerActionRules& rhs) const = default;
+		// The values of section.key, or nullptr
+		const std::vector<int64_t>* Find(const std::string& section, const std::string& key) const;
+	};
+	// nullopt if a routine did not have the expected instructions when the project was loaded
+	// (a modified ROM or disassembly); GetPlayerActionRulesError says which. Then nothing but
+	// nullopt is accepted. Otherwise nullopt is refused: the code always holds its values.
+	const std::optional<PlayerActionRules>& GetPlayerActionRules() const;
+	const std::string& GetPlayerActionRulesError() const;
+	// Why the rules could not be written into the code, or nullopt if they can: every value, as
+	// read, read-only ones unchanged, each one its operand can hold.
+	std::optional<std::string> CheckPlayerActionRules(const std::optional<PlayerActionRules>& rules) const;
+	bool SetPlayerActionRules(const std::optional<PlayerActionRules>& rules);
+	// The rules as YAML, a map per section, e.g. for the US release:
+	//   probe:
+	//     steps: [0xffff, 0x1, 0x1, 0xffff]
+	//     inset: 0x3
+	//     reach: 0x2  # read-only
+	//   ...
+	//   text:
+	//     waits_for_block_copies: true  # read-only
+	// An empty map if there are no rules.
+	std::string GetPlayerActionRulesYaml() const;
+	// Replaces the rules with those in the YAML, which must give every section and key once (or
+	// be empty, if there are no rules). Refuses (returns false, changing nothing, with the reason
+	// in error if given) YAML that does not, that does not parse, or that CheckPlayerActionRules
+	// rejects.
+	bool ApplyPlayerActionRulesYaml(const std::string& yaml, std::string* error = nullptr);
+
+	// The debug menu (misc/debugmenu.asm, state/debug_menu.yaml), read-only: what its routines and
+	// lists keep, read by code shape in the ROM or the disassembly. The top menu shows title, then
+	// a submenu's name by the cursor; each submenu shows its title, then its option's string (the
+	// map and flag menus: names + the cursor) or a number (the sound and music menus: the string
+	// number with the option's id). The cursor of each menu wraps within its options (the code's
+	// last index, checked to be the list's). buttons is _buttonActions: by the pad's bit (Up,
+	// Down, Left, Right, B, C, A, Start), the action table offset the highest newly pressed bit
+	// runs (0 none, 2 enter, 4 exit, 6 next, 8 previous). The flag menu clears clear_bytes of
+	// g_Flags, then sets to_set's flags up to and including the option's (none for a negative
+	// option); the map menu's options are rooms with the player's X and Y.
+	struct DebugMenu
+	{
+		struct Map
+		{
+			uint16_t room = 0;
+			uint8_t x = 0;
+			uint8_t y = 0;
+			bool operator==(const Map& rhs) const = default;
+		};
+		uint16_t title = 0;
+		std::array<uint16_t, 4> names{}; // map, flag, sound, music: the jump table's order
+		uint16_t map_title = 0;
+		uint16_t map_names = 0;
+		std::vector<Map> maps;
+		uint16_t flag_title = 0;
+		uint16_t flag_names = 0;
+		std::vector<uint16_t> flag_options;
+		std::vector<uint16_t> flags_to_set;
+		uint16_t clear_bytes = 0;
+		uint16_t sound_title = 0;
+		uint16_t sound_number = 0;
+		uint8_t sound_fade_out = 0; // The sound command sent as the menu opens (SND_FadeOut)
+		std::vector<uint8_t> sounds;
+		uint16_t music_title = 0;
+		uint16_t music_number = 0;
+		uint8_t music_fade_out = 0;
+		std::vector<uint8_t> music;
+		std::array<uint8_t, 8> buttons{};
+		bool operator==(const DebugMenu& rhs) const = default;
+	};
+	// nullopt if the routines aren't the code this library knows (GetDebugMenuError says which)
+	const std::optional<DebugMenu>& GetDebugMenu() const;
+	const std::string& GetDebugMenuError() const;
+	// The menu as YAML (an empty map if there is none), e.g. for the US release:
+	//   title: 0x1d
+	//   buttons: [none, none, previous, next, exit, enter, enter, enter]
+	//   menus:
+	//     - kind: map
+	//       name: 0x21
+	//       title: 0x21
+	//       option_names: 0x22
+	//       options: [{room: 0x250, x: 0x21, y: 0x30}, ...]
+	//     - kind: flag ... clear_bytes: 0x20, options: [0xffff, 0x14, ...], to_set: [...]
+	//     - kind: sound ... number: 0x20, fade_out: 0xfd, options: [0x41, ...]
+	//     - kind: music ...
+	std::string GetDebugMenuYaml() const;
+	// The menu is read-only: accepts (returns true) only YAML that is GetDebugMenuYaml's
+	bool ApplyDebugMenuYaml(const std::string& yaml, std::string* error = nullptr);
+
+	// Friday's overlay animation (entities/friday.yaml): what UpdateFridayAnimation
+	// (fridayanimation.asm) keeps in its code, read by code shape in the ROM or the disassembly, by
+	// section and key in the file's order (a value one operand, or a list of them; an operand used
+	// in more than one place holds one value); the sway table's eight signed bytes (sway.table) and
+	// the code bytes after it that a sway index past the table reads (sway.past_end, read-only);
+	// and its 15 waypoint paths (FridayAnimation1-15, fridayanimationdata.asm: the start's Y and
+	// X words, then records of steps, X and Y words up to a negative steps word), PATH_1 first:
+	// the animation tables' (GetFridayAnimationPath), which SetFridayRules sets where they change.
+	struct FridayRules
+	{
+		struct Value
+		{
+			std::string section;
+			std::string key;
+			std::vector<int64_t> values;
+			bool writable = true;
+			bool list = false;   // A list (else values holds one)
+			bool signed_bytes = false; // Signed bytes, written in decimal (else hex)
+			bool operator==(const Value& rhs) const = default;
+		};
+		struct Move
+		{
+			uint16_t steps = 0; // 0-$7FFF: the path moves steps + 1 frames to (x, y)
+			uint16_t x = 0;
+			uint16_t y = 0;
+			bool operator==(const Move& rhs) const = default;
+		};
+		struct Path
+		{
+			uint16_t y = 0; // Where it starts (gVDPSprFriday_Y, then _X)
+			uint16_t x = 0;
+			std::vector<Move> moves;
+			bool operator==(const Path& rhs) const = default;
+		};
+		std::vector<Value> values;
+		std::vector<Path> paths;
+		bool operator==(const FridayRules& rhs) const = default;
+		// The values of section.key, or nullptr
+		const std::vector<int64_t>* Find(const std::string& section, const std::string& key) const;
+	};
+	// nullopt if Friday's code did not have the expected instructions when the project was loaded
+	// (a modified ROM or disassembly); GetFridayRulesError says which. Then nothing but nullopt is
+	// accepted. Otherwise nullopt is refused: the code always holds its values.
+	std::optional<FridayRules> GetFridayRules() const;
+	const std::string& GetFridayRulesError() const;
+	// Why the rules could not be written into the code and the paths, or nullopt if they can:
+	// every value, as read, read-only ones unchanged, each one its operand can hold; 15 paths, each
+	// move's steps at most $7FFF.
+	std::optional<std::string> CheckFridayRules(const std::optional<FridayRules>& rules) const;
+	bool SetFridayRules(const std::optional<FridayRules>& rules);
+	// The rules as YAML, a map per section, then paths, e.g. for the US release:
+	//   sprite:
+	//     size: 0xa08
+	//   ...
+	//   sway:
+	//     table: [-3, -7, -10, -12, -13, -14, -15, -16]
+	//   ...
+	//   paths:
+	//     - start: {y: 0xa8, x: 0x1c0}
+	//       moves:
+	//         - {steps: 0x5, x: 0x1a0, y: 0xb0}
+	// An empty map if there are no rules.
+	std::string GetFridayRulesYaml() const;
+	// Replaces the rules with those in the YAML, which must give every section, key and path once
+	// (or be empty, if there are no rules). Refuses (returns false, changing nothing, with the
+	// reason in error if given) YAML that does not, that does not parse, or that CheckFridayRules
+	// rejects.
+	bool ApplyFridayRulesYaml(const std::string& yaml, std::string* error = nullptr);
 
 	// What the behaviour commands' handlers keep in their code (spritebehaviours.asm): the sound
 	// EB_ActivateSwitch plays (trap #0; dc.w SND_Switch), a sound command word. Read only: the
@@ -1165,8 +1485,35 @@ private:
 	bool AsmLoadEnemyAiTypes();
 	void RomLoadBehaviourCodeRules(const Rom& rom);
 	void AsmLoadBehaviourCodeRules();
+	void RomLoadInputPlaybackUses(const Rom& rom);
+	void AsmLoadInputPlaybackUses();
 	bool AsmSaveEnemyAiTypes(const std::filesystem::path& dir);
 	bool RomPrepareInjectEnemyAiTypes(const Rom& rom);
+	void RomLoadEnemyAiRoutines(const Rom& rom);
+	void AsmLoadEnemyAiRoutines();
+	bool AsmSaveEnemyAiRoutines(const std::filesystem::path& dir);
+	bool RomPrepareInjectEnemyAiRoutines(const Rom& rom);
+	void RomLoadEnemyAiParams(const Rom& rom);
+	void AsmLoadEnemyAiParams();
+	bool AsmSaveEnemyAiParams(const std::filesystem::path& dir);
+	bool RomPrepareInjectEnemyAiParams(const Rom& rom);
+	bool RomLoadCombatRules(const Rom& rom);
+	bool AsmLoadCombatRules();
+	bool AsmSaveCombatRules(const std::filesystem::path& dir);
+	bool RomPrepareInjectCombatRules(const Rom& rom);
+	bool CombatRulesModified() const;
+	bool RomLoadPlayerActionRules(const Rom& rom);
+	bool AsmLoadPlayerActionRules();
+	bool RomLoadDebugMenu(const Rom& rom);
+	bool AsmLoadDebugMenu();
+	bool AsmSavePlayerActionRules(const std::filesystem::path& dir);
+	bool RomPrepareInjectPlayerActionRules(const Rom& rom);
+	bool PlayerActionRulesModified() const;
+	bool RomLoadFridayRules(const Rom& rom);
+	bool AsmLoadFridayRules();
+	bool AsmSaveFridayRules(const std::filesystem::path& dir);
+	bool RomPrepareInjectFridayRules(const Rom& rom);
+	bool FridayRulesModified() const;
 
 	bool AsmSaveSpriteFrames(const std::filesystem::path& dir);
 	bool AsmSaveSpritePointers(const std::filesystem::path& dir);
@@ -1284,8 +1631,30 @@ private:
 	std::optional<std::vector<uint8_t>> m_enemy_ai_types;
 	std::optional<std::vector<uint8_t>> m_enemy_ai_types_orig;
 	std::string m_enemy_ai_types_error;
+	std::optional<std::vector<std::string>> m_enemy_ai_routines;
+	std::optional<std::vector<std::string>> m_enemy_ai_routines_orig;
+	std::string m_enemy_ai_routines_error;
+	std::optional<EnemyAiParams> m_enemy_ai_params;
+	std::optional<EnemyAiParams> m_enemy_ai_params_orig;
+	std::string m_enemy_ai_params_error;
+	std::optional<CombatRules> m_combat_rules;
+	std::optional<CombatRules> m_combat_rules_orig;
+	std::string m_combat_rules_error;
+	std::optional<PlayerActionRules> m_player_action_rules;
+	std::optional<PlayerActionRules> m_player_action_rules_orig;
+	std::string m_player_action_rules_error;
+	std::optional<DebugMenu> m_debug_menu;
+	std::string m_debug_menu_error;
+	std::optional<FridayRules> m_friday_rules;
+	std::optional<FridayRules> m_friday_rules_orig;
+	std::string m_friday_rules_error;
 	std::optional<BehaviourCodeRules> m_behaviour_code_rules;
 	std::string m_behaviour_code_rules_error;
+	std::optional<InputPlayback::Uses> m_input_playback_uses;
+	std::optional<InputPlayback::Uses> m_input_playback_uses_orig;
+	std::string m_input_playback_uses_error;
+	// The input playback sequences' names (index -> name), as last set; the bytes hold none
+	std::vector<std::string> m_input_playback_names;
 	// The colour pairs of SwordPalSwaps and ArmourPalSwaps when the rules were read.
 	std::size_t m_sword_palette_pairs = 0;
 	std::size_t m_armour_palette_pairs = 0;

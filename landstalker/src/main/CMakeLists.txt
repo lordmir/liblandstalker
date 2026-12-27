@@ -17,6 +17,9 @@ target_sources(${MODULE_NAME} PRIVATE
     "RoomData.cpp"
     "ScriptData.cpp"
     "SpriteData.cpp"
+    "SpriteDataCombat.cpp"
+    "SpriteDataActions.cpp"
+    "SpriteDataFriday.cpp"
     "StringData.cpp"
     "Z80AsmFile.cpp"
 )

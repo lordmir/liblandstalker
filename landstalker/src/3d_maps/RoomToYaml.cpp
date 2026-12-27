@@ -1,12 +1,14 @@
 #include <landstalker/3d_maps/RoomToYaml.h>
 #include <landstalker/behaviours/Behaviours.h>
 #include <landstalker/main/GameData.h>
+#include <landstalker/main/ScriptData.h>
 #include <landstalker/misc/Utils.h>
 #include <landstalker/rooms/Room.h>
 
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -545,6 +547,12 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
     {
         has_warp_tree = ReadBool(node, "has_warp_tree", "room");
     }
+    // A room's ShopScript record is dialogue/shops.yaml's (the one place it is written and read):
+    // a room's own shop block is refused rather than dropped without a word
+    if (node["shop"].IsDefined())
+    {
+        throw std::runtime_error("room: 'shop' isn't a room's: the shops' records are dialogue/shops.yaml's.");
+    }
 
     const auto read_optional_flag = [&](const char* field) -> std::optional<uint16_t>
     {
@@ -560,6 +568,9 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
 
     std::optional<std::vector<Entity>> entities;
     std::optional<std::vector<uint8_t>> entity_chests;
+    // The chest_contents each chest entity gives, in order (nullopt: none given): checked against
+    // the room's chests list, if that is given too
+    std::vector<std::optional<uint8_t>> given_chest_contents;
     if (node["entities"].IsDefined())
     {
         const auto entity_nodes = node["entities"];
@@ -634,14 +645,19 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
                 {
                     entity_chests->push_back(static_cast<uint8_t>(
                         ReadInt(entity_node, "chest_contents", 0, 0xFF, context)));
-                }
-                else if (entity_chests->size() < existing_chests.size())
-                {
-                    entity_chests->push_back(existing_chests[entity_chests->size()]);
+                    given_chest_contents.push_back(entity_chests->back());
                 }
                 else
                 {
-                    entity_chests->push_back(0);
+                    given_chest_contents.push_back(std::nullopt);
+                    if (entity_chests->size() < existing_chests.size())
+                    {
+                        entity_chests->push_back(existing_chests[entity_chests->size()]);
+                    }
+                    else
+                    {
+                        entity_chests->push_back(0);
+                    }
                 }
             }
             entities->push_back(entity);
@@ -826,6 +842,22 @@ bool RoomToYaml::ImportFromYamlText(const std::string& yaml, const RoomKey& key,
         }
     }
 
+    // Both given: the chests list is what is written (and what the game reads), an entity's
+    // chest_contents only a copy of its entry, so one that differs (or has no entry) is refused
+    // rather than dropped
+    if (chests)
+    {
+        for (std::size_t k = 0; k < given_chest_contents.size(); ++k)
+        {
+            if (given_chest_contents[k] && (k >= chests->size() || (*chests)[k] != *given_chest_contents[k]))
+            {
+                throw std::runtime_error("chest " + std::to_string(k) + "'s chest_contents, " + std::to_string(*given_chest_contents[k]) +
+                    ", isn't the room's chests[" + std::to_string(k) + "]" +
+                    (k < chests->size() ? ", " + std::to_string((*chests)[k]) : std::string(" (there is none)")) +
+                    ": change the chests list");
+            }
+        }
+    }
     const bool effective_no_chests = no_chests_flag.value_or(room_data->GetNoChestFlagForRoom(roomnum));
     if (chests && effective_no_chests && !chests->empty())
     {

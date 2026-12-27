@@ -1020,12 +1020,10 @@ void RoomData::RemapRooms(const RoomIndexMap& mapping)
     // The new game's rooms are operands, reset the same way.
     if (m_new_game_rules)
     {
-        for (auto* room : { &m_new_game_rules->location.room, &m_new_game_rules->intro_end.location.room })
+        auto* room = &m_new_game_rules->location.room;
+        if (*room < mapping.size())
         {
-            if (*room < mapping.size())
-            {
-                *room = IsRoomDeleted(mapping, *room) ? 0 : RemapRoom(mapping, *room);
-            }
+            *room = IsRoomDeleted(mapping, *room) ? 0 : RemapRoom(mapping, *room);
         }
     }
     m_warps.RemapRooms(mapping);
@@ -2247,6 +2245,11 @@ std::shared_ptr<Tilemap3DEntry> RoomData::GetMapForRoom(uint16_t roomnum) const
 std::vector<uint8_t> RoomData::GetChestsForRoom(uint16_t roomnum) const
 {
     return m_chests.GetChestsForRoom(roomnum);
+}
+
+std::pair<std::vector<uint8_t>, std::vector<uint8_t>> RoomData::GetChestTable() const
+{
+    return m_chests.GetData(static_cast<int>(GetRoomCount()));
 }
 
 int RoomData::GetChestFlagBaseForRoom(uint16_t roomnum) const
@@ -5918,7 +5921,7 @@ const CS::Shape& ClearGameDataShape()
         { "13fc {floor:b} 00ff 5439",               "move.b", { "#{floor}", "(Player_FloorHeight).l" } },
         { "33fc {z:w} 00ff 5412",                   "move.w", { "#{z}", "(Player_Z).l" } },
         { "",                                       "if",     { "~def(DISABLE_INTRO)" } },
-        { "33fc 00fe 00ff 12de",                    "move.w", { "#$00FE", "(g_ControllerPlayback).l" } },
+        { "33fc {playback:w} 00ff 12de",            "move.w", { "#{playback}", "(g_ControllerPlayback).l" } },
         { "",                                       "endif",  {} },
         { "4e75",                                   "rts",    {} },
     }, {} };
@@ -6061,35 +6064,6 @@ const CS::Shape& GetItemShape()
     return shape;
 }
 
-// The end of CSA_0112 (the intro, Friday's story): the controller playback, and the item consumed
-const CS::Shape& IntroConsumeShape()
-{
-    namespace L = RomLabels::Rooms;
-    static const CS::Shape shape{ "CSA_0112", L::STATE_CUTSCENE_CODE_FILE, L::STATE_INTRO_CONSUME, {
-        { "33fc 00fe 00ff 12de",                    "move.w", { "#$00FE", "(g_ControllerPlayback).l" } },
-        { "103c {item:b}",                          "move.b", { "#{item}", "d0" } },
-        { "4eb9 ???? ????",                         "jsr",    { "(j_CheckAndConsumeItem).l" } },
-    }, { { "item", "ITM_" } } };
-    return shape;
-}
-
-// CSA_0113 (the game proper starts): the room, the cell, the sub-position, the facing, the intro's
-// flag cleared, the height
-const CS::Shape& IntroEndShape()
-{
-    namespace L = RomLabels::Rooms;
-    static const CS::Shape shape{ "CSA_0113", L::STATE_CUTSCENE_CODE_FILE, L::STATE_INTRO_END, {
-        { "33fc {room:w} 00ff 1204",                "move.w",    { "#{room}", "(g_CurrentRoom).l" } },
-        { "33fc {xy:w} 00ff 5400",                  "move.w",    { "#{xy}", "(Player_X).l" } },
-        { "33fc {sub:w} 00ff 5402",                 "move.w",    { "#{sub}", "(Player_SubX).l" } },
-        { "0239 003f 00ff 5404",                    "andi.b",    { "#($FF-DIR_MASK)", "(Player_RotationAndSize).l" } },
-        { "0039 {facing:b} 00ff 5404",              "ori.b",     { "#{facing}", "(Player_RotationAndSize).l" } },
-        { "08b9 {flag:f}",                          "clearflag", { "{flag}" } },
-        { "33fc {z:w} 00ff 5412",                   "move.w",    { "#{z}", "(Player_Z).l" } },
-    }, { { "facing", "DIR_NE,DIR_SE,DIR_SW,DIR_NW" }, { "flag", "FLAG_" } } };
-    return shape;
-}
-
 // The end of InitLoadGameState, which every load runs before the slot's values are read: the
 // sub-position (a save holds only the cell)
 const CS::Shape& InitLoadGameShape()
@@ -6131,8 +6105,7 @@ const std::vector<const CS::Shape*>& StateRulesShapes()
 
 const std::vector<const CS::Shape*>& NewGameShapes()
 {
-    static const std::vector<const CS::Shape*> shapes = { &LoadGameNewShape(), &ClearGameDataShape(), &IntroConsumeShape(),
-        &IntroEndShape(), &InitLoadGameShape() };
+    static const std::vector<const CS::Shape*> shapes = { &LoadGameNewShape(), &ClearGameDataShape(), &InitLoadGameShape() };
     return shapes;
 }
 
@@ -6373,12 +6346,19 @@ RoomData::GameStateRules MakeGameStateRules(const std::vector<RamBlock>& blocks,
     return r;
 }
 
+// ClearGameData's move.w #$00FE,(g_ControllerPlayback).l: the controller playback's lock (its timer
+// byte the hold, $FE, with no buttons), which the new game starts with
+constexpr int64_t NEW_GAME_PLAYBACK_LOCK = 0x00FE;
+
+// The intro's end: the cutscenes the game's code runs as the intro ends (CSA_0112, Friday's story
+// and the Statue of Jypta; CSA_0113, the game proper's start), read as cutscenes
+const std::vector<uint16_t> INTRO_END_CUTSCENES = { 0x112, 0x113 };
+
 RoomData::NewGameRules MakeNewGameRules(ShapeValues& v)
 {
     RoomData::NewGameRules r;
     const auto& load = v[&LoadGameNewShape()];
     const auto& clear = v[&ClearGameDataShape()];
-    const auto& end = v[&IntroEndShape()];
     r.location.room = static_cast<uint16_t>(clear.at("room"));
     r.location.x = static_cast<uint8_t>(clear.at("x"));
     r.location.y = static_cast<uint8_t>(clear.at("y"));
@@ -6388,23 +6368,16 @@ RoomData::NewGameRules MakeNewGameRules(ShapeValues& v)
     r.location.floor = static_cast<uint8_t>(clear.at("floor"));
     r.health = static_cast<uint16_t>(clear.at("health"));
     r.max_health = static_cast<uint16_t>(clear.at("max_health"));
+    // The controller playback word: $00FE, the lock (the input playback's hold with no buttons), or 0
+    if (clear.at("playback") != NEW_GAME_PLAYBACK_LOCK && clear.at("playback") != 0)
+    {
+        throw std::runtime_error("ClearGameData's controller playback word ($" + StrPrintf("%04X", static_cast<unsigned>(clear.at("playback"))) +
+            ") is neither the lock ($00FE) nor 0");
+    }
+    r.controls_locked = clear.at("playback") == NEW_GAME_PLAYBACK_LOCK;
     r.flags_set = { static_cast<uint16_t>(load.at("intro_flag")) };
     r.flag_bytes = { { static_cast<uint16_t>(load.at("byte")), static_cast<uint8_t>(load.at("byte_value")) } };
-    r.intro_end.consume_item = static_cast<uint8_t>(v[&IntroConsumeShape()].at("item"));
-    auto& l = r.intro_end.location;
-    l.room = static_cast<uint16_t>(end.at("room"));
-    l.x = static_cast<uint8_t>(end.at("xy") >> 8);
-    l.y = static_cast<uint8_t>(end.at("xy") & 0xFF);
-    l.sub_x = static_cast<uint8_t>(end.at("sub") >> 8);
-    l.sub_y = static_cast<uint8_t>(end.at("sub") & 0xFF);
-    if ((end.at("facing") & ~FACING_BITS) != 0)
-    {
-        throw std::runtime_error("CSA_0113's facing ($" + StrPrintf("%02X", static_cast<unsigned>(end.at("facing"))) +
-            ") isn't a direction (DIR_*)");
-    }
-    l.facing = static_cast<uint8_t>(end.at("facing") >> FACING_SHIFT);
-    l.z = static_cast<uint16_t>(end.at("z"));
-    r.intro_end.flags_cleared = { static_cast<uint16_t>(end.at("flag")) };
+    r.intro_end.cutscenes = INTRO_END_CUTSCENES;
     return r;
 }
 
@@ -6437,15 +6410,7 @@ void PutNewGameRules(const RoomData::NewGameRules& r, ShapeValues& v)
     init["sub_y"] = r.location.sub_y;
     clear["health"] = r.health;
     clear["max_health"] = r.max_health;
-    v[&IntroConsumeShape()]["item"] = r.intro_end.consume_item;
-    auto& end = v[&IntroEndShape()];
-    const auto& l = r.intro_end.location;
-    end["room"] = l.room;
-    end["xy"] = (l.x << 8) | l.y;
-    end["sub"] = (l.sub_x << 8) | l.sub_y;
-    end["facing"] = l.facing << FACING_SHIFT;
-    end["z"] = l.z;
-    end["flag"] = r.intro_end.flags_cleared.at(0);
+    clear["playback"] = r.controls_locked ? NEW_GAME_PLAYBACK_LOCK : 0;
 }
 
 // Why the state rules can't be held by the code, beside what is read only, or nullopt
@@ -6477,11 +6442,15 @@ std::optional<std::string> NewGameRulesProblem(const RoomData::NewGameRules& r, 
 {
     const int flags = flag_count ? *flag_count : static_cast<int>(CS::FLAG_BYTES_ADDRESSABLE * 8);
     const int items = item_count ? *item_count : 0x100;
-    if (r.flags_set.size() != 1 || r.flag_bytes.size() != 1 || r.intro_end.flags_cleared.size() != 1)
+    if (r.flags_set.size() != 1 || r.flag_bytes.size() != 1)
     {
-        return std::string("The new game sets one flag and one flag byte, and its intro's end clears one flag: the code has that many.");
+        return std::string("The new game sets one flag and one flag byte: the code has that many.");
     }
-    for (const uint16_t flag : { r.flags_set.front(), r.intro_end.flags_cleared.front() })
+    if (r.intro_end.cutscenes != INTRO_END_CUTSCENES)
+    {
+        return std::string("The intro's end is cutscenes 274 and 275 (CSA_0112, CSA_0113): the game's code runs those.");
+    }
+    for (const uint16_t flag : { r.flags_set.front() })
     {
         if (flag >= flags)
         {
@@ -6492,28 +6461,16 @@ std::optional<std::string> NewGameRulesProblem(const RoomData::NewGameRules& r, 
     {
         return StrPrintf("The new game's flag byte 0x%02X is not one of the game's %d flag bytes.", r.flag_bytes.begin()->first, flags / 8);
     }
-    for (const uint16_t room : { r.location.room, r.intro_end.location.room })
+    for (const uint16_t room : { r.location.room })
     {
         if (room >= rooms)
         {
             return StrPrintf("The new game's room %d doesn't exist.", room);
         }
     }
-    if (r.intro_end.consume_item >= items)
-    {
-        return StrPrintf("The item %d the intro consumes is not one of the game's %d items.", r.intro_end.consume_item, items);
-    }
     if (r.location.facing != 0)
     {
         return std::string("The new game's facing is NE: no code sets it, and the blank save slot holds 0.");
-    }
-    if (r.intro_end.location.floor != 0)
-    {
-        return std::string("The intro end's location gives no floor height: CSA_0113 doesn't set it.");
-    }
-    if (r.intro_end.location.facing > 3)
-    {
-        return std::string("The intro end's facing must be one of the four directions.");
     }
     return std::nullopt;
 }
@@ -6556,8 +6513,8 @@ const char* const NEW_MAX_HEALTH_KEY = "max_health";
 const char* const NEW_FLAGS_SET_KEY = "flags_set";
 const char* const NEW_FLAG_BYTES_KEY = "flag_bytes";
 const char* const NEW_INTRO_END_KEY = "intro_end";
-const char* const NEW_CONSUME_ITEM_KEY = "consume_item";
-const char* const NEW_FLAGS_CLEARED_KEY = "flags_cleared";
+const char* const NEW_CONTROLS_LOCKED_KEY = "controls_locked";
+const char* const NEW_INTRO_CUTSCENES_KEY = "cutscenes";
 const char* const LOCATION_ROOM_KEY = "room";
 const char* const LOCATION_X_KEY = "x";
 const char* const LOCATION_Y_KEY = "y";
@@ -6898,6 +6855,9 @@ std::string RoomData::GetNewGameRulesYaml() const
         out << YAML::Key << NEW_HEALTH_KEY << YAML::Value << WordHex(r.health);
         out << YAML::Comment("ClearGameData: the health ($100 a heart)");
         out << YAML::Key << NEW_MAX_HEALTH_KEY << YAML::Value << WordHex(r.max_health);
+        out << YAML::Key << NEW_CONTROLS_LOCKED_KEY << YAML::Value << r.controls_locked;
+        out << YAML::Comment("ClearGameData: the controller playback starts locked (move.w #$00FE,(g_ControllerPlayback).l), "
+            "until the intro's cutscenes release it");
         out << YAML::Key << NEW_FLAGS_SET_KEY << YAML::Value;
         out << YAML::Comment("LoadGame sets these flags (" + flag_list(r.flags_set) + ")");
         out << YAML::Key << NEW_FLAG_BYTES_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
@@ -6907,15 +6867,14 @@ std::string RoomData::GetNewGameRulesYaml() const
         }
         out << YAML::EndMap;
         out << YAML::Comment("LoadGame sets these flag bytes");
-        out << YAML::Key << NEW_INTRO_END_KEY << YAML::Value << YAML::BeginMap;
-        out << YAML::Key << NEW_CONSUME_ITEM_KEY << YAML::Value << static_cast<int>(r.intro_end.consume_item);
-        out << YAML::Comment("CSA_0112 consumes this item");
-        out << YAML::Key << NEW_LOCATION_KEY << YAML::Value;
-        location(r.intro_end.location, false);
-        out << YAML::Comment("CSA_0113: where the game proper starts");
-        out << YAML::Key << NEW_FLAGS_CLEARED_KEY << YAML::Value;
-        out << YAML::Comment("CSA_0113 clears these flags (" + flag_list(r.intro_end.flags_cleared) + ")");
-        out << YAML::EndMap;
+        out << YAML::Key << NEW_INTRO_END_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+        out << YAML::Key << NEW_INTRO_CUTSCENES_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
+        for (const uint16_t cutscene : r.intro_end.cutscenes)
+        {
+            out << StrPrintf("Cutscene%03d", cutscene);
+        }
+        out << YAML::EndSeq << YAML::EndMap;
+        out << YAML::Comment("the intro's end: what these cutscenes take, set and clear (cutscenes/)");
     }
     out << YAML::EndMap;
     return std::string(out.c_str()) + "\n";
@@ -6984,12 +6943,19 @@ bool RoomData::ApplyNewGameRulesYaml(const std::string& yaml, std::string* error
         }
         if (root.size() > 0)
         {
-            RequireStateKeys(root, "The new game's rules", { NEW_LOCATION_KEY, NEW_HEALTH_KEY, NEW_MAX_HEALTH_KEY, NEW_FLAGS_SET_KEY,
-                NEW_FLAG_BYTES_KEY, NEW_INTRO_END_KEY });
+            RequireStateKeys(root, "The new game's rules", { NEW_LOCATION_KEY, NEW_HEALTH_KEY, NEW_MAX_HEALTH_KEY, NEW_CONTROLS_LOCKED_KEY,
+                NEW_FLAGS_SET_KEY, NEW_FLAG_BYTES_KEY, NEW_INTRO_END_KEY });
             NewGameRules r;
             r.location = location(root[NEW_LOCATION_KEY], NEW_LOCATION_KEY, true);
             r.health = static_cast<uint16_t>(ReadStateNumber(root[NEW_HEALTH_KEY], NEW_HEALTH_KEY, 0xFFFF));
             r.max_health = static_cast<uint16_t>(ReadStateNumber(root[NEW_MAX_HEALTH_KEY], NEW_MAX_HEALTH_KEY, 0xFFFF));
+            const auto& locked = root[NEW_CONTROLS_LOCKED_KEY];
+            const std::string locked_text = locked.IsScalar() ? locked.as<std::string>() : std::string();
+            if (locked_text != "true" && locked_text != "false")
+            {
+                return fail(std::string(NEW_CONTROLS_LOCKED_KEY) + " must be true or false.");
+            }
+            r.controls_locked = locked_text == "true";
             r.flags_set = ReadStateFlagList(root[NEW_FLAGS_SET_KEY], NEW_FLAGS_SET_KEY);
             const auto& bytes = root[NEW_FLAG_BYTES_KEY];
             if (!bytes.IsMap())
@@ -7005,10 +6971,27 @@ bool RoomData::ApplyNewGameRulesYaml(const std::string& yaml, std::string* error
                 }
             }
             const auto& end = root[NEW_INTRO_END_KEY];
-            RequireStateKeys(end, NEW_INTRO_END_KEY, { NEW_CONSUME_ITEM_KEY, NEW_LOCATION_KEY, NEW_FLAGS_CLEARED_KEY });
-            r.intro_end.consume_item = static_cast<uint8_t>(ReadStateNumber(end[NEW_CONSUME_ITEM_KEY], "intro_end.consume_item", 0xFF));
-            r.intro_end.location = location(end[NEW_LOCATION_KEY], "intro_end.location", false);
-            r.intro_end.flags_cleared = ReadStateFlagList(end[NEW_FLAGS_CLEARED_KEY], "intro_end.flags_cleared");
+            RequireStateKeys(end, NEW_INTRO_END_KEY, { NEW_INTRO_CUTSCENES_KEY });
+            const auto& list = end[NEW_INTRO_CUTSCENES_KEY];
+            if (!list.IsSequence())
+            {
+                return fail("intro_end.cutscenes must be a list of cutscenes (Cutscene274).");
+            }
+            for (const auto& item : list)
+            {
+                const std::string name = item.IsScalar() ? item.Scalar() : std::string();
+                int index = -1;
+                if (name.size() == 11 && name.compare(0, 8, "Cutscene") == 0 && std::isdigit(static_cast<unsigned char>(name[8])) &&
+                    std::isdigit(static_cast<unsigned char>(name[9])) && std::isdigit(static_cast<unsigned char>(name[10])))
+                {
+                    index = std::stoi(name.substr(8));
+                }
+                if (index < 0)
+                {
+                    return fail("intro_end.cutscenes: " + name + " is not a cutscene (Cutscene274).");
+                }
+                r.intro_end.cutscenes.push_back(static_cast<uint16_t>(index));
+            }
             rules = r;
         }
     }
@@ -7485,6 +7468,15 @@ bool AsmClearsPendingBlockCopies(const std::filesystem::path& asm_file, const st
 }
 
 } // namespace
+
+namespace CodeShape {
+
+int64_t BuildOption(const std::filesystem::path& main_asm, const std::filesystem::path& base, const std::string& name)
+{
+    return AsmBuildOption(main_asm, base, name);
+}
+
+} // namespace CodeShape
 
 const std::optional<RoomData::TileSwapRules>& RoomData::GetTileSwapRules() const
 {

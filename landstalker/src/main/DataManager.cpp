@@ -1,6 +1,24 @@
 #include <landstalker/main/DataManager.h>
 
+#include <optional>
+#include <string>
+
 namespace Landstalker {
+
+namespace {
+
+// A value's bytes at their own address: a write named "<what>@<hex address>" ("RoomActions@019B6A")
+std::optional<uint32_t> OwnAddress(const std::string& name)
+{
+	const auto at = name.rfind('@');
+	if (at == std::string::npos || at + 1 >= name.size() || name.find_first_not_of("0123456789ABCDEFabcdef", at + 1) != std::string::npos)
+	{
+		return std::nullopt;
+	}
+	return static_cast<uint32_t>(std::stoul(name.substr(at + 1), nullptr, 16));
+}
+
+} // namespace
 
 PendingWrites DataManager::GetPendingWrites() const
 {
@@ -22,6 +40,13 @@ bool DataManager::WillFitInRom(const Rom& rom) const
 		else if (rom.address_exists(w.first))
 		{
 			if (w.second->size() > sizeof(uint32_t))
+			{
+				return false;
+			}
+		}
+		else if (const auto address = OwnAddress(w.first))
+		{
+			if (*address + w.second->size() > rom.size())
 			{
 				return false;
 			}
@@ -53,11 +78,9 @@ bool DataManager::InjectIntoRom(Rom& rom)
 		{
 			addr = rom.get_address(w.first);
 		}
-		else if (const auto at = w.first.rfind('@'); at != std::string::npos && at + 1 < w.first.size()
-			&& w.first.find_first_not_of("0123456789ABCDEFabcdef", at + 1) == std::string::npos)
+		else if (const auto address = OwnAddress(w.first))
 		{
-			// A value's bytes at their own address ("RoomActions@019B6A")
-			addr = static_cast<uint32_t>(std::stoul(w.first.substr(at + 1), nullptr, 16));
+			addr = *address;
 		}
 		else
 		{

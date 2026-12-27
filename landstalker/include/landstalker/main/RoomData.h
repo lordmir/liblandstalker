@@ -265,6 +265,9 @@ public:
     void SetChestsForRoom(uint16_t roomnum, const std::vector<uint8_t>& chests);
     uint8_t GetChestContentsFromFlag(int flag);
     int GetChestFlagBaseForRoom(uint16_t roomnum) const;
+    // The game's tables as written: RoomChestOffsets (a byte a room, 0 for a room with the no
+    // chests flag) and ChestContents (chestlookup.asm's LookupChestContents reads them)
+    std::pair<std::vector<uint8_t>, std::vector<uint8_t>> GetChestTable() const;
     bool GetNoChestFlagForRoom(uint16_t roomnum) const;
     void SetNoChestFlagForRoom(uint16_t roomnum, bool flag);
     bool CleanupChests(const GameData& g);
@@ -580,9 +583,9 @@ public:
     // location's sub-position is InitLoadGameState's, which every load sets before the slot's
     // values are read (move.b #$08,(Player_SubX).l and SubY: a save holds only the cell), and its
     // facing the blank slot's (Player_RotationAndSize 0: NE). Everything else saved starts at 0
-    // (an empty save slot). The intro's end is where the game proper starts: CSA_0112 consumes an item (the
-    // Statue of Jypta), and CSA_0113 puts the player in the cave, facing a direction, clears the
-    // intro's flag and sets the height (not the floor's: 0 here).
+    // (an empty save slot). The intro's end is where the game proper starts: its cutscenes (CSA_0112
+    // consumes an item, the Statue of Jypta; CSA_0113 puts the player in the cave, facing a
+    // direction, clears the intro's flag and sets the height) are read as cutscenes, and named here.
     struct NewGameRules
     {
         // Where the player is put: the room (g_CurrentRoom), the cell (Player_X, Player_Y), the
@@ -605,16 +608,21 @@ public:
         Location location;
         uint16_t health = 0;
         uint16_t max_health = 0;
+        // Whether ClearGameData starts the controller playback locked (move.w #$00FE,
+        // (g_ControllerPlayback).l; else it writes 0): the player's input is the input playback's
+        // hold with no buttons until something releases it (the intro's cutscenes, CSA_011C)
+        bool controls_locked = false;
         // The SetFlag operands: one
         std::vector<uint16_t> flags_set;
         // Flag byte -> value, the move.b operands: one
         std::map<uint16_t, uint8_t> flag_bytes;
+        // The intro's end: the cutscenes whose steps say what it changes (cutscenes/CutsceneNNN.yaml,
+        // Cutscenes.h: the item CSA_0112 takes, the room, place and facing CSA_0113 sets, the flag
+        // it clears), in order. The game's code runs 274 and 275 (CSA_0112, CSA_0113): no other
+        // list can be written to it.
         struct IntroEnd
         {
-            uint8_t consume_item = 0;
-            Location location;
-            // The ClearFlag operands: one
-            std::vector<uint16_t> flags_cleared;
+            std::vector<uint16_t> cutscenes;
 
             bool operator==(const IntroEnd&) const = default;
         } intro_end;
@@ -674,14 +682,12 @@ public:
     //   location: {room: Room139, x: 0x3E, y: 0x18, sub_x: 0x08, sub_y: 0x08, z: 0x90, floor: 0x90, facing: NE}
     //   health: 0x3FF
     //   max_health: 0x3FF
+    //   controls_locked: true
     //   flags_set: [0x13B]
     //   flag_bytes: {0x3B: 0x03}
-    //   intro_end:
-    //     consume_item: 29
-    //     location: {room: Room148, x: 0x20, y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing: SW}
-    //     flags_cleared: [0x13B]
-    // (with comments saying what each is): each location gives the values its code sets, and the
-    // new game's its facing too (always NE). An empty map if there are no rules.
+    //   intro_end: {cutscenes: [Cutscene274, Cutscene275]}
+    // (with comments saying what each is): the location gives the values its code sets, and its
+    // facing too (always NE). An empty map if there are no rules.
     std::string GetNewGameRulesYaml() const;
     bool ApplyNewGameRulesYaml(const std::string& yaml, std::string* error = nullptr);
 
