@@ -2,9 +2,7 @@
 // tools/enemy_ai_templates.yaml and tools/enemy_ai/*.lua: do not edit. EnemyAi.cpp's templates and
 // canonical bodies.
 
-{
-    "ai_common", "code/gamelogic/ai/enemyaicommon.asm", 0x1A8AA6, 0x1A8ACE,
-    {
+constexpr Line lines_ai_common[] = {
         { "RunChaseBehaviour", 0x1A8AA6, "", "", {} },
         { "", 0x1A8AA6, "3b7c {run_chase.behaviour:w} 0034", "move.w", { "#{run_chase.behaviour}", "BehaviourLUTIndex(a5)" } },
         { "", 0x1A8AAC, "61000032", "bsr.w", { "j_j_LoadSpriteBehaviour" } },
@@ -16,12 +14,12 @@
         { "", 0x1A8AC0, "1b7c00100037", "move.b", { "#$10", "AIState(a5)" } },
         { "", 0x1A8AC6, "08ad0001000c", "bclr", { "#IF_HURT", "InteractFlags(a5)" } },
         { "", 0x1A8ACC, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_ai_common[] = {
         { "run_chase.behaviour", "BHVS_", 'd', 6 },
         { "start_chase.behaviour", "BHVS_", 'd', 6 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_ai_common[] = R"LUA(-- ai_api: 10
 -- ai_common: the chase idioms the enemy AI bank's routines share (enemyaicommon.asm's
 -- RunChaseBehaviour and StartEnemyChase). The canonical body (liblandstalker's): its values are
 -- ai_common.yaml's, P; the routines reach it as ai.common.
@@ -43,11 +41,8 @@ function M.run_chase(e)
 end
 
 return M
-)LUA"
-},
-{
-    "Orc1", "code/gamelogic/ai/enemies/orc1.asm", 0x1A4C8E, 0x1A4EB4,
-    {
+)LUA";
+constexpr Line lines_Orc1[] = {
         { "EnemyAI_Orc1_B", 0x1A4C8E, "", "", {} },
         { "", 0x1A4C8E, "6046", "bra.s", { "EnemyAI_Orc1" } },
         { "EnemyAI_Orc1_A", 0x1A4C90, "", "", {} },
@@ -217,8 +212,8 @@ return M
         { "", 0x1A4EAE, "6700fe26", "beq.w", { "EnemyAI_Orc1" } },
         { "_swingRts", 0x1A4EB2, "", "", {} },
         { "", 0x1A4EB2, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Orc1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -264,8 +259,8 @@ return M
         { "club.hit_box.side", "", 'x', 9 },
         { "club.strike_action", "ACT_ATTACK", 'x', 512 },
         { "club.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Orc1[] = R"LUA(-- ai_api: 10
 -- Orc1: the AI of SPR_ORC1 (code/gamelogic/ai/enemies/orc1.asm). The canonical body
 -- (liblandstalker's): its values are Orc1.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a pounce from afar, a
@@ -356,11 +351,8 @@ end
 
 -- EnemyAI_Orc1_B (behaviour command $2B): back to chasing
 return ai.define("Orc1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Giant1", "code/gamelogic/ai/enemies/giant1.asm", 0x1AB262, 0x1AB49A,
-    {
+)LUA";
+constexpr Line lines_Giant1[] = {
         { "EnemyAI_Giant1_B", 0x1AB262, "", "", {} },
         { "", 0x1AB262, "6046", "bra.s", { "EnemyAI_Giant1" } },
         { "EnemyAI_Giant1_A", 0x1AB264, "", "", {} },
@@ -534,8 +526,8 @@ return ai.define("Orc1", {tick = tick, reset = common.start_chase})
         { "", 0x1AB494, "6000fe14", "bra.w", { "EnemyAI_Giant1" } },
         { "_swingSlowRts", 0x1AB498, "", "", {} },
         { "", 0x1AB498, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Giant1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -581,8 +573,8 @@ return ai.define("Orc1", {tick = tick, reset = common.start_chase})
         { "heavy_club.hit_box.side", "", 'x', 9 },
         { "heavy_club.strike_action", "ACT_ATTACK", 'x', 512 },
         { "heavy_club.swing_end", "", 'x', 45 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Giant1[] = R"LUA(-- ai_api: 10
 -- Giant1: the AI of SPR_GIANT1 (code/gamelogic/ai/enemies/giant1.asm). The canonical body
 -- (liblandstalker's): its values are Giant1.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a threat (it stops, club
@@ -681,11 +673,8 @@ end
 
 -- EnemyAI_Giant1_B (behaviour command $2B): back to chasing
 return ai.define("Giant1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Giant2", "code/gamelogic/ai/enemies/giant2.asm", 0x1AB49A, 0x1AB704,
-    {
+)LUA";
+constexpr Line lines_Giant2[] = {
         { "EnemyAI_Giant2_B", 0x1AB49A, "", "", {} },
         { "", 0x1AB49A, "6046", "bra.s", { "EnemyAI_Giant2" } },
         { "EnemyAI_Giant2_A", 0x1AB49C, "", "", {} },
@@ -875,8 +864,8 @@ return ai.define("Giant1", {tick = tick, reset = common.start_chase})
         { "", 0x1AB6F8, "0c2d {flurry.swing_end:b} 000d", "cmpi.b", { "#{flurry.swing_end}", "AnimPhase(a5)" } },
         { "", 0x1AB6FE, "6400fde2", "bcc.w", { "EnemyAI_Giant2" } },
         { "", 0x1AB702, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Giant2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -928,8 +917,8 @@ return ai.define("Giant1", {tick = tick, reset = common.start_chase})
         { "flurry.hit_box.behind", "", 'x', 9 },
         { "flurry.hit_box.side", "", 'x', 9 },
         { "flurry.swing_end", "", 'x', 96 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Giant2[] = R"LUA(-- ai_api: 10
 -- Giant2: the AI of SPR_GIANT2 (code/gamelogic/ai/enemies/giant2.asm). The canonical body
 -- (liblandstalker's): its values are Giant2.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a rush, a pounce, an
@@ -1043,11 +1032,8 @@ end
 
 -- EnemyAI_Giant2_B (behaviour command $2B): back to chasing
 return ai.define("Giant2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Giant3", "code/gamelogic/ai/enemies/giant3.asm", 0x1AB704, 0x1AB99E,
-    {
+)LUA";
+constexpr Line lines_Giant3[] = {
         { "EnemyAI_Giant3_B", 0x1AB704, "", "", {} },
         { "", 0x1AB704, "6046", "bra.s", { "EnemyAI_Giant3" } },
         { "EnemyAI_Giant3_A", 0x1AB706, "", "", {} },
@@ -1250,8 +1236,8 @@ return ai.define("Giant2", {tick = tick, reset = common.start_chase})
         { "", 0x1AB992, "0c2d {flurry.swing_end:b} 000d", "cmpi.b", { "#{flurry.swing_end}", "AnimPhase(a5)" } },
         { "", 0x1AB998, "6400fdb2", "bcc.w", { "EnemyAI_Giant3" } },
         { "", 0x1AB99C, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Giant3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -1308,8 +1294,8 @@ return ai.define("Giant2", {tick = tick, reset = common.start_chase})
         { "flurry.hit_box.behind", "", 'x', 9 },
         { "flurry.hit_box.side", "", 'x', 9 },
         { "flurry.swing_end", "", 'x', 96 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Giant3[] = R"LUA(-- ai_api: 10
 -- Giant3: the AI of SPR_GIANT3 (code/gamelogic/ai/enemies/giant3.asm). The canonical body
 -- (liblandstalker's): its values are Giant3.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a rush, a pounce
@@ -1438,11 +1424,8 @@ end
 
 -- EnemyAI_Giant3_B (behaviour command $2B): back to chasing
 return ai.define("Giant3", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Knight1", "code/gamelogic/ai/enemies/knight1.asm", 0x1A6E9C, 0x1A70C8,
-    {
+)LUA";
+constexpr Line lines_Knight1[] = {
         { "EnemyAI_Knight1_B", 0x1A6E9C, "", "", {} },
         { "", 0x1A6E9C, "6046", "bra.s", { "EnemyAI_Knight1" } },
         { "EnemyAI_Knight1_A", 0x1A6E9E, "", "", {} },
@@ -1611,8 +1594,8 @@ return ai.define("Giant3", {tick = tick, reset = common.start_chase})
         { "_thrustTick", 0x1A70C2, "", "", {} },
         { "", 0x1A70C2, "61001a16", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A70C6, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Knight1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 48 },
@@ -1654,8 +1637,8 @@ return ai.define("Giant3", {tick = tick, reset = common.start_chase})
         { "spear.hit_box.side", "", 'x', 9 },
         { "spear.strike_action", "ACT_ATTACK", 'x', 512 },
         { "spear.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Knight1[] = R"LUA(-- ai_api: 11
 -- Knight1: the AI of SPR_KNIGHT1 (code/gamelogic/ai/enemies/knight1.asm). The canonical body
 -- (liblandstalker's): its values are Knight1.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a wait, a retreat, a
@@ -1777,11 +1760,8 @@ end
 
 -- EnemyAI_Knight1_B (behaviour command $2B): back to chasing
 return ai.define("Knight1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Knight2", "code/gamelogic/ai/enemies/knight2.asm", 0x1A70C8, 0x1A72F4,
-    {
+)LUA";
+constexpr Line lines_Knight2[] = {
         { "EnemyAI_Knight2_B", 0x1A70C8, "", "", {} },
         { "", 0x1A70C8, "6046", "bra.s", { "EnemyAI_Knight2" } },
         { "EnemyAI_Knight2_A", 0x1A70CA, "", "", {} },
@@ -1950,8 +1930,8 @@ return ai.define("Knight1", {tick = tick, reset = common.start_chase})
         { "_thrustTick", 0x1A72EE, "", "", {} },
         { "", 0x1A72EE, "610017ea", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A72F2, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Knight2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 48 },
@@ -1993,8 +1973,8 @@ return ai.define("Knight1", {tick = tick, reset = common.start_chase})
         { "spear.hit_box.side", "", 'x', 9 },
         { "spear.strike_action", "ACT_ATTACK", 'x', 512 },
         { "spear.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Knight2[] = R"LUA(-- ai_api: 11
 -- Knight2: the AI of SPR_KNIGHT2 (code/gamelogic/ai/enemies/knight2.asm). The canonical body
 -- (liblandstalker's): its values are Knight2.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a wait, a leap, a
@@ -2117,11 +2097,8 @@ end
 
 -- EnemyAI_Knight2_B (behaviour command $2B): back to chasing
 return ai.define("Knight2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Knight3", "code/gamelogic/ai/enemies/knight3.asm", 0x1A72F4, 0x1A751C,
-    {
+)LUA";
+constexpr Line lines_Knight3[] = {
         { "EnemyAI_Knight3_B", 0x1A72F4, "", "", {} },
         { "", 0x1A72F4, "6046", "bra.s", { "EnemyAI_Knight3" } },
         { "EnemyAI_Knight3_A", 0x1A72F6, "", "", {} },
@@ -2287,8 +2264,8 @@ return ai.define("Knight2", {tick = tick, reset = common.start_chase})
         { "_thrustTick", 0x1A7516, "", "", {} },
         { "", 0x1A7516, "610015c2", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A751A, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Knight3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 48 },
@@ -2330,8 +2307,8 @@ return ai.define("Knight2", {tick = tick, reset = common.start_chase})
         { "spear.hit_box.side", "", 'x', 9 },
         { "spear.strike_action", "ACT_ATTACK", 'x', 512 },
         { "spear.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Knight3[] = R"LUA(-- ai_api: 11
 -- Knight3: the AI of SPR_KNIGHT3 (code/gamelogic/ai/enemies/knight3.asm). The canonical body
 -- (liblandstalker's): its values are Knight3.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a leap, a counter (only
@@ -2461,11 +2438,8 @@ end
 
 -- EnemyAI_Knight3_B (behaviour command $2B): back to chasing
 return ai.define("Knight3", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Golem1", "code/gamelogic/ai/enemies/golem1.asm", 0x1AD0B0, 0x1AD1DA,
-    {
+)LUA";
+constexpr Line lines_Golem1[] = {
         { "EnemyAI_Golem1_B", 0x1AD0B0, "", "", {} },
         { "", 0x1AD0B0, "6046", "bra.s", { "EnemyAI_Golem1" } },
         { "EnemyAI_Golem1_A", 0x1AD0B2, "", "", {} },
@@ -2559,8 +2533,8 @@ return ai.define("Knight3", {tick = tick, reset = common.start_chase})
         { "_behaviourTick", 0x1AD1D4, "", "", {} },
         { "", 0x1AD1D4, "6100b904", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1AD1D8, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Golem1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 64 },
         { "detect.side", "", 'x', 48 },
@@ -2582,8 +2556,8 @@ return ai.define("Knight3", {tick = tick, reset = common.start_chase})
         { "smash.hit_box.side", "", 'x', 9 },
         { "smash.strike_action", "ACT_ATTACK", 'x', 512 },
         { "smash.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Golem1[] = R"LUA(-- ai_api: 10
 -- Golem1: the AI of a golem (code/gamelogic/ai/enemies/golem1.asm, SPR_GOLEM1's Golem1, and
 -- golem2.asm, Golem2: the same code, each with its own values). The canonical body (liblandstalker's):
 -- its values are Golem1.yaml's, P. It waits until the player enters its detection box, then chases;
@@ -2656,11 +2630,8 @@ end
 
 -- EnemyAI_Golem1_B (behaviour command $2B): back to chasing
 return ai.define("Golem1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Golem2", "code/gamelogic/ai/enemies/golem2.asm", 0x1AD1DA, 0x1AD304,
-    {
+)LUA";
+constexpr Line lines_Golem2[] = {
         { "EnemyAI_Golem2_B", 0x1AD1DA, "", "", {} },
         { "", 0x1AD1DA, "6046", "bra.s", { "EnemyAI_Golem2" } },
         { "EnemyAI_Golem2_A", 0x1AD1DC, "", "", {} },
@@ -2754,8 +2725,8 @@ return ai.define("Golem1", {tick = tick, reset = common.start_chase})
         { "_behaviourTick", 0x1AD2FE, "", "", {} },
         { "", 0x1AD2FE, "6100b7da", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1AD302, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Golem2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 64 },
         { "detect.side", "", 'x', 48 },
@@ -2777,8 +2748,8 @@ return ai.define("Golem1", {tick = tick, reset = common.start_chase})
         { "smash.hit_box.side", "", 'x', 9 },
         { "smash.strike_action", "ACT_ATTACK", 'x', 512 },
         { "smash.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Golem2[] = R"LUA(-- ai_api: 10
 -- Golem2: the AI of a golem (code/gamelogic/ai/enemies/golem1.asm, SPR_GOLEM1's Golem1, and
 -- golem2.asm, Golem2: the same code, each with its own values). The canonical body (liblandstalker's):
 -- its values are Golem2.yaml's, P. It waits until the player enters its detection box, then chases;
@@ -2851,11 +2822,8 @@ end
 
 -- EnemyAI_Golem2_B (behaviour command $2B): back to chasing
 return ai.define("Golem2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Orc2", "code/gamelogic/ai/enemies/orc2.asm", 0x1A4EB4, 0x1A511A,
-    {
+)LUA";
+constexpr Line lines_Orc2[] = {
         { "EnemyAI_Orc2_B", 0x1A4EB4, "", "", {} },
         { "", 0x1A4EB4, "6046", "bra.s", { "EnemyAI_Orc2" } },
         { "EnemyAI_Orc2_A", 0x1A4EB6, "", "", {} },
@@ -3043,8 +3011,8 @@ return ai.define("Golem2", {tick = tick, reset = common.start_chase})
         { "_swingTickDone", 0x1A5114, "", "", {} },
         { "", 0x1A5114, "610039c4", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A5118, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Orc2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 48 },
@@ -3098,8 +3066,8 @@ return ai.define("Golem2", {tick = tick, reset = common.start_chase})
         { "moving_club.hit_box.side", "", 'x', 9 },
         { "moving_club.strike_action", "ACT_ATTACK", 'x', 512 },
         { "moving_club.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Orc2[] = R"LUA(-- ai_api: 10
 -- Orc2: the AI of SPR_ORC2, the Orc King (code/gamelogic/ai/enemies/orc2.asm). The canonical body
 -- (liblandstalker's): its values are Orc2.yaml's, P. Orc1's kind: it waits until the player enters
 -- its detection box, then chases; each chase tick it tries a pounce from afar, an advance (state
@@ -3200,11 +3168,8 @@ end
 
 -- EnemyAI_Orc2_B (behaviour command $2B): back to chasing
 return ai.define("Orc2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Orc3", "code/gamelogic/ai/enemies/orc3.asm", 0x1A511A, 0x1A537A,
-    {
+)LUA";
+constexpr Line lines_Orc3[] = {
         { "EnemyAI_Orc3_B", 0x1A511A, "", "", {} },
         { "", 0x1A511A, "6046", "bra.s", { "EnemyAI_Orc3" } },
         { "EnemyAI_Orc3_A", 0x1A511C, "", "", {} },
@@ -3389,8 +3354,8 @@ return ai.define("Orc2", {tick = tick, reset = common.start_chase})
         { "_swingTickDone", 0x1A5374, "", "", {} },
         { "", 0x1A5374, "61003764", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A5378, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Orc3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 64 },
         { "detect.side", "", 'x', 48 },
@@ -3444,8 +3409,8 @@ return ai.define("Orc2", {tick = tick, reset = common.start_chase})
         { "moving_club.hit_box.side", "", 'x', 9 },
         { "moving_club.strike_action", "ACT_ATTACK", 'x', 512 },
         { "moving_club.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Orc3[] = R"LUA(-- ai_api: 10
 -- Orc3: the AI of SPR_ORC3 (code/gamelogic/ai/enemies/orc3.asm). The canonical body
 -- (liblandstalker's): its values are Orc3.yaml's, P. The Orc King's kind: it waits until the player
 -- enters its detection box, then chases; each chase tick it tries a pounce from afar, a leaping
@@ -3545,11 +3510,8 @@ end
 
 -- EnemyAI_Orc3_B (behaviour command $2B): back to chasing
 return ai.define("Orc3", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Lizard1", "code/gamelogic/ai/enemies/lizard1.asm", 0x1A67A4, 0x1A6A0C,
-    {
+)LUA";
+constexpr Line lines_Lizard1[] = {
         { "EnemyAI_Lizard1_B", 0x1A67A4, "", "", {} },
         { "", 0x1A67A4, "6046", "bra.s", { "EnemyAI_Lizard1" } },
         { "EnemyAI_Lizard1_A", 0x1A67A6, "", "", {} },
@@ -3737,8 +3699,8 @@ return ai.define("Orc3", {tick = tick, reset = common.start_chase})
         { "", 0x1A6A06, "6000fde4", "bra.w", { "EnemyAI_Lizard1" } },
         { "_slash2Rts", 0x1A6A0A, "", "", {} },
         { "", 0x1A6A0A, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Lizard1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -3791,8 +3753,8 @@ return ai.define("Orc3", {tick = tick, reset = common.start_chase})
         { "slash2.hit_box.side", "", 'x', 9 },
         { "slash2.strike_action", "ACT_ATTACK", 'x', 1024 },
         { "slash2.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Lizard1[] = R"LUA(-- ai_api: 10
 -- Lizard1: the AI of SPR_LIZARD1 (code/gamelogic/ai/enemies/lizard1.asm). The canonical body
 -- (liblandstalker's): its values are Lizard1.yaml's, P. A sword fighter: it waits until the player
 -- enters its detection box, then chases; each chase tick it tries a menacing pause, a pounce and an
@@ -3893,11 +3855,8 @@ end
 
 -- EnemyAI_Lizard1_B (behaviour command $2B): back to chasing
 return ai.define("Lizard1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Lizard2", "code/gamelogic/ai/enemies/lizard2.asm", 0x1A6A0C, 0x1A6C32,
-    {
+)LUA";
+constexpr Line lines_Lizard2[] = {
         { "EnemyAI_Lizard2_B", 0x1A6A0C, "", "", {} },
         { "", 0x1A6A0C, "6046", "bra.s", { "EnemyAI_Lizard2" } },
         { "EnemyAI_Lizard2_A", 0x1A6A0E, "", "", {} },
@@ -4067,8 +4026,8 @@ return ai.define("Lizard1", {tick = tick, reset = common.start_chase})
         { "", 0x1A6C2C, "6000fe26", "bra.w", { "EnemyAI_Lizard2" } },
         { "_slash2Rts", 0x1A6C30, "", "", {} },
         { "", 0x1A6C30, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Lizard2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -4113,8 +4072,8 @@ return ai.define("Lizard1", {tick = tick, reset = common.start_chase})
         { "slash2.hit_box.side", "", 'x', 9 },
         { "slash2.strike_action", "ACT_ATTACK", 'x', 1024 },
         { "slash2.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Lizard2[] = R"LUA(-- ai_api: 10
 -- Lizard2: the AI of SPR_LIZARD2 (code/gamelogic/ai/enemies/lizard2.asm). The canonical body
 -- (liblandstalker's): its values are Lizard2.yaml's, P. Lizard1's kind: it waits until the player
 -- enters its detection box, then chases; each chase tick it tries a menacing pause, a rush and a
@@ -4206,11 +4165,8 @@ end
 
 -- EnemyAI_Lizard2_B (behaviour command $2B): back to chasing
 return ai.define("Lizard2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Lizard3", "code/gamelogic/ai/enemies/lizard3.asm", 0x1A6C32, 0x1A6E9C,
-    {
+)LUA";
+constexpr Line lines_Lizard3[] = {
         { "EnemyAI_Lizard3_B", 0x1A6C32, "", "", {} },
         { "", 0x1A6C32, "6046", "bra.s", { "EnemyAI_Lizard3" } },
         { "EnemyAI_Lizard3_A", 0x1A6C34, "", "", {} },
@@ -4396,8 +4352,8 @@ return ai.define("Lizard2", {tick = tick, reset = common.start_chase})
         { "", 0x1A6E96, "6000fde2", "bra.w", { "EnemyAI_Lizard3" } },
         { "_slash2Rts", 0x1A6E9A, "", "", {} },
         { "", 0x1A6E9A, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Lizard3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -4453,8 +4409,8 @@ return ai.define("Lizard2", {tick = tick, reset = common.start_chase})
         { "slash2.hit_box.side", "", 'x', 9 },
         { "slash2.strike_action", "ACT_ATTACK", 'x', 1024 },
         { "slash2.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Lizard3[] = R"LUA(-- ai_api: 11
 -- Lizard3: the AI of SPR_LIZARD3 (code/gamelogic/ai/enemies/lizard3.asm). The canonical body
 -- (liblandstalker's): its values are Lizard3.yaml's, P. The strongest lizard fights like Skeleton3:
 -- it waits until the player enters its detection box, then chases; each chase tick it tries a rush
@@ -4574,11 +4530,8 @@ end
 
 -- EnemyAI_Lizard3_B (behaviour command $2B): back to chasing
 return ai.define("Lizard3", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Skeleton1", "code/gamelogic/ai/enemies/skeleton1.asm", 0x1A9332, 0x1A95D8,
-    {
+)LUA";
+constexpr Line lines_Skeleton1[] = {
         { "EnemyAI_Skeleton1_B", 0x1A9332, "", "", {} },
         { "", 0x1A9332, "6046", "bra.s", { "EnemyAI_Skeleton1" } },
         { "EnemyAI_Skeleton1_A", 0x1A9334, "", "", {} },
@@ -4783,8 +4736,8 @@ return ai.define("Lizard3", {tick = tick, reset = common.start_chase})
         { "", 0x1A95CE, "4eb9000103b8", "jsr", { "(j_InitSpawnedSprite).l" } },
         { "_boneDone", 0x1A95D4, "", "", {} },
         { "", 0x1A95D4, "6000fda4", "bra.w", { "EnemyAI_Skeleton1" } },
-    },
-    {
+};
+constexpr ValueNote values_Skeleton1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -4829,8 +4782,8 @@ return ai.define("Lizard3", {tick = tick, reset = common.start_chase})
         { "lunge_thrust.action", "ACT_ATTACK", 'x', 768 },
         { "lunge_thrust.step", "", 'd', 1 },
         { "lunge_thrust.thrust_end", "", 'x', 15 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Skeleton1[] = R"LUA(-- ai_api: 10
 -- Skeleton1: the AI of SPR_SKELETON1 (code/gamelogic/ai/enemies/skeleton1.asm). The canonical body
 -- (liblandstalker's): its values are Skeleton1.yaml's, P. It waits until the player enters its
 -- detection box, then chases; each chase tick it tries a rush from very far, a pounce that swings
@@ -4949,11 +4902,8 @@ end
 
 -- EnemyAI_Skeleton1_B (behaviour command $2B): back to chasing
 return ai.define("Skeleton1", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Skeleton2", "code/gamelogic/ai/enemies/skeleton2.asm", 0x1A95D8, 0x1A9884,
-    {
+)LUA";
+constexpr Line lines_Skeleton2[] = {
         { "EnemyAI_Skeleton2_B", 0x1A95D8, "", "", {} },
         { "", 0x1A95D8, "604c", "bra.s", { "EnemyAI_Skeleton2" } },
         { "EnemyAI_Skeleton2_A", 0x1A95DA, "", "", {} },
@@ -5153,8 +5103,8 @@ return ai.define("Skeleton1", {tick = tick, reset = start_chase})
         { "", 0x1A9878, "0c2d {lunge_thrust.thrust_end:b} 000d", "cmpi.b", { "#{lunge_thrust.thrust_end}", "AnimPhase(a5)" } },
         { "", 0x1A987E, "65d8", "bcs.s", { "_swingTick" } },
         { "", 0x1A9880, "6000fda4", "bra.w", { "EnemyAI_Skeleton2" } },
-    },
-    {
+};
+constexpr ValueNote values_Skeleton2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -5207,8 +5157,8 @@ return ai.define("Skeleton1", {tick = tick, reset = start_chase})
         { "lunge_thrust.action", "ACT_ATTACK", 'x', 768 },
         { "lunge_thrust.step", "", 'd', 1 },
         { "lunge_thrust.thrust_end", "", 'x', 15 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Skeleton2[] = R"LUA(-- ai_api: 11
 -- Skeleton2: the AI of SPR_SKELETON2 (code/gamelogic/ai/enemies/skeleton2.asm). The canonical body
 -- (liblandstalker's): its values are Skeleton2.yaml's, P. Skeleton1's kind with the skeletons'
 -- block: facing the player head-on it holds the block pose, invulnerable (CombatFlags'
@@ -5371,11 +5321,8 @@ end
 
 -- EnemyAI_Skeleton2_B (behaviour command $2B): back to chasing
 return ai.define("Skeleton2", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Skeleton3", "code/gamelogic/ai/enemies/skeleton3.asm", 0x1A9884, 0x1A9B06,
-    {
+)LUA";
+constexpr Line lines_Skeleton3[] = {
         { "EnemyAI_Skeleton3_B", 0x1A9884, "", "", {} },
         { "", 0x1A9884, "604c", "bra.s", { "EnemyAI_Skeleton3" } },
         { "EnemyAI_Skeleton3_A", 0x1A9886, "", "", {} },
@@ -5563,8 +5510,8 @@ return ai.define("Skeleton2", {tick = tick, reset = start_chase})
         { "", 0x1A9AFA, "0c2d {lunge_thrust.thrust_end:b} 000d", "cmpi.b", { "#{lunge_thrust.thrust_end}", "AnimPhase(a5)" } },
         { "", 0x1A9B00, "65d8", "bcs.s", { "_swingTick" } },
         { "", 0x1A9B02, "6000fdce", "bra.w", { "EnemyAI_Skeleton3" } },
-    },
-    {
+};
+constexpr ValueNote values_Skeleton3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -5617,8 +5564,8 @@ return ai.define("Skeleton2", {tick = tick, reset = start_chase})
         { "lunge_thrust.action", "ACT_ATTACK", 'x', 768 },
         { "lunge_thrust.step", "", 'd', 1 },
         { "lunge_thrust.thrust_end", "", 'x', 15 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Skeleton3[] = R"LUA(-- ai_api: 11
 -- Skeleton3: the AI of SPR_SKELETON3 (code/gamelogic/ai/enemies/skeleton3.asm). The canonical body
 -- (liblandstalker's): its values are Skeleton3.yaml's, P. The strongest skeleton: Skeleton2's kind,
 -- but its block needs no head-on facing, and its rush from afar ends in a lunge (the deep box live
@@ -5774,11 +5721,8 @@ end
 
 -- EnemyAI_Skeleton3_B (behaviour command $2B): back to chasing
 return ai.define("Skeleton3", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Unicorn1", "code/gamelogic/ai/enemies/unicorn1.asm", 0x1A8AF2, 0x1A8DB2,
-    {
+)LUA";
+constexpr Line lines_Unicorn1[] = {
         { "EnemyAI_Unicorn1_B", 0x1A8AF2, "", "", {} },
         { "", 0x1A8AF2, "604c", "bra.s", { "EnemyAI_Unicorn1" } },
         { "EnemyAI_Unicorn1_A", 0x1A8AF4, "", "", {} },
@@ -5980,8 +5924,8 @@ return ai.define("Skeleton3", {tick = tick, reset = start_chase})
         { "", 0x1A8DA6, "08ed00010038", "bset", { "#CF_WALK_BACKWARDS", "CombatFlags(a5)" } },
         { "", 0x1A8DAC, "6100fd2c", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A8DB0, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Unicorn1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -6024,8 +5968,8 @@ return ai.define("Skeleton3", {tick = tick, reset = start_chase})
         { "thrust.hit_box.side", "", 'x', 9 },
         { "thrust.action", "ACT_", 'x', 256 },
         { "thrust.stop_at", "", 'x', 16 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Unicorn1[] = R"LUA(-- ai_api: 11
 -- Unicorn1: the AI of a unicorn (code/gamelogic/ai/enemies/unicorn1.asm, SPR_UNICORN1's Unicorn1;
 -- unicorn2.asm, Unicorn2; unicorn3.asm, Unicorn3: the same code, each with its own values). The
 -- canonical body (liblandstalker's): its values are Unicorn1.yaml's, P. A duellist: it waits until
@@ -6175,11 +6119,8 @@ end
 
 -- EnemyAI_Unicorn1_B (behaviour command $2B): back to chasing
 return ai.define("Unicorn1", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Unicorn2", "code/gamelogic/ai/enemies/unicorn2.asm", 0x1A8DB2, 0x1A9072,
-    {
+)LUA";
+constexpr Line lines_Unicorn2[] = {
         { "EnemyAI_Unicorn2_B", 0x1A8DB2, "", "", {} },
         { "", 0x1A8DB2, "604c", "bra.s", { "EnemyAI_Unicorn2" } },
         { "EnemyAI_Unicorn2_A", 0x1A8DB4, "", "", {} },
@@ -6381,8 +6322,8 @@ return ai.define("Unicorn1", {tick = tick, reset = reset})
         { "", 0x1A9066, "08ed00010038", "bset", { "#CF_WALK_BACKWARDS", "CombatFlags(a5)" } },
         { "", 0x1A906C, "6100fa6c", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A9070, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Unicorn2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -6425,8 +6366,8 @@ return ai.define("Unicorn1", {tick = tick, reset = reset})
         { "thrust.hit_box.side", "", 'x', 9 },
         { "thrust.action", "ACT_", 'x', 256 },
         { "thrust.stop_at", "", 'x', 16 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Unicorn2[] = R"LUA(-- ai_api: 11
 -- Unicorn2: the AI of a unicorn (code/gamelogic/ai/enemies/unicorn1.asm, SPR_UNICORN1's Unicorn1;
 -- unicorn2.asm, Unicorn2; unicorn3.asm, Unicorn3: the same code, each with its own values). The
 -- canonical body (liblandstalker's): its values are Unicorn2.yaml's, P. A duellist: it waits until
@@ -6576,11 +6517,8 @@ end
 
 -- EnemyAI_Unicorn2_B (behaviour command $2B): back to chasing
 return ai.define("Unicorn2", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Unicorn3", "code/gamelogic/ai/enemies/unicorn3.asm", 0x1A9072, 0x1A9332,
-    {
+)LUA";
+constexpr Line lines_Unicorn3[] = {
         { "EnemyAI_Unicorn3_B", 0x1A9072, "", "", {} },
         { "", 0x1A9072, "604c", "bra.s", { "EnemyAI_Unicorn3" } },
         { "EnemyAI_Unicorn3_A", 0x1A9074, "", "", {} },
@@ -6782,8 +6720,8 @@ return ai.define("Unicorn2", {tick = tick, reset = reset})
         { "", 0x1A9326, "08ed00010038", "bset", { "#CF_WALK_BACKWARDS", "CombatFlags(a5)" } },
         { "", 0x1A932C, "6100f7ac", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A9330, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Unicorn3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -6826,8 +6764,8 @@ return ai.define("Unicorn2", {tick = tick, reset = reset})
         { "thrust.hit_box.side", "", 'x', 9 },
         { "thrust.action", "ACT_", 'x', 256 },
         { "thrust.stop_at", "", 'x', 16 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Unicorn3[] = R"LUA(-- ai_api: 11
 -- Unicorn3: the AI of a unicorn (code/gamelogic/ai/enemies/unicorn1.asm, SPR_UNICORN1's Unicorn1;
 -- unicorn2.asm, Unicorn2; unicorn3.asm, Unicorn3: the same code, each with its own values). The
 -- canonical body (liblandstalker's): its values are Unicorn3.yaml's, P. A duellist: it waits until
@@ -6977,11 +6915,8 @@ end
 
 -- EnemyAI_Unicorn3_B (behaviour command $2B): back to chasing
 return ai.define("Unicorn3", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Ninja1", "code/gamelogic/ai/enemies/ninja1.asm", 0x1A5F38, 0x1A6192,
-    {
+)LUA";
+constexpr Line lines_Ninja1[] = {
         { "EnemyAI_Ninja1_B", 0x1A5F38, "", "", {} },
         { "", 0x1A5F38, "6046", "bra.s", { "EnemyAI_Ninja1" } },
         { "EnemyAI_Ninja1_A", 0x1A5F3A, "", "", {} },
@@ -7162,8 +7097,8 @@ return ai.define("Unicorn3", {tick = tick, reset = reset})
         { "_slashTick", 0x1A618C, "", "", {} },
         { "", 0x1A618C, "6100294c", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A6190, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Ninja1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -7211,8 +7146,8 @@ return ai.define("Unicorn3", {tick = tick, reset = reset})
         { "slash.hit_box.side", "", 'x', 9 },
         { "slash.strike_action", "ACT_", 'x', 512 },
         { "slash.slash_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Ninja1[] = R"LUA(-- ai_api: 11
 -- Ninja1: the AI of SPR_NINJA1 (code/gamelogic/ai/enemies/ninja1.asm). The canonical body
 -- (liblandstalker's): its values are Ninja1.yaml's, P. A sword fighter: it waits until the player
 -- enters its detection box, then chases; each chase tick it tries four moves in turn: a stance from
@@ -7335,11 +7270,8 @@ end
 
 -- EnemyAI_Ninja1_B (behaviour command $2B): back to chasing
 return ai.define("Ninja1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Bubble1", "code/gamelogic/ai/enemies/bubble1.asm", 0x1AB99E, 0x1ABA3A,
-    {
+)LUA";
+constexpr Line lines_Bubble1[] = {
         { "EnemyAI_Bubble1_B", 0x1AB99E, "", "", {} },
         { "", 0x1AB99E, "6054", "bra.s", { "EnemyAI_Bubble1" } },
         { "EnemyAI_Bubble1_A", 0x1AB9A0, "", "", {} },
@@ -7392,8 +7324,8 @@ return ai.define("Ninja1", {tick = tick, reset = common.start_chase})
         { "", 0x1ABA34, "422d0037", "clr.b", { "AIState(a5)" } },
         { "_wobbleRts", 0x1ABA38, "", "", {} },
         { "", 0x1ABA38, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Bubble1[] = {
         { "idle.odds", "", 'd', 1000 },
         { "idle.move_below", "", 'x', 1 },
         { "idle.wobble_below", "", 'x', 2 },
@@ -7403,8 +7335,8 @@ return ai.define("Ninja1", {tick = tick, reset = common.start_chase})
         { "wobble.pose", "ACT_", 'x', 768 },
         { "wobble.stop_at", "", 'x', 64 },
         { "wobble.previous_action", "", 'x', 65535 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Bubble1[] = R"LUA(-- ai_api: 11
 -- Bubble1: the AI of SPR_BUBBLE1 (code/gamelogic/ai/enemies/bubble1.asm). The canonical body
 -- (liblandstalker's): its values are Bubble1.yaml's, P. It mostly sits: while its script has stopped
 -- (its BehavParam word 0), each tick it rolls random(odds) and tests the roll's low byte (cmpi.b): below
@@ -7462,11 +7394,8 @@ end
 
 -- EnemyAI_Bubble1_B (behaviour command $2B): back to idle
 return ai.define("Bubble1", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Bubble2", "code/gamelogic/ai/enemies/bubble2.asm", 0x1ABA3A, 0x1ABB16,
-    {
+)LUA";
+constexpr Line lines_Bubble2[] = {
         { "EnemyAI_Bubble2_B", 0x1ABA3A, "", "", {} },
         { "", 0x1ABA3A, "601c", "bra.s", { "EnemyAI_Bubble2" } },
         { "EnemyAI_Bubble2_A", 0x1ABA3C, "", "", {} },
@@ -7538,8 +7467,8 @@ return ai.define("Bubble1", {tick = tick, reset = reset})
         { "", 0x1ABB10, "422d0037", "clr.b", { "AIState(a5)" } },
         { "_wobbleRts", 0x1ABB14, "", "", {} },
         { "", 0x1ABB14, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Bubble2[] = {
         { "idle.behaviour", "BHVS_", 'd', 0 },
         { "idle.odds", "", 'd', 1000 },
         { "idle.hop_below", "", 'x', 1 },
@@ -7554,8 +7483,8 @@ return ai.define("Bubble1", {tick = tick, reset = reset})
         { "wobble.pose", "ACT_", 'x', 768 },
         { "wobble.stop_at", "", 'x', 64 },
         { "wobble.previous_action", "", 'x', 65535 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Bubble2[] = R"LUA(-- ai_api: 11
 -- Bubble2: the AI of SPR_BUBBLE2 (code/gamelogic/ai/enemies/bubble2.asm). The canonical body
 -- (liblandstalker's): its values are Bubble2.yaml's, P. As Bubble1, but its moves are hops: while its
 -- script has stopped (its BehavParam word 0), each tick it rolls random(odds) and tests the roll's low
@@ -7632,11 +7561,8 @@ end
 
 -- EnemyAI_Bubble2_B (behaviour command $2B): back to idle
 return ai.define("Bubble2", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Bubble3", "code/gamelogic/ai/enemies/bubble3.asm", 0x1ABB16, 0x1ABC14,
-    {
+)LUA";
+constexpr Line lines_Bubble3[] = {
         { "EnemyAI_Bubble3_B", 0x1ABB16, "", "", {} },
         { "", 0x1ABB16, "601c", "bra.s", { "EnemyAI_Bubble3" } },
         { "EnemyAI_Bubble3_A", 0x1ABB18, "", "", {} },
@@ -7715,8 +7641,8 @@ return ai.define("Bubble2", {tick = tick, reset = reset})
         { "", 0x1ABC0E, "422d0037", "clr.b", { "AIState(a5)" } },
         { "_wobbleRts", 0x1ABC12, "", "", {} },
         { "", 0x1ABC12, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Bubble3[] = {
         { "idle.behaviour", "BHVS_", 'd', 0 },
         { "detect.ahead", "", 'x', 64 },
         { "detect.behind", "", 'x', 64 },
@@ -7734,8 +7660,8 @@ return ai.define("Bubble2", {tick = tick, reset = reset})
         { "wobble.pose", "ACT_", 'x', 768 },
         { "wobble.stop_at", "", 'x', 64 },
         { "wobble.previous_action", "", 'x', 65535 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Bubble3[] = R"LUA(-- ai_api: 11
 -- Bubble3: the AI of SPR_BUBBLE3 to SPR_BUBBLE6 (code/gamelogic/ai/enemies/bubble3.asm: the four share
 -- it). The canonical body (liblandstalker's): its values are Bubble3.yaml's, P. As Bubble2, but while
 -- its script has stopped (its BehavParam word 0) it hops at once when the player is in its detection
@@ -7818,11 +7744,8 @@ end
 
 -- EnemyAI_Bubble3_B (behaviour command $2B): back to idle
 return ai.define("Bubble3", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Harpy1", "code/gamelogic/ai/enemies/harpy1.asm", 0x1ADA96, 0x1ADCCE,
-    {
+)LUA";
+constexpr Line lines_Harpy1[] = {
         { "EnemyAI_Harpy1_B", 0x1ADA96, "", "", {} },
         { "", 0x1ADA96, "6044", "bra.s", { "EnemyAI_Harpy1" } },
         { "EnemyAI_Harpy1_A", 0x1ADA98, "", "", {} },
@@ -7995,8 +7918,8 @@ return ai.define("Bubble3", {tick = tick, reset = reset})
         { "", 0x1ADCC8, "6700fe12", "beq.w", { "EnemyAI_Harpy1" } },
         { "_clawRts", 0x1ADCCC, "", "", {} },
         { "", 0x1ADCCC, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Harpy1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -8043,8 +7966,8 @@ return ai.define("Bubble3", {tick = tick, reset = reset})
         { "claw.hit_box.side", "", 'x', 9 },
         { "claw.strike_action", "ACT_", 'x', 512 },
         { "claw.claw_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Harpy1[] = R"LUA(-- ai_api: 10
 -- Harpy1: the AI of an unused harpy (code/gamelogic/ai/enemies/harpy1.asm, SPR_UNUSEDBIRD1's
 -- Harpy1; harpy2.asm, Harpy2; harpy3.asm, Harpy3: the same code, each with its own values). The
 -- canonical body (liblandstalker's): its values are Harpy1.yaml's, P. It never wakes by itself: its
@@ -8146,11 +8069,8 @@ end
 
 -- EnemyAI_Harpy1_B (behaviour command $2B): back to wandering
 return ai.define("Harpy1", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Harpy2", "code/gamelogic/ai/enemies/harpy2.asm", 0x1ADCCE, 0x1ADF06,
-    {
+)LUA";
+constexpr Line lines_Harpy2[] = {
         { "EnemyAI_Harpy2_B", 0x1ADCCE, "", "", {} },
         { "", 0x1ADCCE, "6044", "bra.s", { "EnemyAI_Harpy2" } },
         { "EnemyAI_Harpy2_A", 0x1ADCD0, "", "", {} },
@@ -8323,8 +8243,8 @@ return ai.define("Harpy1", {tick = tick, reset = reset})
         { "", 0x1ADF00, "6700fe12", "beq.w", { "EnemyAI_Harpy2" } },
         { "_clawRts", 0x1ADF04, "", "", {} },
         { "", 0x1ADF04, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Harpy2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -8371,8 +8291,8 @@ return ai.define("Harpy1", {tick = tick, reset = reset})
         { "claw.hit_box.side", "", 'x', 9 },
         { "claw.strike_action", "ACT_", 'x', 512 },
         { "claw.claw_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Harpy2[] = R"LUA(-- ai_api: 10
 -- Harpy2: the AI of an unused harpy (code/gamelogic/ai/enemies/harpy1.asm, SPR_UNUSEDBIRD1's
 -- Harpy1; harpy2.asm, Harpy2; harpy3.asm, Harpy3: the same code, each with its own values). The
 -- canonical body (liblandstalker's): its values are Harpy2.yaml's, P. It never wakes by itself: its
@@ -8474,11 +8394,8 @@ end
 
 -- EnemyAI_Harpy2_B (behaviour command $2B): back to wandering
 return ai.define("Harpy2", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Harpy3", "code/gamelogic/ai/enemies/harpy3.asm", 0x1ADF06, 0x1AE13E,
-    {
+)LUA";
+constexpr Line lines_Harpy3[] = {
         { "EnemyAI_Harpy3_B", 0x1ADF06, "", "", {} },
         { "", 0x1ADF06, "6044", "bra.s", { "EnemyAI_Harpy3" } },
         { "EnemyAI_Harpy3_A", 0x1ADF08, "", "", {} },
@@ -8651,8 +8568,8 @@ return ai.define("Harpy2", {tick = tick, reset = reset})
         { "", 0x1AE138, "6700fe12", "beq.w", { "EnemyAI_Harpy3" } },
         { "_clawRts", 0x1AE13C, "", "", {} },
         { "", 0x1AE13C, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Harpy3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -8699,8 +8616,8 @@ return ai.define("Harpy2", {tick = tick, reset = reset})
         { "claw.hit_box.side", "", 'x', 9 },
         { "claw.strike_action", "ACT_", 'x', 512 },
         { "claw.claw_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 10
+};
+constexpr char body_Harpy3[] = R"LUA(-- ai_api: 10
 -- Harpy3: the AI of an unused harpy (code/gamelogic/ai/enemies/harpy1.asm, SPR_UNUSEDBIRD1's
 -- Harpy1; harpy2.asm, Harpy2; harpy3.asm, Harpy3: the same code, each with its own values). The
 -- canonical body (liblandstalker's): its values are Harpy3.yaml's, P. It never wakes by itself: its
@@ -8802,21 +8719,16 @@ end
 
 -- EnemyAI_Harpy3_B (behaviour command $2B): back to wandering
 return ai.define("Harpy3", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "SmallFireball", "code/gamelogic/ai/enemies/fireball.asm", 0x1A86E2, 0x1A86F0,
-    {
+)LUA";
+constexpr Line lines_SmallFireball[] = {
         { "EnemyAI_SmallFireball_B", 0x1A86E2, "", "", {} },
         { "", 0x1A86E2, "4e71", "nop", {  } },
         { "EnemyAI_SmallFireball_A", 0x1A86E4, "", "", {} },
         { "", 0x1A86E4, "08ed00000038", "bset", { "#CF_INVINCIBLE", "CombatFlags(a5)" } },
         { "", 0x1A86EA, "610003ee", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A86EE, "4e75", "rts", {  } },
-    },
-    {
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_SmallFireball[] = R"LUA(-- ai_api: 13
 -- SmallFireball: the AI of SPR_SMLFIREBALL (code/gamelogic/ai/enemies/fireball.asm), the casters'
 -- fireball (SpawnSmallProjectile's first kind). The canonical body (liblandstalker's); it has no
 -- values. Each tick it is made invulnerable (CombatFlags' CF_INVINCIBLE: the sword clinks off it)
@@ -8829,11 +8741,8 @@ end
 
 -- EnemyAI_SmallFireball_B (behaviour command $2B): nop, then the A routine
 return ai.define("SmallFireball", {tick = tick, reset = tick})
-)LUA"
-},
-{
-    "Spectre1", "code/gamelogic/ai/enemies/spectre1.asm", 0x1AD304, 0x1AD58A,
-    {
+)LUA";
+constexpr Line lines_Spectre1[] = {
         { "EnemyAI_Spectre1_B", 0x1AD304, "", "", {} },
         { "", 0x1AD304, "604c", "bra.s", { "EnemyAI_Spectre1" } },
         { "EnemyAI_Spectre1_A", 0x1AD306, "", "", {} },
@@ -9032,8 +8941,8 @@ return ai.define("SmallFireball", {tick = tick, reset = tick})
         { "", 0x1AD584, "6700fdcc", "beq.w", { "EnemyAI_Spectre1" } },
         { "_swingRts", 0x1AD588, "", "", {} },
         { "", 0x1AD588, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Spectre1[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -9085,8 +8994,8 @@ return ai.define("SmallFireball", {tick = tick, reset = tick})
         { "swing.hit_box.side", "", 'x', 9 },
         { "swing.strike_action", "ACT_", 'x', 512 },
         { "swing.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Spectre1[] = R"LUA(-- ai_api: 13
 -- Spectre1: the AI of the spectres (code/gamelogic/ai/enemies/spectre1.asm, spectre2.asm and
 -- spectre3.asm: one code, their values differ). The canonical body (liblandstalker's): its values
 -- are Spectre1.yaml's, P. A floating caster: its gravity is off every tick (FallRate's
@@ -9248,11 +9157,8 @@ end
 
 -- EnemyAI_Spectre1_B (behaviour command $2B): back to chasing
 return ai.define("Spectre1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Spectre2", "code/gamelogic/ai/enemies/spectre2.asm", 0x1AD58A, 0x1AD810,
-    {
+)LUA";
+constexpr Line lines_Spectre2[] = {
         { "EnemyAI_Spectre2_B", 0x1AD58A, "", "", {} },
         { "", 0x1AD58A, "604c", "bra.s", { "EnemyAI_Spectre2" } },
         { "EnemyAI_Spectre2_A", 0x1AD58C, "", "", {} },
@@ -9451,8 +9357,8 @@ return ai.define("Spectre1", {tick = tick, reset = common.start_chase})
         { "", 0x1AD80A, "6700fdcc", "beq.w", { "EnemyAI_Spectre2" } },
         { "_swingRts", 0x1AD80E, "", "", {} },
         { "", 0x1AD80E, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Spectre2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -9504,8 +9410,8 @@ return ai.define("Spectre1", {tick = tick, reset = common.start_chase})
         { "swing.hit_box.side", "", 'x', 9 },
         { "swing.strike_action", "ACT_", 'x', 512 },
         { "swing.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Spectre2[] = R"LUA(-- ai_api: 13
 -- Spectre2: the AI of the spectres (code/gamelogic/ai/enemies/spectre1.asm, spectre2.asm and
 -- spectre3.asm: one code, their values differ). The canonical body (liblandstalker's): its values
 -- are Spectre2.yaml's, P. A floating caster: its gravity is off every tick (FallRate's
@@ -9667,11 +9573,8 @@ end
 
 -- EnemyAI_Spectre2_B (behaviour command $2B): back to chasing
 return ai.define("Spectre2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Spectre3", "code/gamelogic/ai/enemies/spectre3.asm", 0x1AD810, 0x1ADA96,
-    {
+)LUA";
+constexpr Line lines_Spectre3[] = {
         { "EnemyAI_Spectre3_B", 0x1AD810, "", "", {} },
         { "", 0x1AD810, "604c", "bra.s", { "EnemyAI_Spectre3" } },
         { "EnemyAI_Spectre3_A", 0x1AD812, "", "", {} },
@@ -9870,8 +9773,8 @@ return ai.define("Spectre2", {tick = tick, reset = common.start_chase})
         { "", 0x1ADA90, "6700fdcc", "beq.w", { "EnemyAI_Spectre3" } },
         { "_swingRts", 0x1ADA94, "", "", {} },
         { "", 0x1ADA94, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Spectre3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -9923,8 +9826,8 @@ return ai.define("Spectre2", {tick = tick, reset = common.start_chase})
         { "swing.hit_box.side", "", 'x', 9 },
         { "swing.strike_action", "ACT_", 'x', 512 },
         { "swing.swing_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Spectre3[] = R"LUA(-- ai_api: 13
 -- Spectre3: the AI of the spectres (code/gamelogic/ai/enemies/spectre1.asm, spectre2.asm and
 -- spectre3.asm: one code, their values differ). The canonical body (liblandstalker's): its values
 -- are Spectre3.yaml's, P. A floating caster: its gravity is off every tick (FallRate's
@@ -10086,11 +9989,8 @@ end
 
 -- EnemyAI_Spectre3_B (behaviour command $2B): back to chasing
 return ai.define("Spectre3", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Reaper1", "code/gamelogic/ai/enemies/reaper1.asm", 0x1AC120, 0x1AC3F4,
-    {
+)LUA";
+constexpr Line lines_Reaper1[] = {
         { "EnemyAI_Reaper1_B", 0x1AC120, "", "", {} },
         { "", 0x1AC120, "6046", "bra.s", { "EnemyAI_Reaper1" } },
         { "EnemyAI_Reaper1_A", 0x1AC122, "", "", {} },
@@ -10305,8 +10205,8 @@ return ai.define("Spectre3", {tick = tick, reset = common.start_chase})
         { "_castDone", 0x1AC3EC, "", "", {} },
         { "", 0x1AC3EC, "422d004d", "clr.b", { "AICounter(a5)" } },
         { "", 0x1AC3F0, "6000fd76", "bra.w", { "EnemyAI_Reaper1" } },
-    },
-    {
+};
+constexpr ValueNote values_Reaper1[] = {
         { "detect.ahead", "", 'x', 256 },
         { "detect.behind", "", 'x', 256 },
         { "detect.side", "", 'x', 256 },
@@ -10346,8 +10246,8 @@ return ai.define("Spectre3", {tick = tick, reset = common.start_chase})
         { "cast.strength", "", 'x', 768 },
         { "cast.recover_action", "ACT_", 'x', 512 },
         { "cast.end", "", 'x', 70 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Reaper1[] = R"LUA(-- ai_api: 13
 -- Reaper1: the AI of the reapers (code/gamelogic/ai/enemies/reaper1.asm, reaper2.asm and
 -- reaper3.asm: one code, their values differ). The canonical body (liblandstalker's): its values are
 -- Reaper1.yaml's, P. A caster that stays hidden (IF_NO_DRAW, lifted out of reach) while it chases:
@@ -10519,11 +10419,8 @@ end
 
 -- EnemyAI_Reaper1_B (behaviour command $2B): back to chasing
 return ai.define("Reaper1", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Reaper2", "code/gamelogic/ai/enemies/reaper2.asm", 0x1AC50A, 0x1AC7DE,
-    {
+)LUA";
+constexpr Line lines_Reaper2[] = {
         { "EnemyAI_Reaper2_B", 0x1AC50A, "", "", {} },
         { "", 0x1AC50A, "6046", "bra.s", { "EnemyAI_Reaper2" } },
         { "EnemyAI_Reaper2_A", 0x1AC50C, "", "", {} },
@@ -10738,8 +10635,8 @@ return ai.define("Reaper1", {tick = tick, reset = common.start_chase})
         { "_castDone", 0x1AC7D6, "", "", {} },
         { "", 0x1AC7D6, "422d004d", "clr.b", { "AICounter(a5)" } },
         { "", 0x1AC7DA, "6000fd76", "bra.w", { "EnemyAI_Reaper2" } },
-    },
-    {
+};
+constexpr ValueNote values_Reaper2[] = {
         { "detect.ahead", "", 'x', 256 },
         { "detect.behind", "", 'x', 256 },
         { "detect.side", "", 'x', 256 },
@@ -10779,8 +10676,8 @@ return ai.define("Reaper1", {tick = tick, reset = common.start_chase})
         { "cast.strength", "", 'x', 1280 },
         { "cast.recover_action", "ACT_", 'x', 512 },
         { "cast.end", "", 'x', 70 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Reaper2[] = R"LUA(-- ai_api: 13
 -- Reaper2: the AI of the reapers (code/gamelogic/ai/enemies/reaper1.asm, reaper2.asm and
 -- reaper3.asm: one code, their values differ). The canonical body (liblandstalker's): its values are
 -- Reaper2.yaml's, P. A caster that stays hidden (IF_NO_DRAW, lifted out of reach) while it chases:
@@ -10952,11 +10849,8 @@ end
 
 -- EnemyAI_Reaper2_B (behaviour command $2B): back to chasing
 return ai.define("Reaper2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Reaper3", "code/gamelogic/ai/enemies/reaper3.asm", 0x1AC7DE, 0x1ACAB2,
-    {
+)LUA";
+constexpr Line lines_Reaper3[] = {
         { "EnemyAI_Reaper3_B", 0x1AC7DE, "", "", {} },
         { "", 0x1AC7DE, "6046", "bra.s", { "EnemyAI_Reaper3" } },
         { "EnemyAI_Reaper3_A", 0x1AC7E0, "", "", {} },
@@ -11171,8 +11065,8 @@ return ai.define("Reaper2", {tick = tick, reset = common.start_chase})
         { "_castDone", 0x1ACAAA, "", "", {} },
         { "", 0x1ACAAA, "422d004d", "clr.b", { "AICounter(a5)" } },
         { "", 0x1ACAAE, "6000fd76", "bra.w", { "EnemyAI_Reaper3" } },
-    },
-    {
+};
+constexpr ValueNote values_Reaper3[] = {
         { "detect.ahead", "", 'x', 256 },
         { "detect.behind", "", 'x', 256 },
         { "detect.side", "", 'x', 256 },
@@ -11212,8 +11106,8 @@ return ai.define("Reaper2", {tick = tick, reset = common.start_chase})
         { "cast.strength", "", 'x', 2048 },
         { "cast.recover_action", "ACT_", 'x', 512 },
         { "cast.end", "", 'x', 70 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Reaper3[] = R"LUA(-- ai_api: 13
 -- Reaper3: the AI of the reapers (code/gamelogic/ai/enemies/reaper1.asm, reaper2.asm and
 -- reaper3.asm: one code, their values differ). The canonical body (liblandstalker's): its values are
 -- Reaper3.yaml's, P. A caster that stays hidden (IF_NO_DRAW, lifted out of reach) while it chases:
@@ -11385,11 +11279,8 @@ end
 
 -- EnemyAI_Reaper3_B (behaviour command $2B): back to chasing
 return ai.define("Reaper3", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Ninja2", "code/gamelogic/ai/enemies/ninja2.asm", 0x1A6192, 0x1A6496,
-    {
+)LUA";
+constexpr Line lines_Ninja2[] = {
         { "EnemyAI_Ninja2_B", 0x1A6192, "", "", {} },
         { "", 0x1A6192, "6046", "bra.s", { "EnemyAI_Ninja2" } },
         { "EnemyAI_Ninja2_A", 0x1A6194, "", "", {} },
@@ -11622,8 +11513,8 @@ return ai.define("Reaper3", {tick = tick, reset = common.start_chase})
         { "_slashTick", 0x1A6490, "", "", {} },
         { "", 0x1A6490, "61002648", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A6494, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Ninja2[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -11675,8 +11566,8 @@ return ai.define("Reaper3", {tick = tick, reset = common.start_chase})
         { "slash.hit_box.side", "", 'x', 9 },
         { "slash.strike_action", "ACT_", 'x', 512 },
         { "slash.slash_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Ninja2[] = R"LUA(-- ai_api: 13
 -- Ninja2: the AI of SPR_NINJA2 (code/gamelogic/ai/enemies/ninja2.asm). The canonical body
 -- (liblandstalker's): its values are Ninja2.yaml's, P. Ninja1's sword fighter (its stance, retreat
 -- and slash) with a teleport for its leap: each chase tick it tries a stance from a band ahead, a
@@ -11835,11 +11726,8 @@ end
 
 -- EnemyAI_Ninja2_B (behaviour command $2B): back to chasing
 return ai.define("Ninja2", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Ninja3", "code/gamelogic/ai/enemies/ninja3.asm", 0x1A6496, 0x1A67A4,
-    {
+)LUA";
+constexpr Line lines_Ninja3[] = {
         { "EnemyAI_Ninja3_B", 0x1A6496, "", "", {} },
         { "", 0x1A6496, "6046", "bra.s", { "EnemyAI_Ninja3" } },
         { "EnemyAI_Ninja3_A", 0x1A6498, "", "", {} },
@@ -12076,8 +11964,8 @@ return ai.define("Ninja2", {tick = tick, reset = common.start_chase})
         { "_slashTick", 0x1A679E, "", "", {} },
         { "", 0x1A679E, "6100233a", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1A67A2, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Ninja3[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -12126,8 +12014,8 @@ return ai.define("Ninja2", {tick = tick, reset = common.start_chase})
         { "slash.hit_box.side", "", 'x', 9 },
         { "slash.strike_action", "ACT_", 'x', 512 },
         { "slash.slash_end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Ninja3[] = R"LUA(-- ai_api: 13
 -- Ninja3: the AI of SPR_NINJA3 (code/gamelogic/ai/enemies/ninja3.asm). The canonical body
 -- (liblandstalker's): its values are Ninja3.yaml's, P. Ninja2's sword fighter with two teleports for
 -- its retreat and its leap: each chase tick it tries a stance from a band ahead, a teleport behind the
@@ -12282,11 +12170,8 @@ end
 
 -- EnemyAI_Ninja3_B (behaviour command $2B): back to chasing
 return ai.define("Ninja3", {tick = tick, reset = common.start_chase})
-)LUA"
-},
-{
-    "Mushroom1", "code/gamelogic/ai/enemies/mushroom1.asm", 0x1AA77A, 0x1AAB18,
-    {
+)LUA";
+constexpr Line lines_Mushroom1[] = {
         { "EnemyAI_Mushroom1_B", 0x1AA77A, "", "", {} },
         { "", 0x1AA77A, "6046", "bra.s", { "EnemyAI_Mushroom1" } },
         { "EnemyAI_Mushroom1_A", 0x1AA77C, "", "", {} },
@@ -12554,8 +12439,8 @@ return ai.define("Ninja3", {tick = tick, reset = common.start_chase})
         { "", 0x1AAB12, "6000fcae", "bra.w", { "EnemyAI_Mushroom1" } },
         { "_meleeRts", 0x1AAB16, "", "", {} },
         { "", 0x1AAB16, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Mushroom1[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -12626,8 +12511,8 @@ return ai.define("Ninja3", {tick = tick, reset = common.start_chase})
         { "melee_attack.hit_box.side", "", 'x', 9 },
         { "melee_attack.action", "ACT_ATTACK", 'x', 256 },
         { "melee_attack.end_at", "", 'x', 32 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mushroom1[] = R"LUA(-- ai_api: 13
 -- Mushroom1: the AI of SPR_MUSHROOM1 (code/gamelogic/ai/enemies/mushroom1.asm). The canonical body
 -- (liblandstalker's): its values are Mushroom1.yaml's, P. An ambusher: it waits until the player enters
 -- its detection box, then chases; each chase tick it tries four moves in turn: a shrink into the ground
@@ -12814,11 +12699,8 @@ end
 
 -- EnemyAI_Mushroom1_B (behaviour command $2B): shown and chasing
 return ai.define("Mushroom1", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Mushroom2", "code/gamelogic/ai/enemies/mushroom2.asm", 0x1AAB18, 0x1AAEB8,
-    {
+)LUA";
+constexpr Line lines_Mushroom2[] = {
         { "EnemyAI_Mushroom2_B", 0x1AAB18, "", "", {} },
         { "", 0x1AAB18, "6046", "bra.s", { "EnemyAI_Mushroom2" } },
         { "EnemyAI_Mushroom2_A", 0x1AAB1A, "", "", {} },
@@ -13086,8 +12968,8 @@ return ai.define("Mushroom1", {tick = tick, reset = start_chase})
         { "", 0x1AAEB2, "6000fcac", "bra.w", { "EnemyAI_Mushroom2" } },
         { "_meleeRts", 0x1AAEB6, "", "", {} },
         { "", 0x1AAEB6, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Mushroom2[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -13156,8 +13038,8 @@ return ai.define("Mushroom1", {tick = tick, reset = start_chase})
         { "melee_attack.hit_box.side", "", 'x', 9 },
         { "melee_attack.action", "ACT_ATTACK", 'x', 256 },
         { "melee_attack.end_at", "", 'x', 32 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mushroom2[] = R"LUA(-- ai_api: 13
 -- Mushroom2: the AI of SPR_MUSHROOM2 (code/gamelogic/ai/enemies/mushroom2.asm). The canonical body
 -- (liblandstalker's): its values are Mushroom2.yaml's, P. An ambusher: it waits until the player
 -- enters its detection box, then chases; each chase tick it tries four moves in turn: a duck into
@@ -13347,11 +13229,8 @@ end
 
 -- EnemyAI_Mushroom2_B (behaviour command $2B): shown and chasing
 return ai.define("Mushroom2", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Mushroom3", "code/gamelogic/ai/enemies/mushroom3.asm", 0x1AAEB8, 0x1AB262,
-    {
+)LUA";
+constexpr Line lines_Mushroom3[] = {
         { "EnemyAI_Mushroom3_B", 0x1AAEB8, "", "", {} },
         { "", 0x1AAEB8, "6046", "bra.s", { "EnemyAI_Mushroom3" } },
         { "EnemyAI_Mushroom3_A", 0x1AAEBA, "", "", {} },
@@ -13623,8 +13502,8 @@ return ai.define("Mushroom2", {tick = tick, reset = start_chase})
         { "", 0x1AB25C, "6000fca2", "bra.w", { "EnemyAI_Mushroom3" } },
         { "_meleeRts", 0x1AB260, "", "", {} },
         { "", 0x1AB260, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Mushroom3[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -13693,8 +13572,8 @@ return ai.define("Mushroom2", {tick = tick, reset = start_chase})
         { "melee_attack.hit_box.side", "", 'x', 9 },
         { "melee_attack.action", "ACT_ATTACK", 'x', 256 },
         { "melee_attack.end_at", "", 'x', 32 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mushroom3[] = R"LUA(-- ai_api: 13
 -- Mushroom3: the AI of SPR_MUSHROOM3 (code/gamelogic/ai/enemies/mushroom3.asm). The canonical body
 -- (liblandstalker's): its values are Mushroom3.yaml's, P. An ambusher: it waits until the player
 -- enters its detection box, then chases; each chase tick it tries four moves in turn: a duck into
@@ -13884,11 +13763,8 @@ end
 
 -- EnemyAI_Mushroom3_B (behaviour command $2B): shown and chasing
 return ai.define("Mushroom3", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Worm1", "code/gamelogic/ai/enemies/worm1.asm", 0x1A537A, 0x1A570E,
-    {
+)LUA";
+constexpr Line lines_Worm1[] = {
         { "EnemyAI_Worm1_B", 0x1A537A, "", "", {} },
         { "", 0x1A537A, "604c", "bra.s", { "EnemyAI_Worm1" } },
         { "EnemyAI_Worm1_A", 0x1A537C, "", "", {} },
@@ -14150,8 +14026,8 @@ return ai.define("Mushroom3", {tick = tick, reset = start_chase})
         { "", 0x1A5708, "6000fcbe", "bra.w", { "EnemyAI_Worm1" } },
         { "_biteRts", 0x1A570C, "", "", {} },
         { "", 0x1A570C, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Worm1[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -14219,8 +14095,8 @@ return ai.define("Mushroom3", {tick = tick, reset = start_chase})
         { "biting.hit_box.side", "", 'x', 9 },
         { "biting.strike_action", "ACT_ATTACK", 'x', 1024 },
         { "biting.end_at", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Worm1[] = R"LUA(-- ai_api: 13
 -- Worm1: the AI of SPR_WORM1 (code/gamelogic/ai/enemies/worm1.asm). The canonical body
 -- (liblandstalker's): its values are Worm1.yaml's, P. A burrower: its box flat while it is under
 -- the ground, it waits until the player enters its detection box, then chases; each chase tick (the
@@ -14436,11 +14312,8 @@ end
 
 -- EnemyAI_Worm1_B (behaviour command $2B): chasing
 return ai.define("Worm1", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Worm2", "code/gamelogic/ai/enemies/worm2.asm", 0x1A570E, 0x1A5B1C,
-    {
+)LUA";
+constexpr Line lines_Worm2[] = {
         { "EnemyAI_Worm2_B", 0x1A570E, "", "", {} },
         { "", 0x1A570E, "604c", "bra.s", { "EnemyAI_Worm2" } },
         { "EnemyAI_Worm2_A", 0x1A5710, "", "", {} },
@@ -14737,8 +14610,8 @@ return ai.define("Worm1", {tick = tick, reset = start_chase})
         { "", 0x1A5B16, "6000fc44", "bra.w", { "EnemyAI_Worm2" } },
         { "_biteRts", 0x1A5B1A, "", "", {} },
         { "", 0x1A5B1A, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Worm2[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -14819,8 +14692,8 @@ return ai.define("Worm1", {tick = tick, reset = start_chase})
         { "biting.hit_box.side", "", 'x', 9 },
         { "biting.strike_action", "ACT_ATTACK", 'x', 1024 },
         { "biting.end_at", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Worm2[] = R"LUA(-- ai_api: 13
 -- Worm2: the AI of SPR_WORM2 (code/gamelogic/ai/enemies/worm2.asm). The canonical body
 -- (liblandstalker's): its values are Worm2.yaml's, P. A burrower: its box flat while it is under
 -- the ground, it waits until the player enters its detection box, then chases; each chase tick (the
@@ -15062,11 +14935,8 @@ end
 
 -- EnemyAI_Worm2_B (behaviour command $2B): chasing
 return ai.define("Worm2", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Worm3", "code/gamelogic/ai/enemies/worm3.asm", 0x1A5B1C, 0x1A5F38,
-    {
+)LUA";
+constexpr Line lines_Worm3[] = {
         { "EnemyAI_Worm3_B", 0x1A5B1C, "", "", {} },
         { "", 0x1A5B1C, "604c", "bra.s", { "EnemyAI_Worm3" } },
         { "EnemyAI_Worm3_A", 0x1A5B1E, "", "", {} },
@@ -15368,8 +15238,8 @@ return ai.define("Worm2", {tick = tick, reset = start_chase})
         { "", 0x1A5F32, "6000fc36", "bra.w", { "EnemyAI_Worm3" } },
         { "_biteRts", 0x1A5F36, "", "", {} },
         { "", 0x1A5F36, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Worm3[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -15451,8 +15321,8 @@ return ai.define("Worm2", {tick = tick, reset = start_chase})
         { "biting.hit_box.side", "", 'x', 9 },
         { "biting.strike_action", "ACT_ATTACK", 'x', 1024 },
         { "biting.end_at", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Worm3[] = R"LUA(-- ai_api: 13
 -- Worm3: the AI of SPR_WORM3 (code/gamelogic/ai/enemies/worm3.asm). The canonical body
 -- (liblandstalker's): its values are Worm3.yaml's, P. A burrower: its box flat while it is under the
 -- ground, it waits until the player enters its detection box, then chases; each chase tick (the player
@@ -15697,11 +15567,8 @@ end
 
 -- EnemyAI_Worm3_B (behaviour command $2B): chasing
 return ai.define("Worm3", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Mimic1", "code/gamelogic/ai/enemies/mimic1.asm", 0x1A9B06, 0x1A9F0E,
-    {
+)LUA";
+constexpr Line lines_Mimic1[] = {
         { "EnemyAI_Mimic1_B", 0x1A9B06, "", "", {} },
         { "", 0x1A9B06, "6046", "bra.s", { "EnemyAI_Mimic1" } },
         { "EnemyAI_Mimic1_A", 0x1A9B08, "", "", {} },
@@ -15992,8 +15859,8 @@ return ai.define("Worm3", {tick = tick, reset = start_chase})
         { "_playerDead", 0x1A9F04, "", "", {} },
         { "", 0x1A9F04, "08ad0006000c", "bclr", { "#IF_NO_DRAW", "InteractFlags(a5)" } },
         { "", 0x1A9F0A, "6000ebe0", "bra.w", { "j_j_PlayerDeath" } },
-    },
-    {
+};
+constexpr ValueNote values_Mimic1[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -16058,8 +15925,8 @@ return ai.define("Worm3", {tick = tick, reset = start_chase})
         { "draining.step", "", 'd', 1 },
         { "draining.amount", "", 'x', 256 },
         { "draining.wait", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mimic1[] = R"LUA(-- ai_api: 13
 -- Mimic1: the AI of SPR_MIMIC1 (code/gamelogic/ai/enemies/mimic1.asm). The canonical body
 -- (liblandstalker's): its values are Mimic1.yaml's, P. A drainer: it waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a disguise once the player
@@ -16270,11 +16137,8 @@ end
 
 -- EnemyAI_Mimic1_B (behaviour command $2B): shown and chasing
 return ai.define("Mimic1", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Mimic2", "code/gamelogic/ai/enemies/mimic2.asm", 0x1A9F0E, 0x1AA344,
-    {
+)LUA";
+constexpr Line lines_Mimic2[] = {
         { "EnemyAI_Mimic2_B", 0x1A9F0E, "", "", {} },
         { "", 0x1A9F0E, "6046", "bra.s", { "EnemyAI_Mimic2" } },
         { "EnemyAI_Mimic2_A", 0x1A9F10, "", "", {} },
@@ -16577,8 +16441,8 @@ return ai.define("Mimic1", {tick = tick, reset = start_chase})
         { "_playerDead", 0x1AA33A, "", "", {} },
         { "", 0x1AA33A, "08ad0006000c", "bclr", { "#IF_NO_DRAW", "InteractFlags(a5)" } },
         { "", 0x1AA340, "6000e7aa", "bra.w", { "j_j_PlayerDeath" } },
-    },
-    {
+};
+constexpr ValueNote values_Mimic2[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -16647,8 +16511,8 @@ return ai.define("Mimic1", {tick = tick, reset = start_chase})
         { "draining.step", "", 'd', 1 },
         { "draining.amount", "", 'x', 512 },
         { "draining.wait", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mimic2[] = R"LUA(-- ai_api: 13
 -- Mimic2: the AI of SPR_MIMIC2 (code/gamelogic/ai/enemies/mimic2.asm). The canonical body
 -- (liblandstalker's): its values are Mimic2.yaml's, P. A drainer: it waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a disguise once the player
@@ -16865,11 +16729,8 @@ end
 
 -- EnemyAI_Mimic2_B (behaviour command $2B): shown and chasing
 return ai.define("Mimic2", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Mimic3", "code/gamelogic/ai/enemies/mimic3.asm", 0x1AA344, 0x1AA77A,
-    {
+)LUA";
+constexpr Line lines_Mimic3[] = {
         { "EnemyAI_Mimic3_B", 0x1AA344, "", "", {} },
         { "", 0x1AA344, "6046", "bra.s", { "EnemyAI_Mimic3" } },
         { "EnemyAI_Mimic3_A", 0x1AA346, "", "", {} },
@@ -17172,8 +17033,8 @@ return ai.define("Mimic2", {tick = tick, reset = start_chase})
         { "_playerDead", 0x1AA770, "", "", {} },
         { "", 0x1AA770, "08ad0006000c", "bclr", { "#IF_NO_DRAW", "InteractFlags(a5)" } },
         { "", 0x1AA776, "6000e374", "bra.w", { "j_j_PlayerDeath" } },
-    },
-    {
+};
+constexpr ValueNote values_Mimic3[] = {
         { "detect.ahead", "", 'x', 80 },
         { "detect.behind", "", 'x', 16 },
         { "detect.side", "", 'x', 32 },
@@ -17242,8 +17103,8 @@ return ai.define("Mimic2", {tick = tick, reset = start_chase})
         { "draining.step", "", 'd', 1 },
         { "draining.amount", "", 'x', 768 },
         { "draining.wait", "", 'x', 10 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mimic3[] = R"LUA(-- ai_api: 13
 -- Mimic3: the AI of SPR_MIMIC3 (code/gamelogic/ai/enemies/mimic3.asm). The canonical body
 -- (liblandstalker's): its values are Mimic3.yaml's, P. A drainer: it waits until the player enters its
 -- detection box, then chases; each chase tick it tries four moves in turn: a disguise once the player
@@ -17461,11 +17322,8 @@ end
 
 -- EnemyAI_Mimic3_B (behaviour command $2B): shown and chasing
 return ai.define("Mimic3", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Ghost1", "code/gamelogic/ai/enemies/ghost1.asm", 0x1A751C, 0x1A76B8,
-    {
+)LUA";
+constexpr Line lines_Ghost1[] = {
         { "EnemyAI_Ghost1_B", 0x1A751C, "", "", {} },
         { "", 0x1A751C, "6020", "bra.s", { "EnemyAI_Ghost1" } },
         { "EnemyAI_Ghost1_A", 0x1A751E, "", "", {} },
@@ -17583,8 +17441,8 @@ return ai.define("Mimic3", {tick = tick, reset = start_chase})
         { "_playerDead", 0x1A76AE, "", "", {} },
         { "", 0x1A76AE, "08ad0006000c", "bclr", { "#IF_NO_DRAW", "InteractFlags(a5)" } },
         { "", 0x1A76B4, "60001436", "bra.w", { "j_j_PlayerDeath" } },
-    },
-    {
+};
+constexpr ValueNote values_Ghost1[] = {
         { "materialise.behaviour", "BHVS_", 'd', 0 },
         { "chase.behaviour", "BHVS_", 'd', 6 },
         { "grab.box.ahead", "", 'x', 16 },
@@ -17609,8 +17467,8 @@ return ai.define("Mimic3", {tick = tick, reset = start_chase})
         { "draining.step", "", 'd', 1 },
         { "draining.amount", "", 'x', 128 },
         { "draining.wait", "", 'x', 60 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Ghost1[] = R"LUA(-- ai_api: 13
 -- Ghost1: the AI of SPR_GHOST1 (code/gamelogic/ai/enemies/ghost1.asm). The canonical body
 -- (liblandstalker's): its values are Ghost1.yaml's, P. A drainer: it materialises where it spawned (its
 -- attack poses in turn), then chases; each chase tick, the player in its box and their feet below its
@@ -17738,11 +17596,8 @@ end
 
 -- EnemyAI_Ghost1_B (behaviour command $2B)
 return ai.define("Ghost1", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Ghost2", "code/gamelogic/ai/enemies/ghost2.asm", 0x1A76B8, 0x1A78BC,
-    {
+)LUA";
+constexpr Line lines_Ghost2[] = {
         { "EnemyAI_Ghost2_B", 0x1A76B8, "", "", {} },
         { "", 0x1A76B8, "6020", "bra.s", { "EnemyAI_Ghost2" } },
         { "EnemyAI_Ghost2_A", 0x1A76BA, "", "", {} },
@@ -17890,8 +17745,8 @@ return ai.define("Ghost1", {tick = tick, reset = reset})
         { "_vanishGone", 0x1A78B4, "", "", {} },
         { "", 0x1A78B4, "61000ef0", "bsr.w", { "MoveSpriteOffscreen" } },
         { "", 0x1A78B8, "6000fe20", "bra.w", { "EnemyAI_Ghost2" } },
-    },
-    {
+};
+constexpr ValueNote values_Ghost2[] = {
         { "materialise.behaviour", "BHVS_", 'd', 0 },
         { "chase.behaviour", "BHVS_", 'd', 6 },
         { "grab.box.ahead", "", 'x', 16 },
@@ -17925,8 +17780,8 @@ return ai.define("Ghost1", {tick = tick, reset = reset})
         { "vanishing.step", "", 'd', 1 },
         { "vanishing.gone_at", "", 'x', 15 },
         { "vanishing.fade_at", "", 'x', 2 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Ghost2[] = R"LUA(-- ai_api: 13
 -- Ghost2: the AI of a ghost (code/gamelogic/ai/enemies/ghost2.asm, SPR_GHOST2's Ghost2; ghost3.asm,
 -- Ghost3: the same code, each with its own values). The canonical body (liblandstalker's): its values
 -- are Ghost2.yaml's, P. A drainer: it materialises where it spawned (its attack poses in turn), then
@@ -18077,11 +17932,8 @@ end
 
 -- EnemyAI_Ghost2_B (behaviour command $2B)
 return ai.define("Ghost2", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Ghost3", "code/gamelogic/ai/enemies/ghost3.asm", 0x1A78BC, 0x1A7AC0,
-    {
+)LUA";
+constexpr Line lines_Ghost3[] = {
         { "EnemyAI_Ghost3_B", 0x1A78BC, "", "", {} },
         { "", 0x1A78BC, "6020", "bra.s", { "EnemyAI_Ghost3" } },
         { "EnemyAI_Ghost3_A", 0x1A78BE, "", "", {} },
@@ -18229,8 +18081,8 @@ return ai.define("Ghost2", {tick = tick, reset = reset})
         { "_vanishGone", 0x1A7AB8, "", "", {} },
         { "", 0x1A7AB8, "61000cec", "bsr.w", { "MoveSpriteOffscreen" } },
         { "", 0x1A7ABC, "6000fe20", "bra.w", { "EnemyAI_Ghost3" } },
-    },
-    {
+};
+constexpr ValueNote values_Ghost3[] = {
         { "materialise.behaviour", "BHVS_", 'd', 0 },
         { "chase.behaviour", "BHVS_", 'd', 6 },
         { "grab.box.ahead", "", 'x', 16 },
@@ -18264,8 +18116,8 @@ return ai.define("Ghost2", {tick = tick, reset = reset})
         { "vanishing.step", "", 'd', 1 },
         { "vanishing.gone_at", "", 'x', 15 },
         { "vanishing.fade_at", "", 'x', 2 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Ghost3[] = R"LUA(-- ai_api: 13
 -- Ghost3: the AI of a ghost (code/gamelogic/ai/enemies/ghost2.asm, SPR_GHOST2's Ghost2; ghost3.asm,
 -- Ghost3: the same code, each with its own values). The canonical body (liblandstalker's): its values
 -- are Ghost3.yaml's, P. A drainer: it materialises where it spawned (its attack poses in turn), then
@@ -18416,11 +18268,8 @@ end
 
 -- EnemyAI_Ghost3_B (behaviour command $2B)
 return ai.define("Ghost3", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "GhostGen", "code/gamelogic/ai/enemies/ghostgen.asm", 0x1A86F0, 0x1A87A6,
-    {
+)LUA";
+constexpr Line lines_GhostGen[] = {
         { "EnemyAI_GhostGen_B", 0x1A86F0, "", "", {} },
         { "", 0x1A86F0, "600a", "bra.s", { "EnemyAI_GhostGen" } },
         { "EnemyAI_GhostGen_A", 0x1A86F2, "", "", {} },
@@ -18471,13 +18320,13 @@ return ai.define("Ghost3", {tick = tick, reset = reset})
         { "", 0x1A879A, "6100034a", "bsr.w", { "j_j_CalcSpriteHitbox" } },
         { "", 0x1A879E, "4eb9000003bc", "jsr", { "(j_ValidateSpritePosition).l" } },
         { "", 0x1A87A4, "642c", "bcc.s", { "FinishGhostRespawn" } },
-    },
-    {
+};
+constexpr ValueNote values_GhostGen[] = {
         { "stand.behaviour", "BHVS_", 'd', 0 },
         { "respawn.ghost_graphic", "SpriteB_", 'd', 24 },
         { "respawn.generator_graphic", "SpriteB_", 'd', 17 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_GhostGen[] = R"LUA(-- ai_api: 13
 -- GhostGen: the AI of the ghost generators (code/gamelogic/ai/enemies/ghostgen.asm, SPR_GHOSTGEN1 to
 -- SPR_GHOSTGEN3). The canonical body (liblandstalker's): its values are GhostGen.yaml's, P. It stands
 -- (its speed 0, its script ticking); hurt, it stands again. While one is in the room (its SpriteGraphic
@@ -18499,11 +18348,8 @@ local function tick(e)
 end
 
 return ai.define("GhostGen", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Mummy1", "code/gamelogic/ai/enemies/mummy1.asm", 0x1A7AC0, 0x1A7DFA,
-    {
+)LUA";
+constexpr Line lines_Mummy1[] = {
         { "EnemyAI_Mummy1_B", 0x1A7AC0, "", "", {} },
         { "", 0x1A7AC0, "6046", "bra.s", { "EnemyAI_Mummy1" } },
         { "EnemyAI_Mummy1_A", 0x1A7AC2, "", "", {} },
@@ -18738,8 +18584,8 @@ return ai.define("GhostGen", {tick = tick, reset = reset})
         { "", 0x1A7DF4, "6400fd12", "bcc.w", { "EnemyAI_Mummy1" } },
         { "_slashRts", 0x1A7DF8, "", "", {} },
         { "", 0x1A7DF8, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Mummy1[] = {
         { "detect.ahead", "", 'x', 112 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 48 },
@@ -18803,8 +18649,8 @@ return ai.define("GhostGen", {tick = tick, reset = reset})
         { "slashing.hit_box.side", "", 'x', 17 },
         { "slashing.strike_action", "ACT_ATTACK", 'x', 512 },
         { "slashing.end_at", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mummy1[] = R"LUA(-- ai_api: 13
 -- Mummy1: the AI of a mummy (code/gamelogic/ai/enemies/mummy1.asm, SPR_MUMMY1's Mummy1; mummy2.asm,
 -- Mummy2: the same code, each with its own values). The canonical body (liblandstalker's): its values
 -- are Mummy1.yaml's, P. A drainer: it waits until the player enters its detection box, then chases;
@@ -18970,11 +18816,8 @@ end
 
 -- EnemyAI_Mummy1_B (behaviour command $2B, and _MummyRevive's): chasing
 return ai.define("Mummy1", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Mummy2", "code/gamelogic/ai/enemies/mummy2.asm", 0x1A7DFA, 0x1A8134,
-    {
+)LUA";
+constexpr Line lines_Mummy2[] = {
         { "EnemyAI_Mummy2_B", 0x1A7DFA, "", "", {} },
         { "", 0x1A7DFA, "6046", "bra.s", { "EnemyAI_Mummy2" } },
         { "EnemyAI_Mummy2_A", 0x1A7DFC, "", "", {} },
@@ -19209,8 +19052,8 @@ return ai.define("Mummy1", {tick = tick, reset = start_chase})
         { "", 0x1A812E, "6400fd12", "bcc.w", { "EnemyAI_Mummy2" } },
         { "_slashRts", 0x1A8132, "", "", {} },
         { "", 0x1A8132, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Mummy2[] = {
         { "detect.ahead", "", 'x', 112 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 48 },
@@ -19274,8 +19117,8 @@ return ai.define("Mummy1", {tick = tick, reset = start_chase})
         { "slashing.hit_box.side", "", 'x', 17 },
         { "slashing.strike_action", "ACT_ATTACK", 'x', 512 },
         { "slashing.end_at", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mummy2[] = R"LUA(-- ai_api: 13
 -- Mummy2: the AI of a mummy (code/gamelogic/ai/enemies/mummy1.asm, SPR_MUMMY1's Mummy1; mummy2.asm,
 -- Mummy2: the same code, each with its own values). The canonical body (liblandstalker's): its values
 -- are Mummy2.yaml's, P. A drainer: it waits until the player enters its detection box, then chases;
@@ -19441,11 +19284,8 @@ end
 
 -- EnemyAI_Mummy2_B (behaviour command $2B, and _MummyRevive's): chasing
 return ai.define("Mummy2", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Mummy3", "code/gamelogic/ai/enemies/mummy3.asm", 0x1A8134, 0x1A83E6,
-    {
+)LUA";
+constexpr Line lines_Mummy3[] = {
         { "EnemyAI_Mummy3_B", 0x1A8134, "", "", {} },
         { "", 0x1A8134, "6046", "bra.s", { "EnemyAI_Mummy3" } },
         { "EnemyAI_Mummy3_A", 0x1A8136, "", "", {} },
@@ -19644,8 +19484,8 @@ return ai.define("Mummy2", {tick = tick, reset = start_chase})
         { "", 0x1A83E0, "6400fd9a", "bcc.w", { "EnemyAI_Mummy3" } },
         { "_slashRts", 0x1A83E4, "", "", {} },
         { "", 0x1A83E4, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Mummy3[] = {
         { "detect.ahead", "", 'x', 112 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 48 },
@@ -19686,8 +19526,8 @@ return ai.define("Mummy2", {tick = tick, reset = start_chase})
         { "slashing.hit_box.side", "", 'x', 17 },
         { "slashing.strike_action", "ACT_ATTACK", 'x', 512 },
         { "slashing.end_at", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Mummy3[] = R"LUA(-- ai_api: 13
 -- Mummy3: the AI of SPR_MUMMY3 (code/gamelogic/ai/enemies/mummy3.asm). The canonical body
 -- (liblandstalker's): its values are Mummy3.yaml's, P. A drainer: it waits until the player enters its
 -- detection box, then chases; each chase tick (the player not hurt) it tries three moves in turn: a
@@ -19824,11 +19664,8 @@ end
 
 -- EnemyAI_Mummy3_B (behaviour command $2B, and _MummyRevive's): chasing
 return ai.define("Mummy3", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Spinner", "code/gamelogic/ai/enemies/spinner.asm", 0x1AE13E, 0x1AE39E,
-    {
+)LUA";
+constexpr Line lines_Spinner[] = {
         { "EnemyAI_Spinner_B", 0x1AE13E, "", "", {} },
         { "", 0x1AE13E, "601c", "bra.s", { "EnemyAI_Spinner" } },
         { "EnemyAI_Spinner_A", 0x1AE140, "", "", {} },
@@ -20006,8 +19843,8 @@ return ai.define("Mummy3", {tick = tick, reset = start_chase})
         { "_stateTick", 0x1AE398, "", "", {} },
         { "", 0x1AE398, "6100a740", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1AE39C, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Spinner[] = {
         { "start_chase.behaviour", "BHVS_", 'd', 384 },
         { "roll.box.ahead", "", 'x', 160 },
         { "roll.box.behind", "", 'x', 65472 },
@@ -20052,8 +19889,8 @@ return ai.define("Mummy3", {tick = tick, reset = start_chase})
         { "claw.follow_at", "", 'x', 15 },
         { "claw.follow_action", "ACT_ATTACK", 'x', 1024 },
         { "claw.end_at", "", 'x', 20 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Spinner[] = R"LUA(-- ai_api: 13
 -- Spinner: the AI of SPR_SPINNER1 and SPR_SPINNER2 (code/gamelogic/ai/enemies/spinner.asm). The
 -- canonical body (liblandstalker's): its values are Spinner.yaml's, P. An armoured boss with no idle:
 -- any state but the chase ($10) is an attack state, the first (0) the roll, so it opens the fight with
@@ -20186,11 +20023,8 @@ end
 
 -- EnemyAI_Spinner_B (behaviour command $2B): back to chasing
 return ai.define("Spinner", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Duke", "code/gamelogic/ai/enemies/duke.asm", 0x1ACAB2, 0x1ACD06,
-    {
+)LUA";
+constexpr Line lines_Duke[] = {
         { "EnemyAI_Duke_B", 0x1ACAB2, "", "", {} },
         { "", 0x1ACAB2, "6052", "bra.s", { "EnemyAI_Duke" } },
         { "EnemyAI_Duke_A", 0x1ACAB4, "", "", {} },
@@ -20366,8 +20200,8 @@ return ai.define("Spinner", {tick = tick, reset = start_chase})
         { "", 0x1ACCFA, "0c2d {jab_thrust.thrust_end:b} 000d", "cmpi.b", { "#{jab_thrust.thrust_end}", "AnimPhase(a5)" } },
         { "", 0x1ACD00, "65d8", "bcs.s", { "_jabTick" } },
         { "", 0x1ACD02, "6000fe02", "bra.w", { "EnemyAI_Duke" } },
-    },
-    {
+};
+constexpr ValueNote values_Duke[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 48 },
         { "detect.side", "", 'x', 64 },
@@ -20412,8 +20246,8 @@ return ai.define("Spinner", {tick = tick, reset = start_chase})
         { "jab_thrust.action", "ACT_ATTACK", 'x', 256 },
         { "jab_thrust.step", "", 'd', 1 },
         { "jab_thrust.thrust_end", "", 'x', 15 },
-    },
-    R"LUA(-- ai_api: 13
+};
+constexpr char body_Duke[] = R"LUA(-- ai_api: 13
 -- Duke: the AI of SPR_DUKE (code/gamelogic/ai/enemies/duke.asm), Duke Mercator's sword fight. The
 -- canonical body (liblandstalker's): its values are Duke.yaml's, P. Skeleton3's kit: each chase tick
 -- (the player not already hurt) he tries the rush, the block, the jab, then point-blank a close-in,
@@ -20538,11 +20372,8 @@ end
 
 -- EnemyAI_Duke_B (behaviour command $2B): back to chasing
 return ai.define("Duke", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Miro", "code/gamelogic/ai/enemies/miro.asm", 0x1ABC14, 0x1ABF34,
-    {
+)LUA";
+constexpr Line lines_Miro[] = {
         { "EnemyAI_Miro_B", 0x1ABC14, "", "", {} },
         { "", 0x1ABC14, "601e", "bra.s", { "EnemyAI_Miro" } },
         { "EnemyAI_Miro_A", 0x1ABC16, "", "", {} },
@@ -20781,8 +20612,8 @@ return ai.define("Duke", {tick = tick, reset = start_chase})
         { "", 0x1ABF2A, "422d004d", "clr.b", { "AICounter(a5)" } },
         { "", 0x1ABF2E, "6100cbaa", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1ABF32, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Miro[] = {
         { "start_chase.behaviour", "BHVS_", 'd', 384 },
         { "run_jump.box.ahead", "", 'x', 112 },
         { "run_jump.box.behind", "", 'x', 65456 },
@@ -20834,8 +20665,8 @@ return ai.define("Duke", {tick = tick, reset = start_chase})
         { "stutter_slash.box.ahead", "", 'x', 40 },
         { "stutter_slash.box.behind", "", 'd', 0 },
         { "stutter_slash.box.side", "", 'x', 24 },
-    },
-    R"LUA(-- ai_api: 11
+};
+constexpr char body_Miro[] = R"LUA(-- ai_api: 11
 -- Miro: the AI of SPR_MIRO and of SPR_NIGEL (code/gamelogic/ai/enemies/miro.asm: EnemyTable routes
 -- both here, so the early fight is this AI wearing the player's sprite). The canonical body
 -- (liblandstalker's): its values are Miro.yaml's, P. No idle: state 0 chases at once. Each chase tick
@@ -20994,11 +20825,8 @@ end
 
 -- EnemyAI_Miro_B (behaviour command $2B): back to chasing
 return ai.define("Miro", {tick = tick, reset = start_chase})
-)LUA"
-},
-{
-    "Ifrit", "code/gamelogic/ai/enemies/ifrit.asm", 0x1AE39E, 0x1AE87C,
-    {
+)LUA";
+constexpr Line lines_Ifrit[] = {
         { "EnemyAI_Ifrit_B", 0x1AE39E, "", "", {} },
         { "", 0x1AE39E, "6022", "bra.s", { "EnemyAI_Ifrit" } },
         { "EnemyAI_Ifrit_A", 0x1AE3A0, "", "", {} },
@@ -21368,8 +21196,8 @@ return ai.define("Miro", {tick = tick, reset = start_chase})
         { "_spawnFail", 0x1AE876, "", "", {} },
         { "", 0x1AE876, "003c0001", "ori", { "#$01", "ccr" } },
         { "", 0x1AE87A, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Ifrit[] = {
         { "reset.behaviour", "BHVS_", 'd', 0 },
         { "dash.odds", "", 'd', 100 },
         { "dash.max_roll", "", 'd', 10 },
@@ -21467,8 +21295,8 @@ return ai.define("Miro", {tick = tick, reset = start_chase})
         { "spawn.z", "", 'x', 32 },
         { "spawn.tiles", "", 'x', 9396 },
         { "spawn.speed", "", 'x', 4 },
-    },
-    R"LUA(-- ai_api: 14
+};
+constexpr char body_Ifrit[] = R"LUA(-- ai_api: 14
 -- Ifrit: the AI of SPR_IFRIT (code/gamelogic/ai/enemies/ifrit.asm). The canonical body
 -- (liblandstalker's): its values are Ifrit.yaml's, P. A boss that lives in four lava pits (the
 -- IfritCoordinates table: teleport.pit_0 to pit_3, X:Y cells) and never walks: each tick in its ready
@@ -21740,11 +21568,8 @@ local function reset(e)
 end
 
 return ai.define("Ifrit", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Nole", "code/gamelogic/ai/enemies/nole.asm", 0x1AE87C, 0x1AEC58,
-    {
+)LUA";
+constexpr Line lines_Nole[] = {
         { "EnemyAI_Nole_B", 0x1AE87C, "", "", {} },
         { "", 0x1AE87C, "6046", "bra.s", { "EnemyAI_Nole" } },
         { "EnemyAI_Nole_A", 0x1AE87E, "", "", {} },
@@ -21988,8 +21813,8 @@ return ai.define("Ifrit", {tick = tick, reset = reset})
         { "_swingTick", 0x1AEC52, "", "", {} },
         { "", 0x1AEC52, "61009e86", "bsr.w", { "j_j_OnTick" } },
         { "", 0x1AEC56, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Nole[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -22056,8 +21881,8 @@ return ai.define("Ifrit", {tick = tick, reset = reset})
         { "swing.follow_at", "", 'x', 24 },
         { "swing.follow_action", "ACT_ATTACK", 'x', 1024 },
         { "swing.end_at", "", 'x', 32 },
-    },
-    R"LUA(-- ai_api: 14
+};
+constexpr char body_Nole[] = R"LUA(-- ai_api: 14
 -- Nole: the AI of SPR_NOLE (code/gamelogic/ai/enemies/nole.asm). The canonical body
 -- (liblandstalker's): its values are Nole.yaml's, P. It waits for the player in its detection box,
 -- then chases; each chase tick it tries, in turn: while hidden (IF_NO_DRAW) and once its wait is up,
@@ -22274,11 +22099,8 @@ local function reset(e)
 end
 
 return ai.define("Nole", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "StoneWarrior", "code/gamelogic/ai/enemies/stonewarrior.asm", 0x1AEC58, 0x1AEED8,
-    {
+)LUA";
+constexpr Line lines_StoneWarrior[] = {
         { "EnemyAI_StoneWarrior_B", 0x1AEC58, "", "", {} },
         { "", 0x1AEC58, "6046", "bra.s", { "EnemyAI_StoneWarrior" } },
         { "EnemyAI_StoneWarrior_A", 0x1AEC5A, "", "", {} },
@@ -22448,8 +22270,8 @@ return ai.define("Nole", {tick = tick, reset = reset})
         { "", 0x1AEED4, "4e75", "rts", {  } },
         { "_quakeRts", 0x1AEED6, "", "", {} },
         { "", 0x1AEED6, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_StoneWarrior[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 32 },
         { "detect.side", "", 'x', 48 },
@@ -22485,8 +22307,8 @@ return ai.define("Nole", {tick = tick, reset = reset})
         { "quake.shake_at", "", 'x', 32 },
         { "quake.stun", "", 'x', 8 },
         { "quake.end_at", "", 'x', 45 },
-    },
-    R"LUA(-- ai_api: 14
+};
+constexpr char body_StoneWarrior[] = R"LUA(-- ai_api: 14
 -- StoneWarrior: the AI of SPR_STONEWARRIOR1 and SPR_STONEWARRIOR2, the stone and the gold warrior
 -- (code/gamelogic/ai/enemies/stonewarrior.asm: both types' entries route here). The canonical body
 -- (liblandstalker's): its values are StoneWarrior.yaml's, P. It waits for the player in its
@@ -22651,11 +22473,8 @@ local function reset(e)
 end
 
 return ai.define("StoneWarrior", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Gola", "code/gamelogic/ai/enemies/gola.asm", 0x1AEED8, 0x1AF586,
-    {
+)LUA";
+constexpr Line lines_Gola[] = {
         { "EnemyAI_Gola_B", 0x1AEED8, "", "", {} },
         { "", 0x1AEED8, "6024", "bra.s", { "EnemyAI_Gola" } },
         { "EnemyAI_Gola_A", 0x1AEEDA, "", "", {} },
@@ -23132,8 +22951,8 @@ return ai.define("StoneWarrior", {tick = tick, reset = reset})
         { "_tripleDone", 0x1AF57E, "", "", {} },
         { "", 0x1AF57E, "422d004d", "clr.b", { "AICounter(a5)" } },
         { "", 0x1AF582, "6000f980", "bra.w", { "_reset" } },
-    },
-    {
+};
+constexpr ValueNote values_Gola[] = {
         { "speed", "", 'x', 2 },
         { "reset.behaviour", "BHVS_", 'd', 0 },
         { "reset.backdrop", "", 'x', 0 },
@@ -23224,8 +23043,8 @@ return ai.define("StoneWarrior", {tick = tick, reset = reset})
         { "triple.left", "BHVS_", 'd', 839 },
         { "triple.recover_action", "ACT_ATTACK", 'x', 512 },
         { "triple.end_at", "", 'x', 32 },
-    },
-    R"LUA(-- ai_api: 14
+};
+constexpr char body_Gola[] = R"LUA(-- ai_api: 14
 -- Gola: the AI of SPR_GOLA (code/gamelogic/ai/enemies/gola.asm). The canonical body
 -- (liblandstalker's): its values are Gola.yaml's, P. The last boss flies: its height (Z) picks its
 -- moves. Each tick in its ready state (0 or $10) it tries, in turn: low (below triple.below) a triple
@@ -23607,11 +23426,8 @@ local function reset(e)
 end
 
 return ai.define("Gola", {tick = tick, reset = reset})
-)LUA"
-},
-{
-    "Mir", "code/gamelogic/ai/enemies/mir.asm", 0x1ABF34, 0x1AC120,
-    {
+)LUA";
+constexpr Line lines_Mir[] = {
         { "EnemyAI_Mir_B", 0x1ABF34, "", "", {} },
         { "", 0x1ABF34, "6024", "bra.s", { "EnemyAI_Mir" } },
         { "EnemyAI_Mir_A", 0x1ABF36, "", "", {} },
@@ -23748,8 +23564,8 @@ return ai.define("Gola", {tick = tick, reset = reset})
         { "", 0x1AC11A, "6700fe3e", "beq.w", { "EnemyAI_Mir" } },
         { "_castWait", 0x1AC11E, "", "", {} },
         { "", 0x1AC11E, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Mir[] = {
         { "hover.behaviour", "BHVS_", 'd', 0 },
         { "far.x", "", 'x', 112 },
         { "far.x_span", "", 'x', 224 },
@@ -23775,8 +23591,8 @@ return ai.define("Gola", {tick = tick, reset = reset})
         { "cast.recover_frame", "", 'x', 4 },
         { "cast.recover_action", "ACT_ATTACK", 'x', 512 },
         { "cast.end", "", 'x', 30 },
-    },
-    R"LUA(-- ai_api: 14
+};
+constexpr char body_Mir[] = R"LUA(-- ai_api: 14
 -- Mir: the AI of SPR_MIR (code/gamelogic/ai/enemies/mir.asm). The canonical body (liblandstalker's):
 -- its values are Mir.yaml's, P. Mir hovers at a ring around the player, always turned to him (his pose
 -- for the way to the player, GetDirToPlayer, drawn frozen: AnimCtrl 0): beyond the far window on
@@ -23887,11 +23703,8 @@ local function tick(e)
 end
 
 return ai.define("Mir", {tick = tick, reset = hover})
-)LUA"
-},
-{
-    "Zak", "code/gamelogic/ai/enemies/zak.asm", 0x1ACD06, 0x1AD0B0,
-    {
+)LUA";
+constexpr Line lines_Zak[] = {
         { "EnemyAI_Zak_B", 0x1ACD06, "", "", {} },
         { "", 0x1ACD06, "6046", "bra.s", { "EnemyAI_Zak" } },
         { "EnemyAI_Zak_A", 0x1ACD08, "", "", {} },
@@ -24170,8 +23983,8 @@ return ai.define("Mir", {tick = tick, reset = hover})
         { "", 0x1AD0A4, "0c2d {throw.end:b} 004d", "cmpi.b", { "#{throw.end}", "AICounter(a5)" } },
         { "", 0x1AD0AA, "6700fca8", "beq.w", { "_startChase" } },
         { "", 0x1AD0AE, "4e75", "rts", {  } },
-    },
-    {
+};
+constexpr ValueNote values_Zak[] = {
         { "detect.ahead", "", 'x', 96 },
         { "detect.behind", "", 'x', 64 },
         { "detect.side", "", 'x', 48 },
@@ -24246,8 +24059,8 @@ return ai.define("Mir", {tick = tick, reset = hover})
         { "throw.behaviour", "BHVS_", 'd', 874 },
         { "throw.recover_action", "ACT_ATTACK", 'x', 768 },
         { "throw.end", "", 'x', 60 },
-    },
-    R"LUA(-- ai_api: 14
+};
+constexpr char body_Zak[] = R"LUA(-- ai_api: 14
 -- Zak: the AI of SPR_ZAK (code/gamelogic/ai/enemies/zak.asm). The canonical body (liblandstalker's): its
 -- values are Zak.yaml's, P; the chase idioms ai_common's. He waits on his placed script until the
 -- player enters his detection box, then chases (FallRate bit 0 set: a bset #8 on memory, its bit number
@@ -24475,5 +24288,68 @@ local function tick(e)
 end
 
 return ai.define("Zak", {tick = tick, reset = reset})
-)LUA"
-},
+)LUA";
+constexpr Template TEMPLATES[] = {
+    { "ai_common", "code/gamelogic/ai/enemyaicommon.asm", 0x1A8AA6, 0x1A8ACE, lines_ai_common, values_ai_common, body_ai_common },
+    { "Orc1", "code/gamelogic/ai/enemies/orc1.asm", 0x1A4C8E, 0x1A4EB4, lines_Orc1, values_Orc1, body_Orc1 },
+    { "Giant1", "code/gamelogic/ai/enemies/giant1.asm", 0x1AB262, 0x1AB49A, lines_Giant1, values_Giant1, body_Giant1 },
+    { "Giant2", "code/gamelogic/ai/enemies/giant2.asm", 0x1AB49A, 0x1AB704, lines_Giant2, values_Giant2, body_Giant2 },
+    { "Giant3", "code/gamelogic/ai/enemies/giant3.asm", 0x1AB704, 0x1AB99E, lines_Giant3, values_Giant3, body_Giant3 },
+    { "Knight1", "code/gamelogic/ai/enemies/knight1.asm", 0x1A6E9C, 0x1A70C8, lines_Knight1, values_Knight1, body_Knight1 },
+    { "Knight2", "code/gamelogic/ai/enemies/knight2.asm", 0x1A70C8, 0x1A72F4, lines_Knight2, values_Knight2, body_Knight2 },
+    { "Knight3", "code/gamelogic/ai/enemies/knight3.asm", 0x1A72F4, 0x1A751C, lines_Knight3, values_Knight3, body_Knight3 },
+    { "Golem1", "code/gamelogic/ai/enemies/golem1.asm", 0x1AD0B0, 0x1AD1DA, lines_Golem1, values_Golem1, body_Golem1 },
+    { "Golem2", "code/gamelogic/ai/enemies/golem2.asm", 0x1AD1DA, 0x1AD304, lines_Golem2, values_Golem2, body_Golem2 },
+    { "Orc2", "code/gamelogic/ai/enemies/orc2.asm", 0x1A4EB4, 0x1A511A, lines_Orc2, values_Orc2, body_Orc2 },
+    { "Orc3", "code/gamelogic/ai/enemies/orc3.asm", 0x1A511A, 0x1A537A, lines_Orc3, values_Orc3, body_Orc3 },
+    { "Lizard1", "code/gamelogic/ai/enemies/lizard1.asm", 0x1A67A4, 0x1A6A0C, lines_Lizard1, values_Lizard1, body_Lizard1 },
+    { "Lizard2", "code/gamelogic/ai/enemies/lizard2.asm", 0x1A6A0C, 0x1A6C32, lines_Lizard2, values_Lizard2, body_Lizard2 },
+    { "Lizard3", "code/gamelogic/ai/enemies/lizard3.asm", 0x1A6C32, 0x1A6E9C, lines_Lizard3, values_Lizard3, body_Lizard3 },
+    { "Skeleton1", "code/gamelogic/ai/enemies/skeleton1.asm", 0x1A9332, 0x1A95D8, lines_Skeleton1, values_Skeleton1, body_Skeleton1 },
+    { "Skeleton2", "code/gamelogic/ai/enemies/skeleton2.asm", 0x1A95D8, 0x1A9884, lines_Skeleton2, values_Skeleton2, body_Skeleton2 },
+    { "Skeleton3", "code/gamelogic/ai/enemies/skeleton3.asm", 0x1A9884, 0x1A9B06, lines_Skeleton3, values_Skeleton3, body_Skeleton3 },
+    { "Unicorn1", "code/gamelogic/ai/enemies/unicorn1.asm", 0x1A8AF2, 0x1A8DB2, lines_Unicorn1, values_Unicorn1, body_Unicorn1 },
+    { "Unicorn2", "code/gamelogic/ai/enemies/unicorn2.asm", 0x1A8DB2, 0x1A9072, lines_Unicorn2, values_Unicorn2, body_Unicorn2 },
+    { "Unicorn3", "code/gamelogic/ai/enemies/unicorn3.asm", 0x1A9072, 0x1A9332, lines_Unicorn3, values_Unicorn3, body_Unicorn3 },
+    { "Ninja1", "code/gamelogic/ai/enemies/ninja1.asm", 0x1A5F38, 0x1A6192, lines_Ninja1, values_Ninja1, body_Ninja1 },
+    { "Bubble1", "code/gamelogic/ai/enemies/bubble1.asm", 0x1AB99E, 0x1ABA3A, lines_Bubble1, values_Bubble1, body_Bubble1 },
+    { "Bubble2", "code/gamelogic/ai/enemies/bubble2.asm", 0x1ABA3A, 0x1ABB16, lines_Bubble2, values_Bubble2, body_Bubble2 },
+    { "Bubble3", "code/gamelogic/ai/enemies/bubble3.asm", 0x1ABB16, 0x1ABC14, lines_Bubble3, values_Bubble3, body_Bubble3 },
+    { "Harpy1", "code/gamelogic/ai/enemies/harpy1.asm", 0x1ADA96, 0x1ADCCE, lines_Harpy1, values_Harpy1, body_Harpy1 },
+    { "Harpy2", "code/gamelogic/ai/enemies/harpy2.asm", 0x1ADCCE, 0x1ADF06, lines_Harpy2, values_Harpy2, body_Harpy2 },
+    { "Harpy3", "code/gamelogic/ai/enemies/harpy3.asm", 0x1ADF06, 0x1AE13E, lines_Harpy3, values_Harpy3, body_Harpy3 },
+    { "SmallFireball", "code/gamelogic/ai/enemies/fireball.asm", 0x1A86E2, 0x1A86F0, lines_SmallFireball, {}, body_SmallFireball },
+    { "Spectre1", "code/gamelogic/ai/enemies/spectre1.asm", 0x1AD304, 0x1AD58A, lines_Spectre1, values_Spectre1, body_Spectre1 },
+    { "Spectre2", "code/gamelogic/ai/enemies/spectre2.asm", 0x1AD58A, 0x1AD810, lines_Spectre2, values_Spectre2, body_Spectre2 },
+    { "Spectre3", "code/gamelogic/ai/enemies/spectre3.asm", 0x1AD810, 0x1ADA96, lines_Spectre3, values_Spectre3, body_Spectre3 },
+    { "Reaper1", "code/gamelogic/ai/enemies/reaper1.asm", 0x1AC120, 0x1AC3F4, lines_Reaper1, values_Reaper1, body_Reaper1 },
+    { "Reaper2", "code/gamelogic/ai/enemies/reaper2.asm", 0x1AC50A, 0x1AC7DE, lines_Reaper2, values_Reaper2, body_Reaper2 },
+    { "Reaper3", "code/gamelogic/ai/enemies/reaper3.asm", 0x1AC7DE, 0x1ACAB2, lines_Reaper3, values_Reaper3, body_Reaper3 },
+    { "Ninja2", "code/gamelogic/ai/enemies/ninja2.asm", 0x1A6192, 0x1A6496, lines_Ninja2, values_Ninja2, body_Ninja2 },
+    { "Ninja3", "code/gamelogic/ai/enemies/ninja3.asm", 0x1A6496, 0x1A67A4, lines_Ninja3, values_Ninja3, body_Ninja3 },
+    { "Mushroom1", "code/gamelogic/ai/enemies/mushroom1.asm", 0x1AA77A, 0x1AAB18, lines_Mushroom1, values_Mushroom1, body_Mushroom1 },
+    { "Mushroom2", "code/gamelogic/ai/enemies/mushroom2.asm", 0x1AAB18, 0x1AAEB8, lines_Mushroom2, values_Mushroom2, body_Mushroom2 },
+    { "Mushroom3", "code/gamelogic/ai/enemies/mushroom3.asm", 0x1AAEB8, 0x1AB262, lines_Mushroom3, values_Mushroom3, body_Mushroom3 },
+    { "Worm1", "code/gamelogic/ai/enemies/worm1.asm", 0x1A537A, 0x1A570E, lines_Worm1, values_Worm1, body_Worm1 },
+    { "Worm2", "code/gamelogic/ai/enemies/worm2.asm", 0x1A570E, 0x1A5B1C, lines_Worm2, values_Worm2, body_Worm2 },
+    { "Worm3", "code/gamelogic/ai/enemies/worm3.asm", 0x1A5B1C, 0x1A5F38, lines_Worm3, values_Worm3, body_Worm3 },
+    { "Mimic1", "code/gamelogic/ai/enemies/mimic1.asm", 0x1A9B06, 0x1A9F0E, lines_Mimic1, values_Mimic1, body_Mimic1 },
+    { "Mimic2", "code/gamelogic/ai/enemies/mimic2.asm", 0x1A9F0E, 0x1AA344, lines_Mimic2, values_Mimic2, body_Mimic2 },
+    { "Mimic3", "code/gamelogic/ai/enemies/mimic3.asm", 0x1AA344, 0x1AA77A, lines_Mimic3, values_Mimic3, body_Mimic3 },
+    { "Ghost1", "code/gamelogic/ai/enemies/ghost1.asm", 0x1A751C, 0x1A76B8, lines_Ghost1, values_Ghost1, body_Ghost1 },
+    { "Ghost2", "code/gamelogic/ai/enemies/ghost2.asm", 0x1A76B8, 0x1A78BC, lines_Ghost2, values_Ghost2, body_Ghost2 },
+    { "Ghost3", "code/gamelogic/ai/enemies/ghost3.asm", 0x1A78BC, 0x1A7AC0, lines_Ghost3, values_Ghost3, body_Ghost3 },
+    { "GhostGen", "code/gamelogic/ai/enemies/ghostgen.asm", 0x1A86F0, 0x1A87A6, lines_GhostGen, values_GhostGen, body_GhostGen },
+    { "Mummy1", "code/gamelogic/ai/enemies/mummy1.asm", 0x1A7AC0, 0x1A7DFA, lines_Mummy1, values_Mummy1, body_Mummy1 },
+    { "Mummy2", "code/gamelogic/ai/enemies/mummy2.asm", 0x1A7DFA, 0x1A8134, lines_Mummy2, values_Mummy2, body_Mummy2 },
+    { "Mummy3", "code/gamelogic/ai/enemies/mummy3.asm", 0x1A8134, 0x1A83E6, lines_Mummy3, values_Mummy3, body_Mummy3 },
+    { "Spinner", "code/gamelogic/ai/enemies/spinner.asm", 0x1AE13E, 0x1AE39E, lines_Spinner, values_Spinner, body_Spinner },
+    { "Duke", "code/gamelogic/ai/enemies/duke.asm", 0x1ACAB2, 0x1ACD06, lines_Duke, values_Duke, body_Duke },
+    { "Miro", "code/gamelogic/ai/enemies/miro.asm", 0x1ABC14, 0x1ABF34, lines_Miro, values_Miro, body_Miro },
+    { "Ifrit", "code/gamelogic/ai/enemies/ifrit.asm", 0x1AE39E, 0x1AE87C, lines_Ifrit, values_Ifrit, body_Ifrit },
+    { "Nole", "code/gamelogic/ai/enemies/nole.asm", 0x1AE87C, 0x1AEC58, lines_Nole, values_Nole, body_Nole },
+    { "StoneWarrior", "code/gamelogic/ai/enemies/stonewarrior.asm", 0x1AEC58, 0x1AEED8, lines_StoneWarrior, values_StoneWarrior, body_StoneWarrior },
+    { "Gola", "code/gamelogic/ai/enemies/gola.asm", 0x1AEED8, 0x1AF586, lines_Gola, values_Gola, body_Gola },
+    { "Mir", "code/gamelogic/ai/enemies/mir.asm", 0x1ABF34, 0x1AC120, lines_Mir, values_Mir, body_Mir },
+    { "Zak", "code/gamelogic/ai/enemies/zak.asm", 0x1ACD06, 0x1AD0B0, lines_Zak, values_Zak, body_Zak },
+};

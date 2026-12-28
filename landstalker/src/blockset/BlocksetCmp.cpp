@@ -74,24 +74,39 @@ static unsigned int ilog2(unsigned int in)
     return ret;
 }
 
-/* Gets compressed variable-width number. Number is in the form 2^Exp + Man */
-/* Exp is the number of leading zeroes. The following bits make up the
- * mantissa. The same number of bits make up the exponent and mantissa */
-static uint16_t getCompNumber(BitBarrel& bb)
+// BitBarrel also serves unbounded streams elsewhere. Keep the length of this
+// particular CBS stream alongside it and check every read, including mask runs.
+class BlocksetReader
 {
-    int16_t exponent = 0, mantissa = 0;
-    while(bb.getNextBit() == false)
-    {
-        exponent++;
-    }
-    if(!exponent) return 0;
-    
-    uint16_t val = 1 << exponent;
-    mantissa = static_cast<int16_t>(bb.readBits(exponent));
-    val += mantissa;
-    --val;
+public:
+    BlocksetReader(const uint8_t* src, size_t length) : bits(src), size(length) {}
 
-    return val;
+    uint32_t readBits(size_t count)
+    {
+        if ((position + count + 7) / 8 > size)
+            throw std::runtime_error("Truncated blockset");
+        position += count;
+        return bits.readBits(count);
+    }
+
+    bool getNextBit() { return readBits(1) != 0; }
+    size_t bytesRead() const { return (position + 7) / 8; }
+
+private:
+    BitBarrel bits;
+    size_t size;
+    size_t position = 0;
+};
+
+static size_t getCompNumber(BlocksetReader& bb)
+{
+    unsigned exponent = 0;
+    while (!bb.getNextBit())
+    {
+        if (++exponent > 15)
+            throw std::runtime_error("Invalid blockset mask length");
+    }
+    return (1u << exponent) + bb.readBits(exponent) - 1;
 }
 
 static void writeCompNumber(BitBarrelWriter& bb, uint16_t val)
@@ -113,7 +128,7 @@ static void writeCompNumber(BitBarrelWriter& bb, uint16_t val)
     }
 }
 
-static uint16_t decodeTile(TileQueue<uint16_t, 16>& tq, BitBarrel& bb)
+static uint16_t decodeTile(TileQueue<uint16_t, 16>& tq, BlocksetReader& bb)
 {
     if(bb.getNextBit())
     {
@@ -128,7 +143,7 @@ static uint16_t decodeTile(TileQueue<uint16_t, 16>& tq, BitBarrel& bb)
     return tq.front();
 }
 
-static void decompressTiles(std::vector<Tile>& tiles, BitBarrel& bb)
+static void decompressTiles(std::vector<Tile>& tiles, BlocksetReader& bb)
 {
     TileQueue<uint16_t, 16> tq;
     std::vector<Tile>::iterator it;
@@ -154,50 +169,32 @@ static void decompressTiles(std::vector<Tile>& tiles, BitBarrel& bb)
     }
 }
 
-static void maskTiles(std::vector<Tile>& tiles, const TileAttributes::Attribute& attr, BitBarrel& bb)
+static void maskTiles(std::vector<Tile>& tiles, const TileAttributes::Attribute& attr, BlocksetReader& bb)
 {
-    uint16_t count = 0;
-    std::vector<Tile>::iterator it = tiles.begin();
-    bool firstloop = true;
-    bool setAttr = false;
+    size_t pos = 0;
+    bool first = true;
+    bool set = false;
     do
     {
-        uint16_t num = getCompNumber(bb);
-        if(!(firstloop && num == 0))
+        const size_t count = getCompNumber(bb) + (first ? 0 : 1);
+        if (count > tiles.size() - pos)
+            throw std::runtime_error("Blockset attribute run exceeds tile count");
+        if (set)
         {
-            if(!firstloop) num++;
-            count += num;
-            if(setAttr)
-            {
-                for(int16_t i = 0; i < num ; i++)
-                {
-                    assert(it != tiles.end());
-                    it->Attributes().setAttribute(attr);
-                    it++;
-                }
-            }
-            else
-            {
-                std::advance(it, num);
-                assert(it <= tiles.end());
-            }
+            for (size_t i = 0; i < count; ++i)
+                tiles[pos + i].Attributes().setAttribute(attr);
         }
-        firstloop = false;
-        setAttr = !setAttr;
-    } while (it != tiles.end());
+        pos += count;
+        first = false;
+        set = !set;
+    } while (pos < tiles.size());
 }
 
 uint16_t BlocksetCmp::Decode(const uint8_t* src, size_t length, Blockset& blocks)
 {
-    BitBarrel bb(src);
-    TileQueue<uint16_t, 16> tq;
+    if (!src) throw std::runtime_error("Missing blockset data");
+    BlocksetReader bb(src, length);
     std::vector<Tile> new_tiles;
-    
-    if (length < 2)
-    {
-        throw std::runtime_error("Unexpected end of input data");
-    }
-
     const uint16_t TOTAL = static_cast<uint16_t>(bb.readBits(16));
     
     new_tiles.resize(static_cast<std::size_t>(TOTAL) * 4);   
@@ -209,7 +206,8 @@ uint16_t BlocksetCmp::Decode(const uint8_t* src, size_t length, Blockset& blocks
     
     decompressTiles(new_tiles, bb);
     
-    std::ostringstream ss;
+    if (bb.bytesRead() > UINT16_MAX)
+        throw std::runtime_error("Compressed blockset exceeds 65535 bytes");
     std::vector<Tile>::const_iterator it;
 
     for(it = new_tiles.begin(); it != new_tiles.end(); it+=4)
@@ -217,8 +215,7 @@ uint16_t BlocksetCmp::Decode(const uint8_t* src, size_t length, Blockset& blocks
         blocks.push_back(MapBlock(it, it+4));
     }
 
-    bb.advanceNextByte();
-    return static_cast<uint16_t>(bb.getBytePosition());;
+    return static_cast<uint16_t>(bb.bytesRead());
 }
 
 static void SetMask(const Blockset& blocks, const TileAttributes::Attribute& attr, BitBarrelWriter& cbs)
@@ -293,6 +290,9 @@ static void CompressTiles(const Blockset& blocks, BitBarrelWriter& cbs)
 
 uint16_t BlocksetCmp::Encode(const Blockset& blocks, uint8_t* dst, size_t bufsize)
 {
+    // A single mask run can span all four tiles of every block, plus one.
+    if (blocks.size() > (UINT16_MAX - 1) / 4)
+        throw std::runtime_error("Too many blocks for CBS mask encoding");
     BitBarrelWriter cbs;
     // STEP 1: Write out total blocks
     cbs.Write<uint16_t>(static_cast<uint16_t>(blocks.size()));
@@ -305,7 +305,7 @@ uint16_t BlocksetCmp::Encode(const Blockset& blocks, uint8_t* dst, size_t bufsiz
     // STEP 5: Encode tile values
     CompressTiles(blocks, cbs);
     // Done!
-    if (cbs.GetByteCount() <= bufsize)
+    if (dst && cbs.GetByteCount() <= bufsize && cbs.GetByteCount() <= UINT16_MAX)
     {
         std::copy(cbs.Begin(), cbs.End(), dst);
     }

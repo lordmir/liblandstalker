@@ -5,6 +5,10 @@ target_link_libraries(lz77_tests PRIVATE landstalker GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(lz77_tests)
 
+add_executable(blockset_tests test_blockset.cpp)
+target_link_libraries(blockset_tests PRIVATE landstalker GTest::gtest_main)
+gtest_discover_tests(blockset_tests)
+
 add_executable(tilemap2d_tests test_tilemap2d.cpp)
 target_link_libraries(tilemap2d_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
 gtest_discover_tests(tilemap2d_tests)
@@ -175,5 +179,18 @@ gtest_discover_tests(dialogue_tests)
 add_executable(enemy_ai_tests test_enemy_ai.cpp)
 target_include_directories(enemy_ai_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(enemy_ai_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+# GoogleTest reports only the SEH code for access violations. Retain source
+# locations in Release and report the fault before GoogleTest unwinds the stack.
+if(MSVC)
+    target_sources(enemy_ai_tests PRIVATE WindowsTestDiagnostics.cpp)
+    target_compile_options(landstalker PRIVATE $<$<CONFIG:Release>:/Zi>)
+    target_compile_options(enemy_ai_tests PRIVATE $<$<CONFIG:Release>:/Zi>)
+    target_link_options(enemy_ai_tests PRIVATE $<$<CONFIG:Release>:/DEBUG:FULL> /INCREMENTAL:NO)
+    if(LANDSTALKER_BUILD_SHARED)
+        target_link_options(landstalker PRIVATE $<$<CONFIG:Release>:/DEBUG:FULL>)
+    endif()
+    target_link_libraries(enemy_ai_tests PRIVATE dbghelp)
+endif()
 
 gtest_discover_tests(enemy_ai_tests)

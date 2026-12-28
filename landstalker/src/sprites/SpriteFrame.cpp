@@ -231,13 +231,13 @@ std::size_t SpriteFrame::SetBits(const std::vector<uint8_t>& src)
 	{
 		need(it, 2);
 		int y = ((*it & 0x7C) << 1);
-		if (y > 0x80)
+		if (y >= 0x80)
 		{
 			y -= 0x100;
 		}
 		std::size_t w = (*it & 0x03) + 1;
 		int x = ((*++it & 0x7C) << 1);
-		if (x > 0x80)
+		if (x >= 0x80)
 		{
 			x -= 0x100;
 		}

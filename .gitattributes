@@ -1,0 +1,2 @@
+# Canonical YAML tests compare the checked-out fixtures byte for byte.
+tests/data/**/*.yaml text eol=lf

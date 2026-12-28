@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <initializer_list>
+#include <span>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -78,44 +78,18 @@ struct Template
 	const char* file;
 	uint32_t begin;
 	uint32_t end;
-	std::vector<Line> lines;
-	std::vector<ValueNote> values;
+	std::span<const Line> lines;
+	std::span<const ValueNote> values;
 	const char* body;
 };
 
-// The generated table as constant data (its lists the arrays of initializer lists, constant
-// initialised: no code), and as Templates' vectors made from it at first use
-struct TemplateData
-{
-	const char* module;
-	const char* file;
-	uint32_t begin;
-	uint32_t end;
-	std::initializer_list<Line> lines;
-	std::initializer_list<ValueNote> values;
-	const char* body;
-};
-constexpr TemplateData TEMPLATE_DATA[] = {
+// The generated spans refer to named constexpr arrays. No nested initializer-list
+// backing storage or first-use copies are needed, even for concurrent schema reads.
 #include "EnemyAiTemplates.inc"
-};
-
-const std::vector<Template>& Templates()
-{
-	static const std::vector<Template> templates = []
-	{
-		std::vector<Template> out;
-		for (const TemplateData& d : TEMPLATE_DATA)
-		{
-			out.push_back({ d.module, d.file, d.begin, d.end, std::vector<Line>(d.lines), std::vector<ValueNote>(d.values), d.body });
-		}
-		return out;
-	}();
-	return templates;
-}
 
 const Template& Find(const std::string& module)
 {
-	for (const auto& t : Templates())
+	for (const auto& t : TEMPLATES)
 	{
 		if (module == t.module)
 		{
@@ -529,7 +503,7 @@ const std::vector<std::string>& Modules()
 {
 	static const std::vector<std::string> modules = [] {
 		std::vector<std::string> list;
-		for (const auto& t : Templates())
+		for (const auto& t : TEMPLATES)
 		{
 			list.push_back(t.module);
 		}
@@ -757,7 +731,7 @@ bool WriteAsm(std::vector<std::string>& lines, const std::string& module, const 
 std::vector<std::pair<uint32_t, uint32_t>> CodeRanges()
 {
 	std::vector<std::pair<uint32_t, uint32_t>> ranges;
-	for (const auto& t : Templates())
+	for (const auto& t : TEMPLATES)
 	{
 		ranges.emplace_back(t.begin, t.end);
 	}

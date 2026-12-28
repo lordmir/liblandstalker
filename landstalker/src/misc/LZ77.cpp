@@ -89,9 +89,14 @@ size_t LZ77::Decode(const uint8_t* inbuf, size_t bufsize, uint8_t* outbuf, size_
 #ifdef DEBUG_LZ77
                 std::cout << "END;" << std::endl;
 #endif
-                break;
+                esize = inbufptr - inbuf;
+                return dsize;
             }
         }
+    }
+    if (checked)
+    {
+        throw std::runtime_error("LZ77 data ends without a terminator");
     }
     esize = inbufptr - inbuf;
     return dsize;
