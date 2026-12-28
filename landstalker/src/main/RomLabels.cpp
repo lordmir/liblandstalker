@@ -770,6 +770,9 @@ namespace RomLabels
 		const std::string STATE_GET_ITEM("GetItemCode");
 		const std::string STATE_INIT_LOAD_GAME("InitLoadGameStateSubCode");
 		const std::string STATE_HUD_ITEM("UpdateEkeEkeHUDCode");
+		const std::string STATE_POCKETS_TRANSFORM("CheckPocketsTransformCode");
+		const std::string STATE_POCKETS_ROOMS("RoomsPocketsXformReversedTable");
+		const std::string STATE_INIT_PLAYER_FOR_ROOM("InitPlayerForRoomCall");
 		const std::string STATE_DEBUG_MODE_ENABLE("DebugModeEnable");
 
 		const std::string DOOR_OFFSET_TABLE_FILE("assets_packed/roomdata/misc/doorlookup.bin");
@@ -915,6 +918,8 @@ namespace RomLabels
 		const std::string SHOP_STAIRS_CODE("ActionsShopStairsCode");
 		const std::string SELL_PRICE_CODE("ActionsSellPriceCode");
 		const std::string ITEM_PROPERTIES_CODE("ActionsItemPropertiesCode");
+		const std::string PLAYER_SPRITE_CODE("ActionsPlayerSpriteCode");
+		const std::string SPRITE_FRAME_CODE("ActionsSpriteFrameCode");
 		const std::string DEBUG_MENU_CODE("ActionsDebugMenuCode");
 		const std::string DEBUG_MENU_OPEN_CODE("ActionsDebugMenuOpenCode");
 		const std::string DEBUG_MENU_NAMES_CODE("ActionsDebugMenuNamesCode");

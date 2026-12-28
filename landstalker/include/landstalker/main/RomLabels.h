@@ -897,6 +897,13 @@ namespace RomLabels
 		extern const std::string STATE_GET_ITEM;
 		extern const std::string STATE_INIT_LOAD_GAME;
 		extern const std::string STATE_HUD_ITEM;
+		// CheckPocketsTransform, whole (InitPlayerForRoom's first call: the Pockets form while
+		// its flag is set, or the revert in its rooms), and RoomsPocketsXformReversed, the
+		// three room words straight after it that its lea reads; and InitPlayerForRoom's
+		// address, whose first instruction calls it (bsr.w)
+		extern const std::string STATE_POCKETS_TRANSFORM;
+		extern const std::string STATE_POCKETS_ROOMS;
+		extern const std::string STATE_INIT_PLAYER_FOR_ROOM;
 		// The ROM header's DebugModeEnable word (header_<release>.asm, which the release's entry
 		// point includes): the section of its two bytes, and the label the disassembly defines it
 		// with (dc.w).
@@ -1068,6 +1075,10 @@ namespace RomLabels
 		extern const std::string SHOP_STAIRS_CODE;
 		extern const std::string SELL_PRICE_CODE;
 		extern const std::string ITEM_PROPERTIES_CODE;
+		// UpdatePlayerSprite (the graphic whose player runs its own animator) and the head of
+		// UpdateSpriteFrame (the hurt toggle's RenderFlags mask)
+		extern const std::string PLAYER_SPRITE_CODE;
+		extern const std::string SPRITE_FRAME_CODE;
 		extern const std::string SPECIAL_ITEMS_CODE;
 		// The routines the shop tables' even words jump to (RunTextCmd), as RomOffsets addresses:
 		// SHOP_CODE_PREFIX + the disassembly's label

@@ -197,6 +197,9 @@ public:
     // space the other tables have. The room dialogue table allows 11 bits, but a room
     // that no warp can reference is not much use.
     static constexpr std::size_t MAX_ROOMS = 0x400;
+    // CheckPocketsTransform's rooms (RoomsPocketsXformReversed): as many as its table holds and
+    // its moveq #2,d7 counts
+    static constexpr std::size_t POCKETS_REVERT_ROOMS = 3;
 
     const std::vector<std::shared_ptr<Room>>& GetRoomlist() const;
     std::size_t GetRoomCount() const;
@@ -550,6 +553,27 @@ public:
         // FLAG_FAHL_DUEL_ACTIVE / beq.s), it is cleared, STATUS_NOHEAL and LPA_NO_MENU are
         // cleared, and the health is restored from Player_TempHealth.
         uint16_t duel_flag = 0;
+        // CheckPocketsTransform, InitPlayerForRoom's first call, at every room load (LoadRoom_0),
+        // does nothing unless flag is set (TestFlag FLAG_PLAYER_IS_POCKETS). In a room other than
+        // revert_rooms (RoomsPocketsXformReversed, which its lea reads and its moveq counts) it
+        // writes form to the player's AnimCtrl:SpriteGraphic word and sprite_type to its
+        // SpriteType (which InitPlayerForRoom's reset clears straight after). In one of
+        // revert_rooms it writes revert_form to that word and revert_anim_flags to AnimFlags,
+        // clears flag (ClearFlag: the same flag), ands g_LockPlayerActions with
+        // revert_locks_and and reloads the player's palette (LoadPlayerPalette).
+        struct PocketsRule
+        {
+            uint16_t flag = 0;
+            uint16_t form = 0;
+            uint8_t sprite_type = 0;
+            std::array<uint16_t, POCKETS_REVERT_ROOMS> revert_rooms = {};
+            uint16_t revert_form = 0;
+            uint8_t revert_anim_flags = 0;
+            uint8_t revert_locks_and = 0;
+
+            bool operator==(const PocketsRule&) const = default;
+        };
+        PocketsRule pockets;
         // AddGold saturates the gold here (add.w / bcc.s / move.w #$FFFF): read only, the
         // carry is the 16-bit word's.
         uint16_t gold_limit = 0;

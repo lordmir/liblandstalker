@@ -1627,6 +1627,37 @@ const CodeShape::Shape& ItemPropertiesShape()
 	return shape;
 }
 
+// UpdatePlayerSprite (code/gamelogic/playeranim.asm): the player whose graphic is own_graphic runs
+// its own animator (UpdatePlayerSpriteFrame), any other the sprites' (UpdateSpriteFrame)
+const CodeShape::Shape& PlayerSpriteShape()
+{
+	static const CodeShape::Shape shape{ "UpdatePlayerSprite", "code/gamelogic/playeranim.asm", L::PLAYER_SPRITE_CODE, {
+		{ "41f9 00ff 5400",                      "lea",     { "(Player_X).l", "a0" } },
+		{ "0c28 {own_graphic:b} 000b",           "cmpi.b",  { "#{own_graphic}", "Player_SpriteGraphic-Player_X(a0)" } },
+		{ "6708",                                "beq.s",   { "UpdatePlayerSpriteFrame" } },
+		{ "4eb9 ???? ????",                      "jsr",     { "(j_UpdateSpriteFrame).l" } },
+		{ "4e75",                                "rts",     {  } },
+	}, { { "own_graphic", "SpriteB_" } } };
+	return shape;
+}
+
+// UpdateSpriteFrame's head (code/sprites/spriteanimation.asm): a sprite with IF_HURT toggles
+// IF_NO_DRAW each frame unless its RenderFlags & hurt_flicker_mask (a charged hit's effect) is set
+const CodeShape::Shape& SpriteFrameShape()
+{
+	static const CodeShape::Shape shape{ "UpdateSpriteFrame", "code/sprites/spriteanimation.asm", L::SPRITE_FRAME_CODE, {
+		{ "3428 002e",                           "move.w",  { "PrevAction(a0)", "d2" } },
+		{ "3028 002c",                           "move.w",  { "QueuedAction(a0)", "d0" } },
+		{ "3140 002e",                           "move.w",  { "d0", "PrevAction(a0)" } },
+		{ "0828 0001 000c",                      "btst",    { "#IF_HURT", "InteractFlags(a0)" } },
+		{ "6710",                                "beq.s",   { "_chkAnim" } },
+		{ "1228 0048",                           "move.b",  { "RenderFlags(a0)", "d1" } },
+		{ "0201 {hurt_flicker_mask:b}",          "andi.b",  { "#{hurt_flicker_mask}", "d1" } },
+		{ "6606",                                "bne.s",   { "_chkAnim" } },
+		{ "0868 0006 000c",                      "bchg",    { "#IF_NO_DRAW", "InteractFlags(a0)" } },
+	}, {  } };
+	return shape;
+}
 
 // The debug menu's code (misc/debugmenu.asm), by global label: not player action rules (its lists'
 // lengths differ by release), but read the same way (SpriteData::GetDebugMenu)
@@ -2314,6 +2345,11 @@ const std::vector<ActionField>& ActionFields()
 		// GetItemProperties (scriptfuncs_items.asm): the mask of the item id whose properties
 		// (the price) are read
 		{ "shop", "item_mask", One({ S{ ItemPropertiesShape, "item_mask" } }), false },
+		// UpdatePlayerSprite: the player with this graphic runs its own animator
+		// (UpdatePlayerSpriteFrame), with any other the sprites' (UpdateSpriteFrame). UpdateSpriteFrame
+		// toggles a hurt sprite's IF_NO_DRAW unless RenderFlags & hurt_flicker_mask (the code's mask)
+		{ "sprite", "own_graphic", One({ S{ PlayerSpriteShape, "own_graphic" } }) },
+		{ "sprite", "hurt_flicker_mask", One({ S{ SpriteFrameShape, "hurt_flicker_mask" } }), false },
 	};
 	return fields;
 }

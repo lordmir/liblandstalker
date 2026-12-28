@@ -226,7 +226,7 @@ const CodeShape::Shape& EnemyAttackShape()
 const CodeShape::Shape& StatusUpdateShape()
 {
 	static const CodeShape::Shape shape{ "UpdatePlayerStatusEffects", "code/gamelogic/combat.asm", L::STATUS_UPDATE_CODE, {
-		{ "0c39 0001 00ff 540a",                "cmpi.b",  { "#$01", "(Player_AnimCtrl).l" } },
+		{ "0c39 {skip_anim_ctrl:b} 00ff 540a",  "cmpi.b",  { "#{skip_anim_ctrl}", "(Player_AnimCtrl).l" } },
 		{ "6700 00d2",                          "beq.w",   { "_statusDone" } },
 		{ "1039 00ff 1146",                     "move.b",  { "(g_PlayerStatus).l", "d0" } },
 		{ "0200 0011",                          "andi.b",  { "#$11", "d0" } },
@@ -2196,6 +2196,7 @@ const std::vector<CombatField>& CombatFields()
 		{ "status", "paralysis_time", StatusAddShape, { "paralysis_time" }, true },
 		{ "status", "poison_paralysis_ward_item", StatusAddShape, { "paralysis_ward_item" }, true },
 		{ "status", "ailment_ward_item", StatusAddShape, { "ailment_ward_item" }, true },
+		{ "status", "skip_anim_ctrl", StatusUpdateShape, { "skip_anim_ctrl" }, true },
 		{ "status", "poison_step_mask", StatusUpdateShape, { "poison_step_mask" }, false },
 		{ "status", "poison_damage", StatusUpdateShape, { "poison_damage" }, true },
 		{ "status", "poison_flash_colour", StatusUpdateShape, { "poison_flash_colour" }, true },

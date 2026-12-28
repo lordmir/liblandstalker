@@ -5980,6 +5980,77 @@ const CS::Shape& TempHealthRestoreShape()
     return shape;
 }
 
+// CheckPocketsTransform, whole: the flag tested (and cleared on a revert: one value), the room
+// table read by its lea (straight after its rts: PocketsRoomsShape) and counted by its moveq
+// (three rooms), the AnimCtrl:SpriteGraphic word and SpriteType of the form, and the word,
+// AnimFlags and lock mask of the revert
+const CS::Shape& PocketsTransformShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "CheckPocketsTransform", L::ROOM_MUSIC_CODE_FILE, L::STATE_POCKETS_TRANSFORM, {
+        { "0839 {flag:f}",                          "testflag",  { "{flag}" } },
+        { "674a",                                   "beq.s",     { "_pocketsDone" } },
+        { "41fa 004a",                              "lea",       { "RoomsPocketsXformReversed(pc)", "a0" } },
+        { "3039 00ff 1204",                         "move.w",    { "(g_CurrentRoom).l", "d0" } },
+        { "7e02",                                   "moveq",     { "#2", "d7" } },
+        { "b058",                                   "cmp.w",     { "(a0)+", "d0" } },
+        { "6716",                                   "beq.s",     { "_revertForm" } },
+        { "51cf fffa",                              "dbf",       { "d7", "_revertScan" } },
+        { "33fc {form:w} 00ff 540a",                "move.w",    { "#{form}", "(Player_AnimCtrl).l" } },
+        { "13fc {sprite_type:b} 00ff 543b",         "move.b",    { "#{sprite_type}", "(Player_SpriteType).l" } },
+        { "4e75",                                   "rts",       {} },
+        { "33fc {revert_form:w} 00ff 540a",         "move.w",    { "#{revert_form}", "(Player_AnimCtrl).l" } },
+        { "13fc {revert_anim_flags:b} 00ff 546f",   "move.b",    { "#{revert_anim_flags}", "(Player_AnimFlags).l" } },
+        { "08b9 {flag:f}",                          "clearflag", { "{flag}" } },
+        { "0239 {revert_locks_and:b} 00ff 1153",    "andi.b",    { "#{revert_locks_and}", "(g_LockPlayerActions).l" } },
+        { "6100 ????",                              "bsr.w",     { "LoadPlayerPalette" } },
+        { "4e75",                                   "rts",       {} },
+    }, { { "flag", "FLAG_" }, { "sprite_type", "SPR_" } } };
+    return shape;
+}
+
+// RoomsPocketsXformReversed, the rooms CheckPocketsTransform reverts the form in
+const CS::Shape& PocketsRoomsShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CS::Shape shape{ "RoomsPocketsXformReversed", L::ROOM_MUSIC_CODE_FILE, L::STATE_POCKETS_ROOMS, {
+        { "{room_0:w}",                             "dc.w",      { "{room_0}" } },
+        { "{room_1:w}",                             "dc.w",      { "{room_1}" } },
+        { "{room_2:w}",                             "dc.w",      { "{room_2}" } },
+    }, {} };
+    return shape;
+}
+
+// InitPlayerForRoom's first instruction, bsr.w CheckPocketsTransform: the rule runs at every room
+// load (LoadRoom_0) only because of it. Throws unless the ROM's code (at its RomOffsets address)
+// or the disassembly's (the routine's first line) is that call.
+constexpr uint16_t OP_BSR_W = 0x6100;
+
+void CheckRomPocketsCall(const Rom& rom)
+{
+    namespace L = RomLabels::Rooms;
+    if (!rom.address_exists(L::STATE_INIT_PLAYER_FOR_ROOM) || !rom.section_exists(L::STATE_POCKETS_TRANSFORM))
+    {
+        throw std::runtime_error("this library has no address for InitPlayerForRoom");
+    }
+    const uint32_t at = rom.get_address(L::STATE_INIT_PLAYER_FOR_ROOM);
+    const int64_t target = static_cast<int64_t>(at) + 2 + static_cast<int16_t>(rom.read<uint16_t>(at + 2));
+    if (rom.read<uint16_t>(at) != OP_BSR_W || target != rom.get_section(L::STATE_POCKETS_TRANSFORM).begin)
+    {
+        throw std::runtime_error(StrPrintf("InitPlayerForRoom (%s) at $%06X doesn't start with bsr.w CheckPocketsTransform",
+            L::ROOM_MUSIC_CODE_FILE.c_str(), at));
+    }
+}
+
+void CheckAsmPocketsCall(const std::vector<std::string>& lines)
+{
+    const auto code = AsmSource::FindRoutine(lines, "InitPlayerForRoom");
+    if (code.empty() || code.front().mnemonic != "bsr.w" || code.front().operands != std::vector<std::string>{ "CheckPocketsTransform" })
+    {
+        throw std::runtime_error("InitPlayerForRoom (" + RomLabels::Rooms::ROOM_MUSIC_CODE_FILE + ") doesn't start with bsr.w CheckPocketsTransform");
+    }
+}
+
 // GetItemInventoryQty and UpdateItemQtyInInventory: an item's nibble, the item id masked
 const CS::Shape& GetItemQtyShape()
 {
@@ -6099,7 +6170,7 @@ const std::vector<const CS::Shape*>& StateRulesShapes()
 {
     static const std::vector<const CS::Shape*> shapes = { &ClearGameDataShape(), &SetRoomVisitedShape(), &GetItemQtyShape(),
         &SetItemQtyShape(), &LoadRoomShape(), &TempHealthRestoreShape(), &AddGoldShape(), &SwordChargeShape(), &GetItemShape(),
-        &HudItemShape() };
+        &HudItemShape(), &PocketsTransformShape(), &PocketsRoomsShape() };
     return shapes;
 }
 
@@ -6343,6 +6414,18 @@ RoomData::GameStateRules MakeGameStateRules(const std::vector<RamBlock>& blocks,
     r.life_stock_max_health_gain = static_cast<uint16_t>(item.at("max_health_gain"));
     r.life_stock_health_gain = static_cast<uint16_t>(item.at("health_gain"));
     r.hud_item = static_cast<uint8_t>(v[&HudItemShape()].at("item"));
+    const auto& pockets = v[&PocketsTransformShape()];
+    r.pockets.flag = static_cast<uint16_t>(pockets.at("flag"));
+    r.pockets.form = static_cast<uint16_t>(pockets.at("form"));
+    r.pockets.sprite_type = static_cast<uint8_t>(pockets.at("sprite_type"));
+    r.pockets.revert_form = static_cast<uint16_t>(pockets.at("revert_form"));
+    r.pockets.revert_anim_flags = static_cast<uint8_t>(pockets.at("revert_anim_flags"));
+    r.pockets.revert_locks_and = static_cast<uint8_t>(pockets.at("revert_locks_and"));
+    const auto& rooms = v[&PocketsRoomsShape()];
+    for (std::size_t i = 0; i < r.pockets.revert_rooms.size(); ++i)
+    {
+        r.pockets.revert_rooms[i] = static_cast<uint16_t>(rooms.at("room_" + std::to_string(i)));
+    }
     return r;
 }
 
@@ -6391,6 +6474,18 @@ void PutGameStateRules(const RoomData::GameStateRules& r, ShapeValues& v)
     item["item"] = r.life_stock_item;
     item["max_health_gain"] = r.life_stock_max_health_gain;
     item["health_gain"] = r.life_stock_health_gain;
+    auto& pockets = v[&PocketsTransformShape()];
+    pockets["flag"] = r.pockets.flag;
+    pockets["form"] = r.pockets.form;
+    pockets["sprite_type"] = r.pockets.sprite_type;
+    pockets["revert_form"] = r.pockets.revert_form;
+    pockets["revert_anim_flags"] = r.pockets.revert_anim_flags;
+    pockets["revert_locks_and"] = r.pockets.revert_locks_and;
+    auto& rooms = v[&PocketsRoomsShape()];
+    for (std::size_t i = 0; i < r.pockets.revert_rooms.size(); ++i)
+    {
+        rooms["room_" + std::to_string(i)] = r.pockets.revert_rooms[i];
+    }
 }
 
 void PutNewGameRules(const RoomData::NewGameRules& r, ShapeValues& v)
@@ -6414,7 +6509,7 @@ void PutNewGameRules(const RoomData::NewGameRules& r, ShapeValues& v)
 }
 
 // Why the state rules can't be held by the code, beside what is read only, or nullopt
-std::optional<std::string> GameStateRulesProblem(const RoomData::GameStateRules& r)
+std::optional<std::string> GameStateRulesProblem(const RoomData::GameStateRules& r, std::size_t rooms)
 {
     if (r.scratch_flag_byte >= r.flags / 8)
     {
@@ -6431,6 +6526,17 @@ std::optional<std::string> GameStateRulesProblem(const RoomData::GameStateRules&
     if (r.life_stock_item >= r.inventory_items)
     {
         return StrPrintf("The Life Stock item %d is not one of the game's %d items.", r.life_stock_item, r.inventory_items);
+    }
+    if (r.pockets.flag >= r.flags)
+    {
+        return StrPrintf("The Pockets flag 0x%03X is not one of the game's %d flags.", r.pockets.flag, r.flags);
+    }
+    for (const uint16_t room : r.pockets.revert_rooms)
+    {
+        if (room >= rooms)
+        {
+            return StrPrintf("The Pockets revert room %d doesn't exist.", room);
+        }
     }
     return std::nullopt;
 }
@@ -6499,6 +6605,14 @@ const char* const STATE_ROOMS_VISITED_KEY = "rooms_visited";
 const char* const STATE_ROOM_LOAD_KEY = "room_load";
 const char* const STATE_SCRATCH_KEY = "scratch_flags";
 const char* const STATE_DUEL_FLAG_KEY = "duel_flag";
+const char* const STATE_POCKETS_KEY = "pockets";
+const char* const POCKETS_FLAG_KEY = "flag";
+const char* const POCKETS_FORM_KEY = "form";
+const char* const POCKETS_SPRITE_TYPE_KEY = "sprite_type";
+const char* const POCKETS_REVERT_ROOMS_KEY = "revert_rooms";
+const char* const POCKETS_REVERT_FORM_KEY = "revert_form";
+const char* const POCKETS_REVERT_ANIM_FLAGS_KEY = "revert_anim_flags";
+const char* const POCKETS_REVERT_LOCKS_AND_KEY = "revert_locks_and";
 const char* const STATE_GOLD_LIMIT_KEY = "gold_limit";
 const char* const STATE_SWORD_CHARGE_KEY = "sword_charge_full";
 const char* const STATE_LIFE_STOCK_KEY = "life_stock";
@@ -6652,7 +6766,7 @@ std::optional<std::string> RoomData::CheckGameStateRules(const std::optional<Gam
     {
         return std::string("The HUD's item cannot be changed: GetItem and the item routines refresh the HUD for their own items.");
     }
-    return GameStateRulesProblem(*rules);
+    return GameStateRulesProblem(*rules, m_roomlist.size());
 }
 
 bool RoomData::SetGameStateRules(const std::optional<GameStateRules>& rules)
@@ -6686,6 +6800,33 @@ std::string RoomData::GetGameStateRulesYaml() const
         out << YAML::Key << STATE_DUEL_FLAG_KEY << YAML::Value << FlagHex(r.duel_flag);
         out << YAML::Comment("CheckTempHealthRestore: if set, cleared and the health restored" +
             (FlagComment(r.duel_flag).empty() ? std::string() : " (" + FlagComment(r.duel_flag) + ")"));
+        const auto& p = r.pockets;
+        const auto room_name = [this](uint16_t room)
+        {
+            return room < m_roomlist.size() ? m_roomlist[room]->name : std::to_string(room);
+        };
+        out << YAML::Key << STATE_POCKETS_KEY << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << POCKETS_FLAG_KEY << YAML::Value << FlagHex(p.flag);
+        out << YAML::Comment("CheckPocketsTransform (InitPlayerForRoom's first call) acts only while this is set" +
+            (FlagComment(p.flag).empty() ? std::string() : " (" + FlagComment(p.flag) + ")"));
+        out << YAML::Key << POCKETS_FORM_KEY << YAML::Value << StrPrintf("0x%04X", p.form);
+        out << YAML::Comment("the player's AnimCtrl:SpriteGraphic word written in any other room");
+        out << YAML::Key << POCKETS_SPRITE_TYPE_KEY << YAML::Value << ByteHex(p.sprite_type);
+        out << YAML::Comment("its SpriteType written (InitPlayerForRoom's reset clears it straight after)");
+        out << YAML::Key << POCKETS_REVERT_ROOMS_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
+        for (const uint16_t room : p.revert_rooms)
+        {
+            out << room_name(room);
+        }
+        out << YAML::EndSeq;
+        out << YAML::Comment("RoomsPocketsXformReversed: in these instead");
+        out << YAML::Key << POCKETS_REVERT_FORM_KEY << YAML::Value << StrPrintf("0x%04X", p.revert_form);
+        out << YAML::Comment("the AnimCtrl:SpriteGraphic word");
+        out << YAML::Key << POCKETS_REVERT_ANIM_FLAGS_KEY << YAML::Value << ByteHex(p.revert_anim_flags);
+        out << YAML::Comment("AnimFlags");
+        out << YAML::Key << POCKETS_REVERT_LOCKS_AND_KEY << YAML::Value << ByteHex(p.revert_locks_and);
+        out << YAML::Comment("g_LockPlayerActions &= this; then the flag cleared and LoadPlayerPalette");
+        out << YAML::EndMap;
         out << YAML::EndMap;
         out << YAML::Key << STATE_GOLD_LIMIT_KEY << YAML::Value << WordHex(r.gold_limit);
         out << YAML::Comment("AddGold saturates here");
@@ -6734,7 +6875,11 @@ bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* err
                 STATE_ROOMS_VISITED_KEY, STATE_ROOM_LOAD_KEY, STATE_GOLD_LIMIT_KEY, STATE_SWORD_CHARGE_KEY, STATE_LIFE_STOCK_KEY,
                 STATE_HUD_ITEM_KEY, STATE_DEBUG_MODE_ENABLE_KEY });
             const auto& load = root[STATE_ROOM_LOAD_KEY];
-            RequireStateKeys(load, STATE_ROOM_LOAD_KEY, { STATE_SCRATCH_KEY, STATE_DUEL_FLAG_KEY });
+            RequireStateKeys(load, STATE_ROOM_LOAD_KEY, { STATE_SCRATCH_KEY, STATE_DUEL_FLAG_KEY, STATE_POCKETS_KEY });
+            const auto& pockets = load[STATE_POCKETS_KEY];
+            const std::string pockets_where = std::string(STATE_ROOM_LOAD_KEY) + "." + STATE_POCKETS_KEY;
+            RequireStateKeys(pockets, pockets_where, { POCKETS_FLAG_KEY, POCKETS_FORM_KEY, POCKETS_SPRITE_TYPE_KEY,
+                POCKETS_REVERT_ROOMS_KEY, POCKETS_REVERT_FORM_KEY, POCKETS_REVERT_ANIM_FLAGS_KEY, POCKETS_REVERT_LOCKS_AND_KEY });
             const auto& life = root[STATE_LIFE_STOCK_KEY];
             RequireStateKeys(life, STATE_LIFE_STOCK_KEY, { STATE_ITEM_KEY, STATE_MAX_HEALTH_GAIN_KEY, STATE_HEALTH_GAIN_KEY });
             GameStateRules r;
@@ -6744,6 +6889,30 @@ bool RoomData::ApplyGameStateRulesYaml(const std::string& yaml, std::string* err
             r.rooms_visited = static_cast<uint16_t>(ReadStateNumber(root[STATE_ROOMS_VISITED_KEY], STATE_ROOMS_VISITED_KEY, 0xFFFF));
             r.scratch_flag_byte = static_cast<uint16_t>(ReadStateNumber(load[STATE_SCRATCH_KEY], STATE_SCRATCH_KEY, 0xFFFF));
             r.duel_flag = static_cast<uint16_t>(ReadStateNumber(load[STATE_DUEL_FLAG_KEY], STATE_DUEL_FLAG_KEY, 0xFFFF));
+            const auto in = [&](const char* key) { return pockets_where + "." + key; };
+            r.pockets.flag = static_cast<uint16_t>(ReadStateNumber(pockets[POCKETS_FLAG_KEY], in(POCKETS_FLAG_KEY), 0xFFFF));
+            r.pockets.form = static_cast<uint16_t>(ReadStateNumber(pockets[POCKETS_FORM_KEY], in(POCKETS_FORM_KEY), 0xFFFF));
+            r.pockets.sprite_type = static_cast<uint8_t>(ReadStateNumber(pockets[POCKETS_SPRITE_TYPE_KEY], in(POCKETS_SPRITE_TYPE_KEY), 0xFF));
+            const auto& rooms = pockets[POCKETS_REVERT_ROOMS_KEY];
+            if (!rooms.IsSequence() || rooms.size() != r.pockets.revert_rooms.size())
+            {
+                throw std::runtime_error(in(POCKETS_REVERT_ROOMS_KEY) + StrPrintf(" must list %d rooms: CheckPocketsTransform's "
+                    "table and its moveq hold that many.", static_cast<int>(r.pockets.revert_rooms.size())));
+            }
+            for (std::size_t i = 0; i < r.pockets.revert_rooms.size(); ++i)
+            {
+                const auto room = rooms[i].IsScalar() ? GetRoom(rooms[i].as<std::string>()) : nullptr;
+                if (!room)
+                {
+                    throw std::runtime_error(in(POCKETS_REVERT_ROOMS_KEY) + " must list rooms.");
+                }
+                r.pockets.revert_rooms[i] = room->index;
+            }
+            r.pockets.revert_form = static_cast<uint16_t>(ReadStateNumber(pockets[POCKETS_REVERT_FORM_KEY], in(POCKETS_REVERT_FORM_KEY), 0xFFFF));
+            r.pockets.revert_anim_flags = static_cast<uint8_t>(ReadStateNumber(pockets[POCKETS_REVERT_ANIM_FLAGS_KEY],
+                in(POCKETS_REVERT_ANIM_FLAGS_KEY), 0xFF));
+            r.pockets.revert_locks_and = static_cast<uint8_t>(ReadStateNumber(pockets[POCKETS_REVERT_LOCKS_AND_KEY],
+                in(POCKETS_REVERT_LOCKS_AND_KEY), 0xFF));
             r.gold_limit = static_cast<uint16_t>(ReadStateNumber(root[STATE_GOLD_LIMIT_KEY], STATE_GOLD_LIMIT_KEY, 0xFFFF));
             r.sword_charge_full = static_cast<uint16_t>(ReadStateNumber(root[STATE_SWORD_CHARGE_KEY], STATE_SWORD_CHARGE_KEY, 0xFFFF));
             r.life_stock_item = static_cast<uint8_t>(ReadStateNumber(life[STATE_ITEM_KEY], "life_stock.item", 0xFF));
@@ -7022,9 +7191,10 @@ bool RoomData::RomLoadGameState(const Rom& rom)
         {
             values[shape] = CS::ReadRom(rom, *shape);
         }
+        CheckRomPocketsCall(rom);
         auto rules = MakeGameStateRules(ReadRomSaveBlocks(rom), values);
         rules.debug_mode_enable = rom.read<uint16_t>(RomDebugModeEnableAddress(rom));
-        if (const auto problem = GameStateRulesProblem(rules))
+        if (const auto problem = GameStateRulesProblem(rules, m_roomlist.size()))
         {
             throw std::runtime_error(*problem);
         }
@@ -7081,6 +7251,7 @@ bool RoomData::RomPrepareInjectGameState(const Rom& rom)
                 written.insert(shape);
             }
             ReadRomSaveBlocks(rom);
+            CheckRomPocketsCall(rom);
             PutGameStateRules(*m_game_state_rules, values);
             // The header's word, big-endian
             RomDebugModeEnableAddress(rom);
@@ -7138,9 +7309,10 @@ bool RoomData::AsmLoadGameState()
         {
             values[shape] = CS::ReadAsm(lines(shape->file), *shape, defines);
         }
+        CheckAsmPocketsCall(lines(L::ROOM_MUSIC_CODE_FILE));
         auto rules = MakeGameStateRules(ReadAsmSaveBlocks(lines(L::STATE_SAVE_CODE_FILE), defines), values);
         rules.debug_mode_enable = ReadAsmDebugModeEnable(GetAsmFilename(), GetBasePath(), defines).value;
-        if (const auto problem = GameStateRulesProblem(rules))
+        if (const auto problem = GameStateRulesProblem(rules, m_roomlist.size()))
         {
             throw std::runtime_error(*problem);
         }

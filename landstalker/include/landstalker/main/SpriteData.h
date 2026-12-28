@@ -874,6 +874,10 @@ public:
 		// ori.b #size into RotationAndSize, so bits 1-5 only: even, 2-62) and height.
 		uint8_t player_size = 0;
 		uint8_t player_height = 0;
+		// InitPlayerForRoom then writes this word to the player's TileSource (move.w #$439E,(a1)+:
+		// the VRAM tile base, palette line, priority and, in bit 11, no horizontal flip), at every
+		// room load. Read-only: other routines (the sprite loaders) build the same word.
+		uint16_t player_tile_source = 0;
 		// ProcessGravity's FallAcceleration (gravity.asm): how far a falling sprite drops on each
 		// frame of its fall, indexed by the frames fallen so far, the last repeating. Each 1-255.
 		std::array<uint8_t, FALL_STEP_COUNT> fall_steps = {};

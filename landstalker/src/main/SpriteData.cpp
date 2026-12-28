@@ -6058,6 +6058,10 @@ constexpr uint16_t OP_ORI_B_TO_A1_POSTINC = 0x0019;
 constexpr uint16_t OP_MOVE_B_TO_A1_POSTINC = 0x12FC;
 constexpr uint8_t PLAYER_KEPT_ROTATION_BITS = 0xC1;
 constexpr uint8_t PLAYER_SIZE_BITS = 0x3E;
+// Then andi.w #mask,(a1) / move.w #tile_source,(a1)+, writing its TileSource.
+constexpr uint16_t OP_ANDI_W_TO_A1 = 0x0251;
+constexpr uint16_t OP_MOVE_W_TO_A1_POSTINC = 0x32FC;
+constexpr uint32_t HEIGHT_TO_TILE_SOURCE = 8;
 // ProcessGravity: move.b FallAcceleration(pc,d0.w),d2, whose brief extension word indexes by
 // d0.w (high byte 0) and holds the table's 8-bit displacement. The table ends with a pad byte.
 constexpr uint16_t OP_MOVE_B_PC_INDEX_TO_D2 = 0x143B;
@@ -6094,6 +6098,7 @@ const char* const COLLISION_DIRECTIONS[] = { "ne", "se", "sw", "nw" };
 const char* const PHYSICS_PLAYER_KEY = "player";
 const char* const PHYSICS_SIZE_KEY = "size";
 const char* const PHYSICS_HEIGHT_KEY = "height";
+const char* const PHYSICS_TILE_SOURCE_KEY = "tile_source";
 const char* const PHYSICS_GRAVITY_KEY = "gravity";
 const char* const PHYSICS_FALL_STEPS_KEY = "fall_steps";
 const char* const PHYSICS_HITBOX_KEY = "hitbox";
@@ -6170,6 +6175,9 @@ SpriteData::PhysicsRules ReadRomPhysicsRules(const Rom& rom)
 		"InitPlayerForRoom's player size and height (" + L::PHYS_PLAYER_FILE + ")", size);
 	rules.player_size = static_cast<uint8_t>(word(size));
 	rules.player_height = static_cast<uint8_t>(word(height));
+	expect(word(height + 2) == OP_ANDI_W_TO_A1 && word(height + HEIGHT_TO_TILE_SOURCE - 2) == OP_MOVE_W_TO_A1_POSTINC,
+		"InitPlayerForRoom's player TileSource (" + L::PHYS_PLAYER_FILE + ")", height + HEIGHT_TO_TILE_SOURCE);
+	rules.player_tile_source = word(height + HEIGHT_TO_TILE_SOURCE);
 
 	const uint32_t load = address(L::PHYS_FALL_ACCEL_LOAD);
 	const auto section = rom.get_section(L::PHYS_FALL_ACCEL_SECTION);
@@ -6295,6 +6303,8 @@ struct PhysicsCodeLines
 {
 	AsmSource::CodeLine size;
 	AsmSource::CodeLine height;
+	// The move.w #tile_source,(a1)+ after them (read-only)
+	AsmSource::CodeLine tile_source;
 	// FallAcceleration's dc.b lines: the fall steps, then the pad byte.
 	std::vector<AsmSource::CodeLine> fall_steps;
 };
@@ -6310,10 +6320,11 @@ PhysicsCodeLines FindPhysicsCode(const std::vector<std::string>& player_lines, c
 	{
 		return AsmSource::IsImmediate(line) ? value(line.operands.front().substr(1)) : -1;
 	};
-	// andi.b #$C1,(a1) / ori.b #size,(a1)+ / move.b #height,(a1)+, once
+	// andi.b #$C1,(a1) / ori.b #size,(a1)+ / move.b #height,(a1)+ / andi.w #mask,(a1) /
+	// move.w #tile_source,(a1)+, once
 	const auto player = AsmSource::FindRoutine(player_lines, L::PHYS_PLAYER_ROUTINE);
 	int matches = 0;
-	for (std::size_t i = 0; i + 2 < player.size(); ++i)
+	for (std::size_t i = 0; i + 4 < player.size(); ++i)
 	{
 		const auto& andi = player[i];
 		if (andi.mnemonic == "andi.b" && andi.operands.size() == 2 && andi.operands[1] == "(a1)" &&
@@ -6321,17 +6332,23 @@ PhysicsCodeLines FindPhysicsCode(const std::vector<std::string>& player_lines, c
 			player[i + 1].mnemonic == "ori.b" && player[i + 1].operands.size() == 2 && player[i + 1].operands[1] == "(a1)+" &&
 			AsmSource::IsImmediate(player[i + 1]) &&
 			player[i + 2].mnemonic == "move.b" && player[i + 2].operands.size() == 2 && player[i + 2].operands[1] == "(a1)+" &&
-			AsmSource::IsImmediate(player[i + 2]))
+			AsmSource::IsImmediate(player[i + 2]) &&
+			player[i + 3].mnemonic == "andi.w" && player[i + 3].operands.size() == 2 && player[i + 3].operands[1] == "(a1)" &&
+			AsmSource::IsImmediate(player[i + 3]) &&
+			player[i + 4].mnemonic == "move.w" && player[i + 4].operands.size() == 2 && player[i + 4].operands[1] == "(a1)+" &&
+			AsmSource::IsImmediate(player[i + 4]))
 		{
 			found.size = player[i + 1];
 			found.height = player[i + 2];
+			found.tile_source = player[i + 4];
 			++matches;
 		}
 	}
 	if (matches != 1)
 	{
-		throw std::runtime_error(L::PHYS_PLAYER_ROUTINE + " (" + L::PHYS_PLAYER_FILE + ") doesn't set the player's size and height "
-			"with andi.b #$C1,(a1) / ori.b #size,(a1)+ / move.b #height,(a1)+, once");
+		throw std::runtime_error(L::PHYS_PLAYER_ROUTINE + " (" + L::PHYS_PLAYER_FILE + ") doesn't set the player's size, height "
+			"and TileSource with andi.b #$C1,(a1) / ori.b #size,(a1)+ / move.b #height,(a1)+ / andi.w #mask,(a1) / "
+			"move.w #tile_source,(a1)+, once");
 	}
 	// ProcessGravity reads FallAcceleration, whose dc.b lines give the steps and then the pad.
 	const auto gravity = AsmSource::FindRoutine(gravity_lines, L::PHYS_GRAVITY_ROUTINE);
@@ -6807,6 +6824,11 @@ std::optional<std::string> SpriteData::CheckPhysicsRules(const std::optional<Phy
 	{
 		return problem;
 	}
+	if (r.player_tile_source != orig.player_tile_source)
+	{
+		return StrPrintf("The player's TileSource must stay $%04X: the sprite loaders build the same word, so it cannot be changed here.",
+			orig.player_tile_source);
+	}
 	if (r.flat_top_sprite != orig.flat_top_sprite)
 	{
 		return "The flat-top sprite must stay " + GetSpriteName(orig.flat_top_sprite) +
@@ -6845,6 +6867,8 @@ std::string SpriteData::GetPhysicsRulesYaml() const
 		out << YAML::Key << PHYSICS_PLAYER_KEY << YAML::Value << YAML::BeginMap;
 		out << YAML::Key << PHYSICS_SIZE_KEY << YAML::Value << static_cast<int>(r.player_size);
 		out << YAML::Key << PHYSICS_HEIGHT_KEY << YAML::Value << static_cast<int>(r.player_height);
+		out << YAML::Key << PHYSICS_TILE_SOURCE_KEY << YAML::Value << StrPrintf("0x%04X", r.player_tile_source);
+		out << YAML::Comment("read-only: written at every room load (bit 11 clear: unflipped)");
 		out << YAML::EndMap;
 		out << YAML::Key << PHYSICS_GRAVITY_KEY << YAML::Value << YAML::BeginMap;
 		out << YAML::Key << PHYSICS_FALL_STEPS_KEY << YAML::Value << YAML::Flow << YAML::BeginSeq;
@@ -6925,9 +6949,10 @@ bool SpriteData::ApplyPhysicsRulesYaml(const std::string& yaml, std::string* err
 				PHYSICS_FLOORS_KEY, PHYSICS_ARRIVAL_KEY });
 			PhysicsRules r;
 			const auto& player = root[PHYSICS_PLAYER_KEY];
-			CheckPhysicsYamlKeys(player, PHYSICS_PLAYER_KEY, { PHYSICS_SIZE_KEY, PHYSICS_HEIGHT_KEY });
+			CheckPhysicsYamlKeys(player, PHYSICS_PLAYER_KEY, { PHYSICS_SIZE_KEY, PHYSICS_HEIGHT_KEY, PHYSICS_TILE_SOURCE_KEY });
 			r.player_size = ReadPhysicsYamlByte(player[PHYSICS_SIZE_KEY], in(PHYSICS_PLAYER_KEY, PHYSICS_SIZE_KEY));
 			r.player_height = ReadPhysicsYamlByte(player[PHYSICS_HEIGHT_KEY], in(PHYSICS_PLAYER_KEY, PHYSICS_HEIGHT_KEY));
+			r.player_tile_source = ReadPhysicsYamlWord(player[PHYSICS_TILE_SOURCE_KEY], in(PHYSICS_PLAYER_KEY, PHYSICS_TILE_SOURCE_KEY));
 			const auto& gravity = root[PHYSICS_GRAVITY_KEY];
 			CheckPhysicsYamlKeys(gravity, PHYSICS_GRAVITY_KEY, { PHYSICS_FALL_STEPS_KEY });
 			const auto& steps = gravity[PHYSICS_FALL_STEPS_KEY];
@@ -7230,6 +7255,12 @@ bool SpriteData::AsmLoadPhysicsRules()
 		};
 		r.player_size = byte(code.size.operands.front().substr(1), L::PHYS_PLAYER_ROUTINE + "'s player size", 0);
 		r.player_height = byte(code.height.operands.front().substr(1), L::PHYS_PLAYER_ROUTINE + "'s player height", 0);
+		const int64_t tile_source = value(code.tile_source.operands.front().substr(1));
+		if (!InRange(tile_source, 0, 0xFFFF))
+		{
+			throw std::runtime_error(L::PHYS_PLAYER_ROUTINE + "'s player TileSource (" + code.tile_source.operands.front() + ") isn't a word");
+		}
+		r.player_tile_source = static_cast<uint16_t>(tile_source);
 		ReadArrivalRules(CodeShape::ReadAsm(player_lines, ArrivalShape(), m_sprite_constants), r);
 		std::size_t i = 0;
 		for (const auto& line : code.fall_steps)
