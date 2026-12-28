@@ -5,6 +5,10 @@ target_link_libraries(lz77_tests PRIVATE landstalker GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(lz77_tests)
 
+add_executable(tilemap2d_tests test_tilemap2d.cpp)
+target_link_libraries(tilemap2d_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
+gtest_discover_tests(tilemap2d_tests)
+
 add_executable(tilemap3d_tests test_tilemap3d.cpp)
 target_include_directories(tilemap3d_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(tilemap3d_tests PRIVATE landstalker GTest::gtest_main)

@@ -12,7 +12,7 @@ SRCDIR  	:= landstalker/src
 BUILDDIR	:= build
 BINDIR		:= bin
 INC_DIRS	:= landstalker/include
-INCS		:= $(SRCDIR) $(INC_DIRS)
+INCS		:= . $(SRCDIR) $(INC_DIRS)
 
 SRC		:= $(foreach sdir,$(SRCDIR),$(wildcard $(sdir)/*/*.cpp))
 OBJ		:= $(patsubst $(SRCDIR)/%.cpp,$(BUILDDIR)/%.o,$(SRC))

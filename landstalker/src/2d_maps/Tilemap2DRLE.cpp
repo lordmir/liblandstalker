@@ -3,6 +3,7 @@
 #include <iostream>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <numeric>
 #include <algorithm>
 
@@ -82,6 +83,7 @@ bool Tilemap2D::operator==(const Tilemap2D& rhs) const
 		(this->m_height == rhs.m_height) &&
 		(this->m_top == rhs.m_top) &&
 		(this->m_left == rhs.m_left) &&
+		(this->m_compression == rhs.m_compression) &&
 		(this->m_tiles == rhs.m_tiles));
 }
 
@@ -92,95 +94,71 @@ bool Tilemap2D::operator!=(const Tilemap2D& rhs) const
 
 bool Tilemap2D::Open(const std::string& filename, Tilemap2D::Compression compression, size_t base)
 {
-	m_base = base;
-	m_compression = compression;
+	return Open(filename, m_width, m_height, compression, base);
+}
 
-	bool retval = false;
-	std::streampos filesize;
-	std::ifstream ifs(filename, std::ios::binary);
+bool Tilemap2D::Open(const std::string& filename, size_t width, size_t height, Compression compression, size_t base)
+{
+	std::ifstream fs(filename, std::ios::binary);
+	if (!fs) return false;
+	std::vector<uint8_t> bytes(std::istreambuf_iterator<char>(fs), {});
+	if (fs.bad()) return false;
+	if (compression == Compression::NONE &&
+	    (!height || width > bytes.size() / 2 / height || width * height * 2 != bytes.size()))
+		return false;
+	return Open(bytes, width, height, compression, base) != 0;
+}
 
-	ifs.unsetf(std::ios::skipws);
+uint32_t Tilemap2D::Open(const std::vector<uint8_t>& data, Compression compression, size_t base)
+{
+	return Open(data, m_width, m_height, compression, base);
+}
 
-	ifs.seekg(0, std::ios::end);
-	filesize = ifs.tellg();
-	ifs.seekg(0, std::ios::beg);
-
-	std::vector<uint8_t> bytes;
-	bytes.reserve(static_cast<std::size_t>(filesize));
-	bytes.insert(bytes.begin(),
-		std::istream_iterator<uint8_t>(ifs),
-		std::istream_iterator<uint8_t>());
-
-	if (bytes.size() > 0)
+uint32_t Tilemap2D::Open(const std::vector<uint8_t>& data, size_t width, size_t height, Compression compression, size_t base)
+{
+	// Decoders may discover a malformed stream after reading the dimensions.
+	// Publish the new dimensions and tile storage together only on success.
+	if (data.empty()) return 0;
+	Tilemap2D next;
+	next.m_base = base;
+	next.m_compression = compression;
+	uint32_t consumed = 0;
+	try
 	{
-		Clear();
-		Open(bytes, compression, base);
-		retval = true;
+		switch (compression)
+		{
+		case Compression::NONE:
+			if (!width || !height || width > data.size() / 2 / height) return 0;
+			next.m_width = width;
+			next.m_height = height;
+			consumed = next.UnpackBytes(data);
+			break;
+		case Compression::RLE:
+			consumed = next.Uncompress(data);
+			break;
+		case Compression::LZ77:
+			consumed = next.UncompressLZ77(data);
+			break;
+		}
 	}
-	return retval;
-
-}
-
-bool Tilemap2D::Open(const std::string& filename, size_t width, size_t height, Tilemap2D::Compression compression, size_t base)
-{
-	m_width = width;
-	m_height = height;
-	return Open(filename, compression, base);
-}
-
-uint32_t Tilemap2D::Open(const std::vector<uint8_t>& data, Tilemap2D::Compression compression, size_t base)
-{
-	uint32_t retval = false;
-	m_base = base;
-	m_compression = compression;
-
-	switch (m_compression)
+	catch (const std::runtime_error&)
 	{
-	case Compression::NONE:
-		if ((m_width > 0) && (m_height > 0) && (data.size() >= m_width * m_height * 2))
-		{
-			retval = UnpackBytes(data);
-		}
-		break;
-	case Compression::RLE:
-		try
-		{
-			retval = Uncompress(data);
-		}
-		catch (const std::exception&)
-		{
-			retval = 0;
-		}
-		break;
-	case Compression::LZ77:
-		if (data.size() > 0)
-		{
-			try
-			{
-				retval = UncompressLZ77(data);
-			}
-			catch (const std::exception&)
-			{
-				retval = 0;
-			}
-		}
-		break;
+		return 0;
 	}
-
-	return retval;
-}
-
-uint32_t Tilemap2D::Open(const std::vector<uint8_t>& data, size_t width, size_t height, Tilemap2D::Compression compression, size_t base)
-{
-	m_width = width;
-	m_height = height;
-	return Open(data, compression, base);
+	if (!consumed || next.m_tiles.empty()) return 0;
+	*this = std::move(next);
+	return consumed;
 }
 
 bool Tilemap2D::GetBits(std::vector<uint8_t>& data, Compression compressed)
 {
 	std::vector<uint8_t> tile_data;
 	data.clear();
+	if (m_tiles.empty() || m_tiles.size() != m_width * m_height ||
+	    (compressed != Compression::NONE && (m_width > 255 || m_height > 255)))
+	{
+		return false;
+	}
 	try
 	{
 		switch (compressed)
@@ -212,18 +190,11 @@ bool Tilemap2D::GetBits(std::vector<uint8_t>& data, Compression compressed)
 bool Tilemap2D::Save(const std::string& filename, Compression compressed)
 {
 	std::vector<uint8_t> bits;
-	bool retval = GetBits(bits, compressed);
-	std::ofstream ofs(filename, std::ios::out | std::ios::binary);
-	if (retval && ofs)
-	{
-		ofs.write(reinterpret_cast<const char*>(bits.data()), bits.size());
-		ofs.close();
-	}
-	else
-	{
-		retval = false;
-	}
-	return retval;
+	if (!GetBits(bits, compressed)) return false;
+	std::ofstream ofs(filename, std::ios::binary);
+	ofs.write(reinterpret_cast<const char*>(bits.data()), bits.size());
+	ofs.close();
+	return ofs.good();
 }
 
 Tilemap2D::Compression Tilemap2D::GetCompression() const
@@ -296,52 +267,56 @@ std::string Tilemap2D::ToCsv() const
 
 Tilemap2D Tilemap2D::FromCsv(const std::string &csv_data)
 {
-	std::istringstream ss(csv_data, std::ios::in);
-
-	uint32_t c, b, l, t;
-	std::vector<std::vector<uint16_t>> tiles;
+	std::istringstream input(csv_data);
 	std::string row;
-	std::string cell;
-	std::getline(ss, row);
-	std::istringstream rss(row);
-	std::getline(rss, cell, ',');
-	StrToInt(cell, c);
-	std::getline(rss, cell, ',');
-	StrToInt(cell, b);
-	std::getline(rss, cell, ',');
-	StrToInt(cell, l);
-	std::getline(rss, cell, ',');
-	StrToInt(cell, t);
+	auto read = [](std::istringstream& line, unsigned limit, int radix = 10)
+	{
+		std::string cell;
+		std::getline(line, cell, ',');
+		const auto start = cell.find_first_not_of(" \t");
+		if (start == std::string::npos || cell[start] == '-')
+			throw std::runtime_error("Missing or negative CSV value");
+		if (cell.compare(start, 2, "0x") == 0 || cell.compare(start, 2, "0X") == 0)
+			radix = 16;
+		size_t end = 0;
+		auto value = std::stoul(cell, &end, radix);
+		if (value > limit || cell.find_first_not_of(" \t\r", end) != std::string::npos)
+			throw std::runtime_error("Invalid CSV value");
+		return static_cast<uint16_t>(value);
+	};
 
-	while (std::getline(ss, row))
-	{
-		tiles.push_back(std::vector<uint16_t>());
-		std::istringstream nrss(row);
-		while (std::getline(nrss, cell, ','))
-		{
-			tiles.back().push_back(static_cast<uint16_t>(std::stoi(cell, nullptr, 16)));
-		}
-	}
+	std::getline(input, row);
+	std::istringstream header(row);
+	auto compression = static_cast<Compression>(read(header, 2));
+	auto base = read(header, 0xFFFF);
+	auto left = read(header, 255);
+	auto top = read(header, 255);
+	if (!header.eof()) throw std::runtime_error("Unexpected CSV header fields");
 
-	if (tiles.size() == 0 || tiles.front().size() == 0)
+	std::vector<Tile> tiles;
+	size_t width = 0;
+	while (std::getline(input, row))
 	{
-		throw std::runtime_error("No tile data in CSV");
-	}
-	int w = static_cast<int>(tiles.front().size());
-	int h = static_cast<int>(tiles.size());
-	Tilemap2D::Compression compression = static_cast<Tilemap2D::Compression>(c);
-	Tilemap2D m_map(w, h, b);
-	for (int y = 0; y < h; ++y)
-	{
-		for (int x = 0; x < w; ++x)
+		std::istringstream line(row);
+		const auto before = tiles.size();
+		do
 		{
-			m_map.SetTile(Tile(tiles[y][x]), x, y);
-		}
+			tiles.emplace_back(read(line, 0xFFFF, 16));
+		} while (!line.eof());
+		if (!width) width = tiles.size();
+		if (tiles.size() - before != width) throw std::runtime_error("Unequal CSV row lengths");
 	}
-	m_map.SetLeft(static_cast<uint8_t>(l));
-	m_map.SetTop(static_cast<uint8_t>(t));
-	m_map.SetCompression(compression);
-	return m_map;
+	if (!width) throw std::runtime_error("No tile data in CSV");
+	const auto height = tiles.size() / width;
+	if (compression != Compression::NONE && (width > 255 || height > 255))
+		throw std::runtime_error("Compressed map dimensions exceed 255");
+	Tilemap2D map(width, height, base);
+	map.SetLeft(static_cast<uint8_t>(left));
+	map.SetTop(static_cast<uint8_t>(top));
+	map.SetCompression(compression);
+	for (size_t i = 0; i < tiles.size(); ++i)
+		map.SetTile(tiles[i], i % width, i / width);
+	return map;
 }
 
 void Tilemap2D::Clear()
@@ -371,7 +346,7 @@ std::vector<uint8_t> Tilemap2D::Compress() const
 	size_t count;
 	while (idx < m_tiles.size())
 	{
-		for (count = 0; idx + count + 1 < m_tiles.size() && count < 0x400; ++count)
+		for (count = 0; idx + count + 1 < m_tiles.size() && count < 0x3FF; ++count)
 		{
 			if ((m_tiles[idx].GetTileValue() & 0xF800) != (m_tiles[idx + count + 1].GetTileValue() & 0xF800))
 			{
@@ -380,7 +355,7 @@ std::vector<uint8_t> Tilemap2D::Compress() const
 		}
 		uint8_t byte1 = (m_tiles[idx].GetTileValue() >> 8) & 0xF8;
 		idx += count + 1;
-		if (count > 0x04)
+		if (count >= 0x04)
 		{
 			byte1 |= (count) >> 8;
 			cmp.push_back(byte1);
@@ -461,7 +436,8 @@ std::vector<uint8_t> Tilemap2D::Compress() const
 		}
 		else
 		{
-			if (std::next(it) != m_tiles.cend() && std::next(it)->GetIndex() == it->GetIndex())
+			// 0x7FF as a literal is the end marker. Encode it as a run even for one cell.
+			if (it->GetIndex() == 0x7FF || (std::next(it) != m_tiles.cend() && std::next(it)->GetIndex() == it->GetIndex()))
 			{
 				// Best option : RLE Fill
 				count = 0;
@@ -539,7 +515,7 @@ uint32_t Tilemap2D::Uncompress(const std::vector<uint8_t>& data)
 				throw std::runtime_error("Unexpected end of compressed data.");
 			}
 		}
-		if (length + idx >= m_width * m_height)
+		if (length + m_tiles.size() >= m_width * m_height)
 		{
 			throw std::runtime_error("Compressed data is bad or corrupted.");
 		}
@@ -562,6 +538,7 @@ uint32_t Tilemap2D::Uncompress(const std::vector<uint8_t>& data)
 	uint8_t cmd = 0;
 	while (done == false)
 	{
+		if (d == data.end()) throw std::runtime_error("Missing RLE terminator");
 		cmd = *d >> 6;
 		switch (cmd)
 		{
@@ -649,6 +626,7 @@ uint32_t Tilemap2D::Uncompress(const std::vector<uint8_t>& data)
 			break;
 		}
 	}
+	if (idx != m_tiles.size()) throw std::runtime_error("Incomplete RLE tile data");
 	return static_cast<uint32_t>(std::distance(data.begin(), d));
 }
 
@@ -660,7 +638,7 @@ std::vector<uint8_t> Tilemap2D::CompressLZ77() const
 	bytes[1] = static_cast<uint8_t>(m_top);
 	bytes[2] = static_cast<uint8_t>(m_width);
 	bytes[3] = static_cast<uint8_t>(m_height);
-	std::vector<uint8_t> result(65536);
+	std::vector<uint8_t> result(bytes.size() + bytes.size() / 8 + 3);
 	auto elen = LZ77::Encode(bytes.data(), bytes.size(), result.data());
 	result.resize(elen);
 	return result;
@@ -669,8 +647,8 @@ std::vector<uint8_t> Tilemap2D::CompressLZ77() const
 uint32_t Tilemap2D::UncompressLZ77(const std::vector<uint8_t>& data)
 {
 	std::size_t elen = 0;
-	std::vector<uint8_t> result(65536);
-	auto dlen = LZ77::Decode(data.data(), data.size(), result.data(), elen);
+	std::vector<uint8_t> result(4 + 2 * 255 * 255);
+	auto dlen = LZ77::Decode(data.data(), data.size(), result.data(), result.size(), elen, 0);
 	result.resize(dlen);
 	if (result.size() < 4) throw std::runtime_error("Bad LZ77 compressed map!");
 	m_left = result[0];
@@ -773,7 +751,8 @@ bool Tilemap2D::IsTileValid(int x, int y) const
 {
 	bool retval = false;
 	if ((x >= 0) && (x < static_cast<int>(m_width)) &&
-		(y >= 0) && (y < static_cast<int>(m_height)))
+		(y >= 0) && (y < static_cast<int>(m_height)) &&
+		(static_cast<size_t>(y) * m_width + x < m_tiles.size()))
 	{
 		retval = true;
 	}
@@ -782,6 +761,9 @@ bool Tilemap2D::IsTileValid(int x, int y) const
 
 void Tilemap2D::InsertRow(int position, const Tile& fill)
 {
+	if (position < 0 || static_cast<size_t>(position) > m_height) return;
+	Tile stored = fill;
+	stored.SetIndex((fill.GetIndex() + m_base) & 0x7FF);
 	m_height += 1;
 	std::vector<Tile> old = m_tiles;
 	m_tiles.resize(m_width * m_height);
@@ -793,7 +775,7 @@ void Tilemap2D::InsertRow(int position, const Tile& fill)
 		{
 			if (y == static_cast<std::size_t>(position))
 			{
-				*nit++ = fill;
+				*nit++ = stored;
 			}
 			else
 			{
@@ -805,6 +787,9 @@ void Tilemap2D::InsertRow(int position, const Tile& fill)
 
 void Tilemap2D::InsertColumn(int position, const Tile& fill)
 {
+	if (position < 0 || static_cast<size_t>(position) > m_width) return;
+	Tile stored = fill;
+	stored.SetIndex((fill.GetIndex() + m_base) & 0x7FF);
 	m_width += 1;
 	std::vector<Tile> old = m_tiles;
 	m_tiles.resize(m_width * m_height);
@@ -816,7 +801,7 @@ void Tilemap2D::InsertColumn(int position, const Tile& fill)
 		{
 			if (x == static_cast<std::size_t>(position))
 			{
-				*nit++ = fill;
+				*nit++ = stored;
 			}
 			else
 			{
@@ -828,7 +813,7 @@ void Tilemap2D::InsertColumn(int position, const Tile& fill)
 
 void Tilemap2D::DeleteRow(int position)
 {
-	if (m_height < 2)
+	if (m_height < 2 || position < 0 || static_cast<size_t>(position) >= m_height)
 	{
 		return;
 	}
@@ -855,7 +840,7 @@ void Tilemap2D::DeleteRow(int position)
 
 void Tilemap2D::DeleteColumn(int position)
 {
-	if (m_width < 2)
+	if (m_width < 2 || position < 0 || static_cast<size_t>(position) >= m_width)
 	{
 		return;
 	}

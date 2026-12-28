@@ -11,7 +11,7 @@
 #include <landstalker/misc/Literals.h>
 #include <landstalker/sprites/SpriteFrame.h>
 #include <yaml-cpp/yaml.h>
-#include "CodeShape.h"
+#include <landstalker/src/main/CodeShape.h>
 #include "CombatCode.h"
 
 namespace Landstalker {

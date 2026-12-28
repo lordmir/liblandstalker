@@ -18,7 +18,7 @@
 #include <landstalker/main/RomLabels.h>
 #include <landstalker/misc/Literals.h>
 #include <landstalker/misc/Labels.h>
-#include "CodeShape.h"
+#include <landstalker/src/main/CodeShape.h>
 #include <landstalker/rooms/RoomActionCode.h>
 
 

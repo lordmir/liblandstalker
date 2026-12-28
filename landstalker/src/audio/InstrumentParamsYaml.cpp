@@ -2,7 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include "YamlRead.h"
+#include <landstalker/src/audio/YamlRead.h>
 
 #include <cstdio>
 #include <stdexcept>

@@ -57,8 +57,9 @@ void ImageBuffer::PutPixel(std::size_t x, std::size_t y, uint8_t colour)
 
 void ImageBuffer::InsertTile(int x, int y, uint8_t palette_index, const Tile& tile, const Tileset& tileset, bool use_alpha, BlockMode mode)
 {
-	int max_x = x + 7;
-	int max_y = y + 7;
+    const auto width = tileset.GetTileWidth();
+    const auto height = tileset.GetTileHeight();
+    if (!width || !height || !tileset.GetTileCount()) return;
     std::vector<uint8_t> cmap = tileset.GetColourIndicies();
     if ((mode == BlockMode::PRIORITY_ONLY && tile.Attributes().getAttribute(TileAttributes::Attribute::ATTR_PRIORITY) == 0) ||
         (mode == BlockMode::NO_PRIORITY_ONLY && tile.Attributes().getAttribute(TileAttributes::Attribute::ATTR_PRIORITY) != 0))
@@ -69,7 +70,8 @@ void ImageBuffer::InsertTile(int x, int y, uint8_t palette_index, const Tile& ti
     {
         cmap = tileset.GetDefaultColourIndicies();
     }
-    if ((max_x >= static_cast<int>(m_width)) || (max_y >= static_cast<int>(m_height)) || (x < 0 ) || (y < 0))
+    if (x < 0 || y < 0 || width > m_width || height > m_height ||
+        static_cast<size_t>(x) > m_width - width || static_cast<size_t>(y) > m_height - height)
     {
         std::ostringstream ss;
         ss << "Attempt to draw tile in out-of-range position " << x << ", " << y 
@@ -79,6 +81,7 @@ void ImageBuffer::InsertTile(int x, int y, uint8_t palette_index, const Tile& ti
     else
     {
 	    auto tile_bits = tileset.GetTile(tile);
+        if (tile_bits.size() != width * height) return;
 	    const uint8_t pal_bits = palette_index << 4;
         std::size_t begin_offset = y * m_width + x;
         auto row_it = m_pixels.begin() + begin_offset;
@@ -95,7 +98,7 @@ void ImageBuffer::InsertTile(int x, int y, uint8_t palette_index, const Tile& ti
 				y++;
 				x -= static_cast<int>(tileset.GetTileWidth());
             }
-            if (!use_alpha || (cmap[tile_bits[i]] != 0))
+            if (tile_bits[i] < cmap.size() && (!use_alpha || cmap[tile_bits[i]] != 0))
             {
                 *dest_it = cmap[tile_bits[i]] | pal_bits;
                 *pri_dest_it = priority;
@@ -109,9 +112,10 @@ void ImageBuffer::InsertTile(int x, int y, uint8_t palette_index, const Tile& ti
 void ImageBuffer::ClearTile(int x, int y, const Tileset& ts)
 {
 
-    int max_x = x + 7;
-    int max_y = y + 7;
-    if ((max_x >= static_cast<int>(m_width)) || (max_y >= static_cast<int>(m_height)) || (x < 0) || (y < 0))
+    const auto width = ts.GetTileWidth();
+    const auto height = ts.GetTileHeight();
+    if (x < 0 || y < 0 || !width || !height || width > m_width || height > m_height ||
+        static_cast<size_t>(x) > m_width - width || static_cast<size_t>(y) > m_height - height)
     {
         std::ostringstream ss;
         ss << "Attempt to clear tile in out-of-range position " << x << ", " << y
@@ -192,7 +196,9 @@ void ImageBuffer::InsertMap(int x, int y, uint8_t palette_index, const Tilemap2D
         {
             const int xpos = x + static_cast<int>(xx * tileset.GetTileWidth());
             const int ypos = y + static_cast<int>(yy * tileset.GetTileHeight());
-            InsertTile(xpos, ypos, palette_index, map.GetTile(xx, yy), tileset);
+            const auto tile = map.GetTile(xx, yy);
+            if (tile.GetIndex() < tileset.GetTileCount())
+                InsertTile(xpos, ypos, palette_index, tile, tileset);
         }
     }
 }
