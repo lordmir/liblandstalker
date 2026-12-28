@@ -332,7 +332,7 @@ TEST_F(EnemyAiRoms, EachRelease)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const SpriteData sd(Rom{ std::filesystem::path(path) });
+        const SpriteData sd(Rom{ path });
         ASSERT_TRUE(sd.GetEnemyAiParams()) << sd.GetEnemyAiParamsError();
         CheckStock(*sd.GetEnemyAiParams());
         // The routines' names: the bank's other code still the stock routines'
@@ -354,7 +354,7 @@ TEST_F(EnemyAiRoms, WritesIntoTheRom)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         SpriteData sd(rom);
         auto params = *sd.GetEnemyAiParams();
         sd.RefreshPendingWrites(rom);
@@ -412,7 +412,7 @@ TEST_F(EnemyAiRoms, WritesIntoTheRom)
 
 TEST_F(EnemyAiRoms, ApplyYaml)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     const auto before = *sd.GetEnemyAiParams();
     std::string text = sd.GetEnemyAiParamsYaml("Orc1");
@@ -461,7 +461,7 @@ TEST_F(EnemyAiRoms, ApplyYaml)
 
 TEST_F(EnemyAiRoms, PatchedCodeIsRefused)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     // Orc1's chase state: cmpi.b #$10,d0 at $1A4C9E becomes #$11 (structure, not a value)
     {
         Rom patched(rom);
@@ -552,7 +552,7 @@ TEST(EnemyAi, GiantKnightGolem)
 
 TEST_F(EnemyAiRoms, GiantKnightGolem)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     auto params = *sd.GetEnemyAiParams();
     Put(params["Giant1"], "threaten.box.behind", 0xFF00);
@@ -672,7 +672,7 @@ TEST(EnemyAi, OrcLizardSkeleton)
 
 TEST_F(EnemyAiRoms, OrcLizardSkeleton)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     auto params = *sd.GetEnemyAiParams();
     Put(params["Orc2"], "moving_club.swing_end", 0x40);
@@ -781,7 +781,7 @@ TEST(EnemyAi, UnicornNinjaBubbleHarpy)
 
 TEST_F(EnemyAiRoms, UnicornNinjaBubbleHarpy)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     auto params = *sd.GetEnemyAiParams();
     Put(params["Unicorn3"], "stare.pose", 0x100);
@@ -887,7 +887,7 @@ TEST(EnemyAi, CastersAndTeleporters)
 
 TEST_F(EnemyAiRoms, CastersAndTeleporters)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     auto params = *sd.GetEnemyAiParams();
     Put(params["Reaper2"], "cast.strength", 0x600);
@@ -963,7 +963,7 @@ TEST(EnemyAi, AmbushersAndDrainers)
 
 TEST_F(EnemyAiRoms, AmbushersAndDrainers)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     auto params = *sd.GetEnemyAiParams();
     Put(params["Ghost1"], "draining.amount", 0x40);
@@ -1033,7 +1033,7 @@ TEST(EnemyAi, Bosses)
 TEST_F(EnemyAiRoms, Bosses)
 {
     // (CB12B) A pit's dc.w, a value after an include, a CRAM colour and a byte operand written back
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     auto params = *sd.GetEnemyAiParams();
     Put(params["Ifrit"], "teleport.pit_2", 0x1B25);
@@ -1106,7 +1106,7 @@ TEST_F(EnemyAiRoms, DuelBosses)
 {
     // (CB12A) A cmpi.b byte, move.w and addi.w words, an addq's step and a TileSource word written back;
     // a step past addq's 8 and a palette past the table's three refused
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     ASSERT_TRUE(sd.GetEnemyAiParams()) << sd.GetEnemyAiParamsError();
     auto params = *sd.GetEnemyAiParams();
@@ -1155,7 +1155,7 @@ TEST_F(EnemyAiDisassembly, ReadsAsTheRom)
         const auto bin = std::filesystem::path(path).replace_extension(".bin");
         if (std::filesystem::exists(bin) && std::filesystem::file_size(bin) == STOCK_ROM_SIZE)
         {
-            const SpriteData rom{ Rom{ bin } };
+            const SpriteData rom{ Rom{ bin.string() } };
             for (const auto& module : EnemyAi::Modules())
             {
                 EXPECT_EQ(sd.GetEnemyAiParamsYaml(module), rom.GetEnemyAiParamsYaml(module)) << module;

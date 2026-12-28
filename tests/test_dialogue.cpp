@@ -507,7 +507,7 @@ TEST_F(DialogueRom, ReadsEachReleasesRules)
     for (const auto& path : Roms())
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         const R region = rom.get_region();
         const bool fr_de = region == R::FR || region == R::DE;
         const bool jp_beta = region == R::JP || region == R::US_BETA;
@@ -541,7 +541,7 @@ TEST_F(DialogueRom, ReadsTheStockData)
     for (const auto& path : Roms())
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         const auto d = D::ReadRom(rom);
         EXPECT_EQ(d.characters.size(), 324u);
         EXPECT_EQ(d.cutscenes.size(), 340u);
@@ -579,7 +579,7 @@ TEST_F(DialogueRom, ValueEditsRoundTrip)
     for (const auto& path : Roms())
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         const auto d = D::ReadRom(rom);
         // ROM -> YAML -> edit -> ROM
         const auto edited = D::AllFromYaml(Yaml(ValueEdit(D::AllFromYaml(Yaml(d), D::RoomNames::Numbered()))), D::RoomNames::Numbered());
@@ -596,7 +596,7 @@ TEST_F(DialogueRom, ValueEditsRoundTrip)
 
 TEST_F(DialogueRom, RefusesWhatTheCodeCantHold)
 {
-    const Rom rom{ std::filesystem::path(Roms().front()) };
+    const Rom rom{ Roms().front() };
     const auto d = D::ReadRom(rom);
     // Structure
     EXPECT_TRUE(Contains(Refusal([&] { D::EncodeRom(rom, StructuralEdit(d)); }), "use the disassembly"));
@@ -651,7 +651,7 @@ TEST_F(DialogueDisassembly, ReadsAsTheRom)
         const auto bin = std::filesystem::path(path).replace_extension(".bin");
         if (std::filesystem::exists(bin))
         {
-            const Rom rom{ bin };
+            const Rom rom{ bin.string() };
             const auto from_rom = D::ReadRom(rom);
             EXPECT_EQ(data, from_rom) << FirstDifference(data, from_rom);
         }
@@ -746,7 +746,7 @@ TEST_F(DialogueDisassembly, ScriptDataReadsIt)
         const auto bin = std::filesystem::path(path).replace_extension(".bin");
         if (std::filesystem::exists(bin) && !IsExpanded(d.main))
         {
-            const Rom rom{ bin };
+            const Rom rom{ bin.string() };
             const ScriptData from_rom{ rom };
             ASSERT_TRUE(from_rom.GetDialogueData().has_value()) << from_rom.GetDialogueDataError();
             EXPECT_EQ(*from_rom.GetDialogueData(), data);
@@ -769,7 +769,7 @@ TEST_F(DialogueDisassembly, AssemblesToTheRom)
         const auto dir = d.main.parent_path();
         const auto bin = std::filesystem::path(path).replace_extension(".bin");
         ASSERT_TRUE(std::filesystem::exists(bin));
-        const Rom rom{ bin };
+        const Rom rom{ bin.string() };
         const std::filesystem::path work = std::filesystem::path(scratch) / d.main.stem();
         const auto assemble = [&](const D::AsmFiles& files) -> std::vector<uint8_t> {
             std::filesystem::remove_all(work);

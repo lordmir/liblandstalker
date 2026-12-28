@@ -135,7 +135,7 @@ TEST_F(FridayRoms, EachRelease)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const SpriteData sd(Rom{ std::filesystem::path(path) });
+        const SpriteData sd(Rom{ path });
         const auto rules = sd.GetFridayRules();
         ASSERT_TRUE(rules) << sd.GetFridayRulesError();
         EXPECT_TRUE(sd.GetFridayRulesError().empty());
@@ -150,7 +150,7 @@ TEST_F(FridayRoms, EachRelease)
 
 TEST_F(FridayRoms, YamlRoundTripAndRefusals)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     SpriteData sd(rom);
     const auto rules = *sd.GetFridayRules();
     const auto text = sd.GetFridayRulesYaml();
@@ -201,7 +201,7 @@ TEST_F(FridayRoms, WritesIntoTheRom)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         SpriteData sd(rom);
         auto rules = *sd.GetFridayRules();
         // Unchanged: no Friday writes
@@ -240,7 +240,7 @@ TEST_F(FridayRoms, WritesIntoTheRom)
 
 TEST_F(FridayRoms, PatchedCodeHasNoRules)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     Rom patched(rom);
     // UpdateFridayAnimation's dispatch: cmpi.b #$10 becomes #$11
     const uint32_t at = rom.get_section(RomLabels::Friday::UPDATE_CODE).begin + 4 + 6 + 4 + 8 + 4 + 8 + 4 + 3;
@@ -269,7 +269,7 @@ TEST_F(FridayDisassembly, ReadsAsTheRom)
         const auto bin = std::filesystem::path(path).replace_extension(".bin");
         if (std::filesystem::exists(bin) && std::filesystem::file_size(bin) == STOCK_ROM_SIZE)
         {
-            const SpriteData rom{ Rom{ bin } };
+            const SpriteData rom{ Rom{ bin.string() } };
             EXPECT_EQ(sd.GetFridayRulesYaml(), rom.GetFridayRulesYaml());
         }
     }

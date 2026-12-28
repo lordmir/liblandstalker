@@ -317,7 +317,7 @@ TEST_F(ConditionRoms, EveryReleaseReadsTheGoldenSet)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         C::RomCode code;
         C::ConditionMap conditions;
         ASSERT_NO_THROW(conditions = C::ReadRom(rom, &code)) << ReadRefusal(rom);
@@ -357,7 +357,7 @@ TEST_F(ConditionRoms, EachValueEditChangesOnlyItsOwnBytes)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         C::RomCode code;
         const auto conditions = C::ReadRom(rom, &code);
         const auto section = rom.get_section(RomLabels::Script::CONDITION_CODE_SECTION);
@@ -449,7 +449,7 @@ TEST_F(ConditionRoms, EachValueEditChangesOnlyItsOwnBytes)
 
 TEST_F(ConditionRoms, WriteBackRefusesWhatTheCodeCantHold)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     const auto conditions = C::ReadRom(rom);
     const auto refuse = [&](C::ConditionMap edit, const std::string& part)
     {
@@ -551,7 +551,7 @@ TEST_F(ConditionRoms, WriteBackRefusesWhatTheCodeCantHold)
 
 TEST_F(ConditionRoms, ReadingRefusesCodeItDoesntKnow)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     C::RomCode code;
     C::ReadRom(rom, &code);
     const uint32_t dispatch = rom.get_address(RomLabels::Script::CONDITION_DISPATCH);
@@ -609,7 +609,7 @@ TEST_F(ConditionRoms, ReadingRefusesCodeItDoesntKnow)
 
 TEST_F(ConditionRoms, ScriptDataWritesValueEdits)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     ScriptData sd(rom);
     ASSERT_TRUE(sd.GetConditions()) << sd.GetConditionsError();
     EXPECT_EQ(*sd.GetConditions(), C::ReadRom(rom));
@@ -649,7 +649,7 @@ TEST_F(ConditionRoms, ScriptDataWritesValueEdits)
 // Names aren't code: a rename is the condition's trigger_action label, and writes no code
 TEST_F(ConditionRoms, ScriptDataRenameIsALabel)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     ScriptData sd(rom);
     ASSERT_TRUE(sd.GetConditions()) << sd.GetConditionsError();
     const auto named = [&](const std::string& name) {

@@ -250,7 +250,7 @@ TEST_F(CutsceneRoms, EachReleaseReadsTheGame)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         C::RomInfo info;
         const auto set = C::ReadRom(rom, &info);
         ASSERT_EQ(set.cutscenes.size(), 347u);
@@ -349,7 +349,7 @@ TEST_F(CutsceneRoms, ValueEditsRoundTrip)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         const auto original = C::ReadRom(rom);
         auto set = original;
         // A dialogue, a timed dialogue's hold, a room, a Friday path, a hidden entity, a wait, a
@@ -388,7 +388,7 @@ TEST_F(CutsceneRoms, ValueEditsRoundTrip)
 
 TEST_F(CutsceneRoms, StructuralEditsAreRefused)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     const auto set = C::ReadRom(rom);
     const auto refused = [&](const std::function<void(C::CutsceneSet&)>& edit, const std::string& says)
     {
@@ -425,7 +425,7 @@ TEST_F(CutsceneRoms, MotionProgramRoutinesAreChecked)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         C::RomInfo info;
         const auto original = C::ReadRom(rom, &info);
         ASSERT_FALSE(original.cutscenes.at(178).raw);
@@ -454,7 +454,7 @@ TEST_F(CutsceneRoms, MotionProgramRoutinesAreChecked)
 
 TEST_F(CutsceneRoms, ScriptDataReadsAndWritesThem)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     ScriptData data(rom);
     ASSERT_TRUE(data.GetCutsceneData()) << data.GetCutsceneDataError();
     EXPECT_EQ(*data.GetCutsceneData(), C::ReadRom(rom));
@@ -481,7 +481,7 @@ TEST_F(CutsceneDisassembly, ReadsAsTheRom)
         const auto bin = std::filesystem::path(path).replace_extension(".bin");
         if (std::filesystem::exists(bin))
         {
-            const Rom rom{ bin };
+            const Rom rom{ bin.string() };
             EXPECT_EQ(set, C::ReadRom(rom));
         }
         // Unchanged: the same text
@@ -550,7 +550,7 @@ TEST_F(CutsceneDisassembly, ValueEditsAssembleToTheRomWriteBack)
         auto bin = d.main;
         bin.replace_extension(".bin");
         ASSERT_TRUE(std::filesystem::exists(bin)) << bin;
-        const Rom rom{ bin };
+        const Rom rom{ bin.string() };
         const std::filesystem::path work = std::filesystem::path(scratch) / ("cutscenes_" + d.main.stem().string());
         const auto assemble = [&](const C::AsmFiles& files) -> std::vector<uint8_t> {
             std::filesystem::remove_all(work);

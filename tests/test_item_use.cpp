@@ -208,7 +208,7 @@ TEST_F(ItemUseRoms, EachReleaseReadsTheGame)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         I::RomCode code;
         const auto data = I::ReadRom(rom, &code);
         std::vector<int64_t> pre, post;
@@ -265,7 +265,7 @@ TEST_F(ItemUseRoms, ValueEditsRoundTrip)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         auto data = I::ReadRom(rom);
         // EkeEke's sound, Detox's cure (confusion instead), the Logs' square, the bonus table,
         // the Shortcake's dialogue, the module's values
@@ -295,7 +295,7 @@ TEST_F(ItemUseRoms, ValueEditsRoundTrip)
 
 TEST_F(ItemUseRoms, StructuralEditsAreRefused)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     const auto data = I::ReadRom(rom);
     const auto refused = [&](const std::function<void(I::ItemUseData&)>& edit, const std::string& says)
     {
@@ -359,7 +359,7 @@ TEST_F(ItemUseRoms, ItemProperties63SurvivesWriteBack)
 
 TEST_F(ItemUseRoms, ScriptDataWritesValueEdits)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     ScriptData sd(rom);
     ASSERT_TRUE(sd.GetItemUseData()) << sd.GetItemUseDataError();
     EXPECT_EQ(*sd.GetItemUseData(), I::ReadRom(rom));
@@ -447,7 +447,7 @@ TEST_F(ItemUseDisassembly, ReadsAsTheRom)
         const auto bin = std::filesystem::path(path).replace_extension(".bin");
         if (std::filesystem::exists(bin))
         {
-            const Rom rom{ bin };
+            const Rom rom{ bin.string() };
             EXPECT_EQ(Text(data), Text(I::ReadRom(rom)));
             EXPECT_EQ(data, I::ReadRom(rom));
         }

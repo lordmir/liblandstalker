@@ -672,32 +672,6 @@ Parsed ParseLine(const std::string& raw)
     return p;
 }
 
-M68k::Symbols DefineSymbols(const std::map<std::string, std::string>& defines, const std::set<std::string>& module_labels,
-    std::shared_ptr<std::map<std::string, std::optional<int64_t>>> memo)
-{
-    auto self = std::make_shared<M68k::Symbols>();
-    *self = [&defines, &module_labels, memo, self](const std::string& name) -> std::optional<int64_t>
-    {
-        const auto m = memo->find(name);
-        if (m != memo->end()) return m->second;
-        if (module_labels.count(name))
-        {
-            return std::nullopt;
-        }
-        const auto it = defines.find(name);
-        if (it == defines.cend())
-        {
-            return std::nullopt;
-        }
-        (*memo)[name] = std::nullopt; // No cycles
-        const auto v = M68k::Evaluate(it->second, *self);
-        (*memo)[name] = v;
-        return v;
-    };
-    // The function captures itself through the shared pointer (kept alive by the returned copy's capture)
-    return [self](const std::string& name) { return (*self)(name); };
-}
-
 Code LoadAsm(const AsmFiles& files, const std::map<std::string, std::string>& defines, const BuildOptions& options)
 {
     Code code;
@@ -713,8 +687,26 @@ Code LoadAsm(const AsmFiles& files, const std::map<std::string, std::string>& de
             if (!p.label.empty()) module_labels.insert(p.label);
         }
     }
-    auto memo = std::make_shared<std::map<std::string, std::optional<int64_t>>>();
-    const M68k::Symbols symbols = DefineSymbols(defines, module_labels, memo);
+    // The recursive lookup and its cache live only for this parse.
+    std::map<std::string, std::optional<int64_t>> memo;
+    const M68k::Symbols symbols = [&](const std::string& name) -> std::optional<int64_t>
+    {
+        const auto m = memo.find(name);
+        if (m != memo.end()) return m->second;
+        if (module_labels.count(name))
+        {
+            return std::nullopt;
+        }
+        const auto it = defines.find(name);
+        if (it == defines.cend())
+        {
+            return std::nullopt;
+        }
+        memo[name] = std::nullopt; // No cycles
+        const auto v = M68k::Evaluate(it->second, symbols);
+        memo[name] = v;
+        return v;
+    };
     std::vector<std::string> pending;
     bool data_label = false;
     for (std::size_t f = 0; f < texts.size(); ++f)

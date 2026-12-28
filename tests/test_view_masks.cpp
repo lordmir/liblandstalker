@@ -169,7 +169,7 @@ TEST(ViewMasks, ForEachRelease)
         SCOPED_TRACE(path);
         const bool disassembly = std::filesystem::path(path).extension() == ".asm";
         const auto rd = disassembly ? std::make_unique<RoomData>(std::filesystem::path(path)) :
-            std::make_unique<RoomData>(Rom(std::filesystem::path(path)));
+            std::make_unique<RoomData>(Rom(path));
         const auto list = V::ForGame(*rd);
         V::ViewMaskList expected = V::GameList();
         if (!rd->HasTileSwaps(698))

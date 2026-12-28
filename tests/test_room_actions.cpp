@@ -391,7 +391,7 @@ TEST_F(RoomActionRoms, EachReleaseReadsTheGoldenFile)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         R::RomCode code;
         const auto list = R::ReadRom(rom, &code);
         EXPECT_EQ(Plain(list), GoldenPlain());
@@ -421,7 +421,7 @@ TEST_F(RoomActionRoms, EachReleaseReadsTheGoldenFile)
 
 TEST_F(RoomActionRoms, ValueEditsRoundTrip)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     auto list = R::ReadRom(rom);
     // Values in several shapes: a guard's room, flags, slots, cells, a facing, the playback word,
     // the tree-warp clearing's music and flag
@@ -462,7 +462,7 @@ TEST_F(RoomActionRoms, ValueEditsRoundTrip)
 
 TEST_F(RoomActionRoms, StructuralEditsAndBrokenTiesAreRefused)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     const auto stock = R::ReadRom(rom);
     const std::vector<std::pair<std::function<void(R::RoomActionList&)>, std::string>> cases = {
         { [](R::RoomActionList& l) { l.pop_back(); }, "entries" },
@@ -505,7 +505,7 @@ TEST_F(RoomActionRoms, StructuralEditsAndBrokenTiesAreRefused)
 // holds it twice is refused, saying so
 TEST_F(RoomActionRoms, TheChainsCallMustBeUnique)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     const uint8_t want[] = { 0x4B, 0xF9, 0x00, 0xFF, 0x54, 0x80, 0x61 };
     const auto all = rom.read_array<uint8_t>(0, static_cast<uint32_t>(rom.size()));
     std::optional<uint32_t> call;
@@ -536,7 +536,7 @@ TEST_F(RoomActionRoms, TheChainsCallMustBeUnique)
 // The archive's file through ScriptData, and the ROM injection with RoomData's
 TEST_F(RoomActionRoms, ScriptDataWritesValueEdits)
 {
-    const Rom rom{ std::filesystem::path(g_rom_paths.front()) };
+    const Rom rom{ g_rom_paths.front() };
     ScriptData sd(rom);
     ASSERT_TRUE(sd.GetRoomActionList()) << sd.GetRoomActionListError();
     EXPECT_EQ(sd.GetBigTreeCount(), 10);
@@ -579,7 +579,7 @@ TEST_F(RoomActionRoms, RomInjectionRefusesAnotherBigTreeCount)
     for (const auto& path : g_rom_paths)
     {
         SCOPED_TRACE(path);
-        const Rom rom{ std::filesystem::path(path) };
+        const Rom rom{ path };
         RoomData rd(rom);
         ASSERT_EQ(rd.GetTreeCount(), 10u);
         // Another room, same count: written

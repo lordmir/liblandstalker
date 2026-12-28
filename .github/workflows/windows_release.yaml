@@ -10,10 +10,9 @@ jobs:
   build:
     name: Windows release build
     runs-on: windows-2022
-    env:
-      BUILD_TYPE: Release
-    strategy:
-      fail-fast: false
+    defaults:
+      run:
+        working-directory: ${{github.workspace}}/liblandstalker
     steps:
       - name: Setup cmake
         uses: jwlawson/actions-setup-cmake@v2
@@ -26,53 +25,54 @@ jobs:
           path: liblandstalker
           submodules: 'recursive'
 
-      - name: 'Build Static Release'
-        working-directory: ${{github.workspace}}/liblandstalker
-        run: |
-          cmake -S . -B build -DLANDSTALKER_BUILD_SHARED=OFF -DLANDSTALKER_BUILD_TESTING=ON
-          cmake --build build --config Release -j32
-          cmake --install build --prefix ./lib --config Release
+      # Keep native commands in separate steps so an install can't mask a failed MSBuild.
+      - name: Configure Static
+        run: >-
+          cmake -S . -B build -A x64
+          -DLANDSTALKER_BUILD_SHARED=OFF -DLANDSTALKER_BUILD_TESTING=ON
 
-      - name: 'Test Static Release'
-        working-directory: ${{github.workspace}}/liblandstalker/build
-        run: |
-          ctest
+      - name: Build Static Release
+        run: cmake --build build --config Release -j32
 
-      - name: 'Build Static Debug'
-        working-directory: ${{github.workspace}}/liblandstalker
-        run: |
-          cmake --build build --target clean -j32
-          cmake --build build --config Debug -j32
-          cmake --install build --prefix ./lib_debug --config Debug
+      - name: Test Static Release
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
-      - name: 'Test Static Debug'
-        working-directory: ${{github.workspace}}/liblandstalker/build
-        run: |
-          ctest
+      - name: Install Static Release
+        run: cmake --install build --prefix ./lib --config Release
 
-      - name: 'Build DLL Release'
-        working-directory: ${{github.workspace}}/liblandstalker
-        run: |
-          cmake -S . -B build_dll -DLANDSTALKER_BUILD_SHARED=ON -DLANDSTALKER_BUILD_TESTING=ON
-          cmake --build build_dll --config Release -j32
-          cmake --install build_dll --prefix ./dll --config Release
+      - name: Build Static Debug
+        run: cmake --build build --config Debug -j32
 
-      - name: 'Test DLL Release'
-        working-directory: ${{github.workspace}}/liblandstalker/build
-        run: |
-          ctest
+      - name: Test Static Debug
+        run: ctest --test-dir build -C Debug --output-on-failure --no-tests=error
 
-      - name: 'Build DLL Debug'
-        working-directory: ${{github.workspace}}/liblandstalker
-        run: |
-          cmake --build build_dll --target clean -j32
-          cmake --build build_dll --config Debug -j32
-          cmake --install build_dll --prefix ./dll_debug --config Debug
+      - name: Install Static Debug
+        run: cmake --install build --prefix ./lib_debug --config Debug
 
-      - name: 'Test DLL Debug'
-        working-directory: ${{github.workspace}}/liblandstalker/build
-        run: |
-          ctest
+      # Put test executables beside the DLLs for post-build GoogleTest discovery.
+      - name: Configure DLL
+        run: >-
+          cmake -S . -B build_dll -A x64
+          -DLANDSTALKER_BUILD_SHARED=ON -DLANDSTALKER_BUILD_TESTING=ON
+          "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${{github.workspace}}/liblandstalker/build_dll/bin"
+
+      - name: Build DLL Release
+        run: cmake --build build_dll --config Release -j32
+
+      - name: Test DLL Release
+        run: ctest --test-dir build_dll -C Release --output-on-failure --no-tests=error
+
+      - name: Install DLL Release
+        run: cmake --install build_dll --prefix ./dll --config Release
+
+      - name: Build DLL Debug
+        run: cmake --build build_dll --config Debug -j32
+
+      - name: Test DLL Debug
+        run: ctest --test-dir build_dll -C Debug --output-on-failure --no-tests=error
+
+      - name: Install DLL Debug
+        run: cmake --install build_dll --prefix ./dll_debug --config Debug
 
       - name: Archive artifacts
         uses: actions/upload-artifact@v4
