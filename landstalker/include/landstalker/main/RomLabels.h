@@ -338,6 +338,16 @@ namespace RomLabels
 		// ";; BUILDOPTS = ... /e NAME=value;..." comment heading its entry point.
 		extern const std::string PHYS_FIX_COLL_1;
 		extern const std::string PHYS_FIX_COLL_2;
+		// _checkAndHide (SPRITE_HIDE_CODE_FILE), which CheckFlagsToHideMultipleSprites
+		// (SPRITE_HIDE_ROOM_CLEAR_ROUTINE, at ROOM_CLEAR_FLAGS: its lea) falls into and
+		// CheckLockedDoorSpriteFlags (SPRITE_HIDE_LOCKED_DOOR_ROUTINE, at LOCKED_DOOR_SPRITE_FLAGS)
+		// branches to: whether its hide writes $FFFF over every later slot's X:Y too, as the
+		// SPRITE_HIDE_FIX build option builds it (see
+		// SpriteData::EntitySpawnRules::flag_hides_clear_later_slots).
+		extern const std::string SPRITE_HIDE_CODE_FILE;
+		extern const std::string SPRITE_HIDE_ROOM_CLEAR_ROUTINE;
+		extern const std::string SPRITE_HIDE_LOCKED_DOOR_ROUTINE;
+		extern const std::string SPRITE_HIDE_FIX;
 		// The floor handlers ProcessFloorType runs for the player (FloorTypeDispatch): the code of
 		// HandleNoleStaircase, and of HandleGoddessStatue to its trap #0 sound (sections, read and
 		// written through their shape), and the routines' names in the disassembly.

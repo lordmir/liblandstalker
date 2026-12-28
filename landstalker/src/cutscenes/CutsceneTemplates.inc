@@ -2997,7 +2997,7 @@ const SymbolDef SYMBOLS[] = {
     { "FLAG_ROOM_183", 0x26 },
     { "FLAG_ROOM_633", 0x29 },
     { "FLAG_ROOM_763", 0x2B },
-    { "FLAG_BHV_043", 0x43 },
+    { "FLAG_DOOR_233", 0x43 },
     { "FLAG_ROOM_181", 0x50 },
     { "FLAG_ROOM_226_A", 0x51 },
     { "FLAG_ROOM_019", 0x54 },

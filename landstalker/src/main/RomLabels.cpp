@@ -264,6 +264,10 @@ namespace RomLabels
 		const std::string PHYS_COMMIT_LABEL("_%sCommit");
 		const std::string PHYS_FIX_COLL_1("FIX_COLL_1");
 		const std::string PHYS_FIX_COLL_2("FIX_COLL_2");
+		const std::string SPRITE_HIDE_CODE_FILE("code/maps/roomspriteflags.asm");
+		const std::string SPRITE_HIDE_ROOM_CLEAR_ROUTINE("CheckFlagsToHideMultipleSprites");
+		const std::string SPRITE_HIDE_LOCKED_DOOR_ROUTINE("CheckLockedDoorSpriteFlags");
+		const std::string SPRITE_HIDE_FIX("FIX_SPRITE_HIDE");
 		const std::string PHYS_NOLE_STAIRCASE_CODE("PhysNoleStaircaseCode");
 		const std::string PHYS_GODDESS_STATUE_CODE("PhysGoddessStatueCode");
 		const std::string PHYS_NOLE_STAIRCASE_ROUTINE("HandleNoleStaircase");

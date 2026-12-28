@@ -1845,7 +1845,7 @@ namespace DefaultLabels
                 {{L"flags", 0x03F}, L"DOOR_179"},
                 {{L"flags", 0x041}, L"DOOR_779"},
                 {{L"flags", 0x042}, L"DOOR_228"},
-                {{L"flags", 0x043}, L"BHV_043"},
+                {{L"flags", 0x043}, L"DOOR_233"},
                 {{L"flags", 0x044}, L"DOOR_283"},
                 {{L"flags", 0x045}, L"DOOR_289"},
                 {{L"flags", 0x046}, L"DOOR_288"},

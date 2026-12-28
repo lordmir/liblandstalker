@@ -763,10 +763,20 @@ public:
 		// life_stock_alarm_beeps times (move.w #beeps - 1,d7; dbf: 1-65536).
 		uint32_t life_stock_alarm_beeps = 0;
 		uint16_t life_stock_alarm_sound = 0;
+		// As the room loads, a flag pass that ends the list (CheckFlagsToHideMultipleSprites, the
+		// cleared room's entities, and CheckLockedDoorSpriteFlags, an opened sprite door: both
+		// _checkAndHide in roomspriteflags.asm) writes $FFFF over the X:Y of the slot its entry
+		// names, and with this every later slot's too up to the table's 16th (the FIX_SPRITE_HIDE
+		// build option: the US, European, German and French releases). Without it (the Japanese
+		// release and the beta) the later slots keep their sprites behind the end, which a spawn
+		// into the end slot (FindFreeSpriteSlot, InitSpawnedSprite) brings back. Read-only: it is
+		// the code's shape.
+		bool flag_hides_clear_later_slots = true;
 
 		bool operator==(const EntitySpawnRules& rhs) const
 		{
 			return item_behaviour == rhs.item_behaviour && stagger_behaviour == rhs.stagger_behaviour &&
+				flag_hides_clear_later_slots == rhs.flag_hides_clear_later_slots &&
 				life_stock_alarm_beeps == rhs.life_stock_alarm_beeps && life_stock_alarm_sound == rhs.life_stock_alarm_sound &&
 				life_stock_item == rhs.life_stock_item && life_stock_max_health == rhs.life_stock_max_health &&
 				item_limit_exempt_room == rhs.item_limit_exempt_room && overlap_parking_sprite == rhs.overlap_parking_sprite &&
@@ -783,8 +793,10 @@ public:
 		bool operator!=(const EntitySpawnRules& rhs) const { return !(*this == rhs); }
 	};
 
-	// nullopt if InitialiseSprites did not have the expected instructions when the project
-	// was loaded (a modified ROM or disassembly); then nothing but nullopt is accepted,
+	// nullopt if InitialiseSprites, or _checkAndHide (roomspriteflags.asm, in either build's
+	// shape), did not have the expected instructions when the project was loaded (a modified ROM
+	// or disassembly; a disassembly whose build doesn't say FIX_SPRITE_HIDE); then nothing but
+	// nullopt is accepted,
 	// since there is nowhere to write rules. Otherwise nullopt is refused: the code always
 	// applies its rules.
 	const std::optional<EntitySpawnRules>& GetEntitySpawnRules() const;
@@ -793,6 +805,7 @@ public:
 	// - The sprites (item, chest and those with spawn poses) cannot be changed: other
 	//   routines compare the same sprite ids, so changing them here alone would break the
 	//   game.
+	// - flag_hides_clear_later_slots cannot be changed: it is the code's shape (a build option).
 	// - first_item_type cannot be changed: the item tables (ItemProperties, item names, the 6-bit
 	//   item ids of chests, shops and enemy drops) hold exactly the 64 items 0xC0-0xFF give, and
 	//   this library (FIRST_ITEM_ENTITY, IsEntityItem), the room entity data and the
@@ -832,6 +845,7 @@ public:
 	//   item_limit_exempt_room: Room421
 	//   overlap_parking_sprite: SpriteGfx024
 	//   life_stock_alarm: {beeps: 30, sound: 0x52}
+	//   flag_hides_clear_later_slots: true
 	// An empty map if there are no rules. Rooms are named by room_names, indexed by room (as
 	// RoomData::GetRoomlist names them); SpriteData doesn't hold the rooms.
 	std::string GetEntitySpawnRulesYaml(const std::vector<std::string>& room_names) const;

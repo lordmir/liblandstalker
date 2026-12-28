@@ -4935,6 +4935,127 @@ bool ReadItemLimit(const CodeShape::Values& values, SpriteData::EntitySpawnRules
 	return values.at("item_sprite") == rules.item_sprite;
 }
 
+const char* const FLAG_HIDES_CLEAR_LATER_SLOTS_KEY = "flag_hides_clear_later_slots";
+
+// _checkAndHide (roomspriteflags.asm), which CheckFlagsToHideMultipleSprites falls into after its
+// lea RoomClearFlags(pc),a0 and CheckLockedDoorSpriteFlags branches to after its lea
+// LockedDoorSpriteFlags(pc),a0 (bra.s _checkAndHide): bsr.s FindNextRoomFlagMatch; bcc.s _hideDone;
+// btst d0,(a1,d1.w); beq.s _hideDone; then _hideLoop: move.w #$FFFF,(a0,d2.w), with FIX_SPRITE_HIDE
+// addi.w #SPRITE_SIZE,d2; cmpi.w #ALL_SPRITES_SIZE,d2; bne.s _hideLoop (SPRITE_SIZE $80,
+// ALL_SPRITES_SIZE $800: up to the 16th slot); then _hideDone: rts
+constexpr uint16_t OP_LEA_D16_PC_A0 = 0x41FA;
+constexpr uint16_t HIDE_OP_BRA_S = 0x6000;
+constexpr uint16_t HIDE_OP_BSR_S = 0x6100;
+constexpr uint16_t HIDE_OP_BCC_S = 0x6400;
+constexpr uint16_t HIDE_OP_BEQ_S = 0x6700;
+constexpr std::array<uint16_t, 2> HIDE_FLAG_TEST = { 0x0131, 0x1000 };
+constexpr std::array<uint16_t, 3> HIDE_WRITE = { 0x31BC, 0xFFFF, 0x2000 };
+constexpr std::array<uint16_t, 5> HIDE_LATER_SLOTS = { 0x0642, 0x0080, 0x0C42, 0x0800, 0x66F0 };
+constexpr uint16_t OP_HIDE_RTS = 0x4E75;
+
+// Whether the ROM's _checkAndHide writes $FFFF over every later slot too (the FIX_SPRITE_HIDE
+// build). Throws unless the two routines are one of the two builds' code.
+bool RomFlagHidesClearLaterSlots(const Rom& rom)
+{
+	namespace L = RomLabels::Sprites;
+	const auto word = [&](uint32_t address) { return rom.read<uint16_t>(address); };
+	const auto words_at = [&](uint32_t address, const auto& words)
+	{
+		for (std::size_t i = 0; i < words.size(); ++i)
+		{
+			if (word(static_cast<uint32_t>(address + 2 * i)) != words[i])
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	// A short branch at address with opcode op, and its target
+	const auto branch = [&](uint32_t address, uint16_t op) -> std::optional<uint32_t>
+	{
+		const uint16_t w = word(address);
+		if ((w & 0xFF00) != op || (w & 0xFF) == 0 || (w & 0xFF) == 0xFF)
+		{
+			return std::nullopt;
+		}
+		return static_cast<uint32_t>(address + 2 + static_cast<int8_t>(w & 0xFF));
+	};
+	const uint32_t clear = rom.get_address(L::ROOM_CLEAR_FLAGS);
+	const uint32_t door = rom.get_address(L::LOCKED_DOOR_SPRITE_FLAGS);
+	const uint32_t check = clear + 4;
+	const uint32_t loop = check + 10;
+	const uint32_t after = loop + 2 * HIDE_WRITE.size();
+	std::optional<bool> later;
+	uint32_t done = 0;
+	if (words_at(after, HIDE_LATER_SLOTS) && word(after + 2 * HIDE_LATER_SLOTS.size()) == OP_HIDE_RTS)
+	{
+		later = true;
+		done = after + 2 * HIDE_LATER_SLOTS.size();
+	}
+	else if (word(after) == OP_HIDE_RTS)
+	{
+		later = false;
+		done = after;
+	}
+	if (!later || word(clear) != OP_LEA_D16_PC_A0 || word(door) != OP_LEA_D16_PC_A0 || branch(door + 4, HIDE_OP_BRA_S) != check ||
+		!branch(check, HIDE_OP_BSR_S) || branch(check + 2, HIDE_OP_BCC_S) != done || !words_at(check + 4, HIDE_FLAG_TEST) ||
+		branch(check + 8, HIDE_OP_BEQ_S) != done || !words_at(loop, HIDE_WRITE))
+	{
+		throw std::runtime_error(StrPrintf("%s and %s (%s) at $%06X and $%06X aren't the code this library knows (_checkAndHide's "
+			"$FFFF over the named slot's X:Y, and over every later slot's under %s)", L::SPRITE_HIDE_ROOM_CLEAR_ROUTINE.c_str(),
+			L::SPRITE_HIDE_LOCKED_DOOR_ROUTINE.c_str(), L::SPRITE_HIDE_CODE_FILE.c_str(), clear, door, L::SPRITE_HIDE_FIX.c_str()));
+	}
+	return *later;
+}
+
+// Whether the disassembly's _checkAndHide writes $FFFF over every later slot too: its code (the
+// loop under if FIX_SPRITE_HIDE, in CheckFlagsToHideMultipleSprites, which CheckLockedDoorSpriteFlags
+// branches into), and the build's FIX_SPRITE_HIDE. Throws unless the code is the stock code and the
+// build says.
+bool AsmFlagHidesClearLaterSlots(const std::filesystem::path& asm_file, const std::filesystem::path& base)
+{
+	namespace L = RomLabels::Sprites;
+	const auto lines = AsmSource::ReadLines(base / L::SPRITE_HIDE_CODE_FILE);
+	const auto clear = AsmSource::FindRoutine(lines, L::SPRITE_HIDE_ROOM_CLEAR_ROUTINE);
+	const auto door = AsmSource::FindRoutine(lines, L::SPRITE_HIDE_LOCKED_DOOR_ROUTINE);
+	const auto is = [](const std::vector<AsmSource::CodeLine>& code, std::size_t i, const std::string& mnemonic,
+		const std::vector<std::string>& operands)
+	{
+		return i < code.size() && code[i].mnemonic == mnemonic && code[i].operands == operands;
+	};
+	// A local label (label:) on a line of its own between code lines before and at
+	const auto labelled = [&](const std::vector<AsmSource::CodeLine>& code, std::size_t at, const std::string& label)
+	{
+		if (at == 0 || at >= code.size())
+		{
+			return false;
+		}
+		for (std::size_t line = code[at - 1].line + 1; line < code[at].line; ++line)
+		{
+			if (Trim(lines[line]) == label + ":")
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	if (door.size() != 2 || !is(door, 0, "lea", { L::LOCKED_DOOR_SPRITE_FLAGS + "(pc)", "a0" }) ||
+		!is(door, 1, "bra.s", { "_checkAndHide" }) || clear.size() != 12 ||
+		!is(clear, 0, "lea", { L::ROOM_CLEAR_FLAGS + "(pc)", "a0" }) || !labelled(clear, 1, "_checkAndHide") ||
+		!is(clear, 1, "bsr.s", { "FindNextRoomFlagMatch" }) || !is(clear, 2, "bcc.s", { "_hideDone" }) ||
+		!is(clear, 3, "btst", { "d0", "(a1,d1.w)" }) || !is(clear, 4, "beq.s", { "_hideDone" }) || !labelled(clear, 5, "_hideLoop") ||
+		!is(clear, 5, "move.w", { "#$FFFF", "(a0,d2.w)" }) || !is(clear, 6, "if", { L::SPRITE_HIDE_FIX }) ||
+		!is(clear, 7, "addi.w", { "#SPRITE_SIZE", "d2" }) || !is(clear, 8, "cmpi.w", { "#ALL_SPRITES_SIZE", "d2" }) ||
+		!is(clear, 9, "bne.s", { "_hideLoop" }) || !is(clear, 10, "endif", {}) || !labelled(clear, 11, "_hideDone") ||
+		!is(clear, 11, "rts", {}))
+	{
+		throw std::runtime_error(L::SPRITE_HIDE_ROOM_CLEAR_ROUTINE + " and " + L::SPRITE_HIDE_LOCKED_DOOR_ROUTINE + " (" +
+			L::SPRITE_HIDE_CODE_FILE + ") aren't the code this library knows (_checkAndHide's $FFFF over the named slot's X:Y, "
+			"and over every later slot's under if " + L::SPRITE_HIDE_FIX + ")");
+	}
+	return CodeShape::BuildOption(asm_file, base, L::SPRITE_HIDE_FIX) != 0;
+}
+
 } // namespace
 
 const std::optional<SpriteData::EntitySpawnRules>& SpriteData::GetEntitySpawnRules() const
@@ -4966,6 +5087,11 @@ std::optional<std::string> SpriteData::CheckEntitySpawnRules(const std::optional
 			return StrPrintf("Speed %d is read from the instruction after the speed table, so it must stay %d.",
 				static_cast<int>(i), orig.speeds[i]);
 		}
+	}
+	if (r.flag_hides_clear_later_slots != orig.flag_hides_clear_later_slots)
+	{
+		return std::string(FLAG_HIDES_CLEAR_LATER_SLOTS_KEY) + " must stay " + (orig.flag_hides_clear_later_slots ? "true" : "false") +
+			": it is the code's shape (" + RomLabels::Sprites::SPRITE_HIDE_FIX + "), not a value it holds.";
 	}
 	if (r.first_item_type != orig.first_item_type)
 	{
@@ -5155,6 +5281,10 @@ std::string SpriteData::GetEntitySpawnRulesYaml(const std::vector<std::string>& 
 		out << YAML::Key << SOUND_KEY << YAML::Value << StrPrintf("0x%X", r.life_stock_alarm_sound);
 		out << YAML::EndMap;
 		out << YAML::Comment("a Life Stock with no sold flag, in the debug mode: a sound a frame as the room loads");
+		out << YAML::Key << FLAG_HIDES_CLEAR_LATER_SLOTS_KEY << YAML::Value << r.flag_hides_clear_later_slots;
+		out << YAML::Comment("read-only: " + RomLabels::Sprites::SPRITE_HIDE_FIX + " (a cleared room's or opened sprite door's end of "
+			"the list, as the room loads, is written over every later slot too; without it those keep their sprites behind the end, "
+			"which a spawn into the end slot brings back)");
 	}
 	out << YAML::EndMap;
 	return std::string(out.c_str()) + "\n";
@@ -5233,7 +5363,8 @@ bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, const std::v
 		{
 			check_keys(root, "The entity spawn rules", { SPEEDS_KEY, FIRST_ITEM_TYPE_KEY, ITEM_KEY, CHEST_KEY, WIDE_CENTRING_KEY,
 				ANIMATION_FLAGS_OFFSET_KEY, SPAWN_POSES_KEY, ITEM_DROP_CHANCES_KEY, BEHAVIOURS_KEY, LIFE_STOCK_ITEM_KEY,
-				LIFE_STOCK_MAX_HEALTH_KEY, ITEM_LIMIT_EXEMPT_ROOM_KEY, OVERLAP_PARKING_SPRITE_KEY, LIFE_STOCK_ALARM_KEY });
+				LIFE_STOCK_MAX_HEALTH_KEY, ITEM_LIMIT_EXEMPT_ROOM_KEY, OVERLAP_PARKING_SPRITE_KEY, LIFE_STOCK_ALARM_KEY,
+				FLAG_HIDES_CLEAR_LATER_SLOTS_KEY });
 			EntitySpawnRules r;
 			const auto& speeds = root[SPEEDS_KEY];
 			if (!speeds.IsSequence() || speeds.size() != r.speeds.size())
@@ -5346,6 +5477,11 @@ bool SpriteData::ApplyEntitySpawnRulesYaml(const std::string& yaml, const std::v
 			};
 			r.life_stock_alarm_beeps = static_cast<uint32_t>(read_number(alarm[BEEPS_KEY], BEEPS_KEY, 1, 0x10000));
 			r.life_stock_alarm_sound = static_cast<uint16_t>(read_number(alarm[SOUND_KEY], SOUND_KEY, 0, 0xFFFF));
+			const auto& later = root[FLAG_HIDES_CLEAR_LATER_SLOTS_KEY];
+			if (!later.IsScalar() || !YAML::convert<bool>::decode(later, r.flag_hides_clear_later_slots))
+			{
+				return fail(std::string(FLAG_HIDES_CLEAR_LATER_SLOTS_KEY) + " must be true or false.");
+			}
 			rules = r;
 		}
 	}
@@ -5481,6 +5617,8 @@ bool SpriteData::RomLoadEntitySpawnRules(const Rom& rom)
 				return std::nullopt;
 			}
 			rules->overlap_parking_sprite = static_cast<uint8_t>(CodeShape::ReadRom(rom, OverlapShape()).at("overlap_parking_sprite"));
+			// (throws, giving no rules, unless _checkAndHide is one of the two builds' code)
+			rules->flag_hides_clear_later_slots = RomFlagHidesClearLaterSlots(rom);
 			m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
 				static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
 		}
@@ -5794,6 +5932,9 @@ bool SpriteData::AsmLoadEntitySpawnRules()
 				{
 					m_spawn_rules->overlap_parking_sprite = static_cast<uint8_t>(
 						CodeShape::ReadAsm(spawn_lines, OverlapShape(), m_sprite_constants).at("overlap_parking_sprite"));
+					// (throws, giving no rules, unless _checkAndHide is the stock code and the build
+					// gives FIX_SPRITE_HIDE)
+					m_spawn_rules->flag_hides_clear_later_slots = AsmFlagHidesClearLaterSlots(GetAsmFilename(), GetBasePath());
 				}
 				m_spawn_pose_sprites = { static_cast<uint8_t>(ops.values[OPERAND_MIMIC_SPRITE]),
 					static_cast<uint8_t>(ops.values[OPERAND_MUSHROOM_SPRITE]), static_cast<uint8_t>(ops.values[OPERAND_GHOST_SPRITE]) };
