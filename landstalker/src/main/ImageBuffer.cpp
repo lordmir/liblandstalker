@@ -248,51 +248,46 @@ void ImageBuffer::Insert3DMapLayer(int x, int y, uint8_t palette_index, Tilemap3
 
 ImageBuffer::IndexedImage ImageBuffer::ReadIndexedPNG(const std::string& filename)
 {
-    IndexedImage out;
     FILE* fp = fopen(filename.c_str(), "rb");
     if (fp == nullptr)
     {
-        return out;
+        return {};
     }
     unsigned char sig[8];
     if (fread(sig, 1, 8, fp) != 8 || png_sig_cmp(sig, 0, 8) != 0)
     {
         fclose(fp);
-        return out;
+        return {};
     }
     png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
     if (png == nullptr)
     {
         fclose(fp);
-        return out;
+        return {};
     }
     png_infop info = png_create_info_struct(png);
     if (info == nullptr)
     {
         png_destroy_read_struct(&png, nullptr, nullptr);
         fclose(fp);
-        return out;
+        return {};
     }
+    // Keep storage alive across libpng's longjmp, including a failure partway through a row.
+    auto storage = std::make_unique<IndexedImage>();
+    auto row_ptrs = std::make_unique<std::vector<png_bytep>>();
     if (setjmp(png_jmpbuf(png)))
     {
         png_destroy_read_struct(&png, &info, nullptr);
         fclose(fp);
-        return out;
+        return {};
     }
+    auto& out = *storage;
     png_init_io(png, fp);
     png_set_sig_bytes(png, 8);
     png_read_info(png, info);
     png_uint_32 w = 0, h = 0;
     int bit_depth = 0, colour_type = 0, interlace_type = 0;
     png_get_IHDR(png, info, &w, &h, &bit_depth, &colour_type, &interlace_type, nullptr, nullptr);
-    if (interlace_type != PNG_INTERLACE_NONE)
-    {
-        // The row reader below expects a single non-interlaced pass; rather than mis-decode an
-        // interlaced image (we never set up interlace handling), reject it as unreadable.
-        png_destroy_read_struct(&png, &info, nullptr);
-        fclose(fp);
-        return out;
-    }
     out.width = w;
     out.height = h;
     out.ok = true;
@@ -301,7 +296,7 @@ ImageBuffer::IndexedImage ImageBuffer::ReadIndexedPNG(const std::string& filenam
         // A non-palette image decoded fine, but is not something the indexed callers accept.
         png_destroy_read_struct(&png, &info, nullptr);
         fclose(fp);
-        return out;
+        return std::move(out);
     }
     out.indexed = true;
     // Capture the PLTE palette so callers can import the colours themselves, not just pixel indices.
@@ -321,32 +316,21 @@ ImageBuffer::IndexedImage ImageBuffer::ReadIndexedPNG(const std::string& filenam
     {
         png_set_packing(png);
     }
+    if (interlace_type != PNG_INTERLACE_NONE)
+        png_set_interlace_handling(png);
     png_read_update_info(png, info);
-    const std::size_t rowbytes = png_get_rowbytes(png, info);
-    std::vector<uint8_t> buffer(rowbytes * h);
-    std::vector<png_bytep> rows(h);
+    if (png_get_rowbytes(png, info) != w || !w || !h || h > out.pixels.max_size() / w)
+        png_error(png, "Invalid indexed PNG dimensions");
+    out.pixels.resize(static_cast<std::size_t>(w) * h);
+    row_ptrs->resize(h);
     for (png_uint_32 y = 0; y < h; ++y)
-    {
-        rows[y] = buffer.data() + static_cast<std::size_t>(y) * rowbytes;
-    }
-    png_read_image(png, rows.data());
+        (*row_ptrs)[y] = out.pixels.data() + static_cast<std::size_t>(y) * w;
+    png_read_image(png, row_ptrs->data());
     png_read_end(png, nullptr);
     png_destroy_read_struct(&png, &info, nullptr);
     fclose(fp);
-
-    out.pixels.assign(static_cast<std::size_t>(w) * h, 0);
-    int max_index = -1;
-    for (png_uint_32 y = 0; y < h; ++y)
-    {
-        for (png_uint_32 x = 0; x < w; ++x)
-        {
-            const uint8_t v = buffer[static_cast<std::size_t>(y) * rowbytes + x];
-            out.pixels[static_cast<std::size_t>(y) * w + x] = v;
-            max_index = std::max(max_index, static_cast<int>(v));
-        }
-    }
-    out.max_index = max_index;
-    return out;
+    out.max_index = *std::max_element(out.pixels.begin(), out.pixels.end());
+    return std::move(out);
 }
 
 bool ImageBuffer::WritePNG(const std::string& filename, const std::vector<std::shared_ptr<Palette>>& palettes, bool use_alpha)

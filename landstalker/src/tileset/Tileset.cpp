@@ -254,7 +254,8 @@ std::vector<uint8_t> Tileset::GetBits(bool compressed)
     }
     if (compressed)
     {
-        buffer.resize(65536);
+        // Worst case is all literals, one flag per byte plus the end marker.
+        buffer.resize(bits.size() + bits.size() / 8 + 3);
         auto csize = LZ77::Encode(bits.data(), bits.size(), buffer.data());
         buffer.resize(csize);
         retval = &buffer;

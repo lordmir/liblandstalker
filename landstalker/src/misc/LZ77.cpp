@@ -115,7 +115,7 @@ static uint8_t find_best_match(const uint8_t* inbuf, size_t bufsize, size_t curp
     uint8_t best_len = 0;
     if((inbuf != NULL) && (bufsize > 3) && (curpos > 0))
     {
-        const uint16_t END_SEARCH = (curpos > MAX_OFFSET) ? static_cast<uint16_t>(curpos - MAX_OFFSET) : 0;
+        const size_t END_SEARCH = (curpos > MAX_OFFSET) ? curpos - MAX_OFFSET : 0;
         const uint8_t MAX_LEN = static_cast<uint8_t>(std::min(static_cast<size_t>(LEN_MAX_LIMIT), bufsize - curpos));
         uint8_t len = 0;
         if(MAX_LEN < LEN_MAX_LIMIT)
