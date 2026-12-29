@@ -468,7 +468,11 @@ void CheckAsm(const std::string& path, const std::string& rom_yaml)
         const SpriteData ne(copy.main);
         ASSERT_TRUE(ne.GetInputPlaybackUses()) << ne.GetInputPlaybackUsesError();
         EXPECT_EQ(ne.GetInputPlaybackUses()->doors.ne, 5);
-        WriteText(floors, Changed(code, "cmpi.b\t#CTRLBF_DOWN,(g_ControllerPlaybackTimer).l", "cmpi.b\t#CTRLBF_UP,(g_ControllerPlaybackTimer).l"));
+        // Older disassemblies used a button constant for the same timer value.
+        const std::string numeric = "cmpi.b\t#2,(g_ControllerPlaybackTimer).l";
+        const std::string symbolic = "cmpi.b\t#CTRLBF_DOWN,(g_ControllerPlaybackTimer).l";
+        WriteText(floors, Changed(code, code.find(numeric) != std::string::npos ? numeric : symbolic,
+                                  "cmpi.b\t#1,(g_ControllerPlaybackTimer).l"));
         const SpriteData timer(copy.main);
         ASSERT_TRUE(timer.GetInputPlaybackUses()) << timer.GetInputPlaybackUsesError();
         EXPECT_EQ(timer.GetInputPlaybackUses()->door_warp_timer, 1);

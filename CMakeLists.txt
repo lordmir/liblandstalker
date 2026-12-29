@@ -34,7 +34,8 @@ if(${LANDSTALKER_BUILD_SHARED})
     
     if(WIN32)
         if (MSVC)
-            target_compile_definitions(${MODULE_NAME} PRIVATE COMPILEDLL)
+            # Windows auto-export alone cannot make consumers import data through the DLL.
+            target_compile_definitions(${MODULE_NAME} PRIVATE COMPILEDLL PUBLIC LANDSTALKER_SHARED)
         endif()
             target_link_libraries(${MODULE_NAME} PRIVATE ws2_32)
     endif()

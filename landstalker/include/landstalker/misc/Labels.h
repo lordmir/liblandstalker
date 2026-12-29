@@ -1,6 +1,7 @@
 #ifndef _LABELS_H_
 #define _LABELS_H_
 
+#include <landstalker/Export.h>
 #include <yaml-cpp/yaml.h>
 #include <optional>
 #include <iostream>
@@ -34,39 +35,39 @@ public:
     // Ids absent from the mapping keep their labels; ids mapped to -1 are dropped.
     static bool Remap(const std::wstring& category, const std::map<int, int>& mapping);
 
-    static const std::wstring C_ROOMS;
-    static const std::wstring C_BGMS;
-    static const std::wstring C_SOUNDS;
-    static const std::wstring C_ENTITIES;
-    static const std::wstring C_SPRITES;
-    static const std::wstring C_SPRITE_FRAMES;
-    static const std::wstring C_SPRITE_ANIMATIONS;
-    static const std::wstring C_MAPS;
-    static const std::wstring C_ROOM_PALETTES;
-    static const std::wstring C_HIGH_PALETTES;
-    static const std::wstring C_LOW_PALETTES;
-    static const std::wstring C_TILESETS;
-    static const std::wstring C_ANIM_TILESETS;
-    static const std::wstring C_BLOCKSETS;
-    static const std::wstring C_FLAGS;
-    static const std::wstring C_BEHAVIOURS;
-    static const std::wstring C_SCRIPT;
-    static const std::wstring C_CUTSCENE;
+    static LANDSTALKER_DATA const std::wstring C_ROOMS;
+    static LANDSTALKER_DATA const std::wstring C_BGMS;
+    static LANDSTALKER_DATA const std::wstring C_SOUNDS;
+    static LANDSTALKER_DATA const std::wstring C_ENTITIES;
+    static LANDSTALKER_DATA const std::wstring C_SPRITES;
+    static LANDSTALKER_DATA const std::wstring C_SPRITE_FRAMES;
+    static LANDSTALKER_DATA const std::wstring C_SPRITE_ANIMATIONS;
+    static LANDSTALKER_DATA const std::wstring C_MAPS;
+    static LANDSTALKER_DATA const std::wstring C_ROOM_PALETTES;
+    static LANDSTALKER_DATA const std::wstring C_HIGH_PALETTES;
+    static LANDSTALKER_DATA const std::wstring C_LOW_PALETTES;
+    static LANDSTALKER_DATA const std::wstring C_TILESETS;
+    static LANDSTALKER_DATA const std::wstring C_ANIM_TILESETS;
+    static LANDSTALKER_DATA const std::wstring C_BLOCKSETS;
+    static LANDSTALKER_DATA const std::wstring C_FLAGS;
+    static LANDSTALKER_DATA const std::wstring C_BEHAVIOURS;
+    static LANDSTALKER_DATA const std::wstring C_SCRIPT;
+    static LANDSTALKER_DATA const std::wstring C_CUTSCENE;
     // Names for cutscene dialogue scripts (the LoadCutsceneDialogue / <PlayCutscene $id> targets),
     // a distinct id space from C_CUTSCENE (the behaviour/script cutscene-action index).
-    static const std::wstring C_CUTSCENE_SCRIPT;
+    static LANDSTALKER_DATA const std::wstring C_CUTSCENE_SCRIPT;
     // Names for scripted-input playback sequences (the PlaybackInput / <Playback $id> targets),
     // indices into the InputPlayback table.
-    static const std::wstring C_INPUT_SCRIPT;
+    static LANDSTALKER_DATA const std::wstring C_INPUT_SCRIPT;
     // Names for the FM (YM2612) instrument patches, YM_INSTMT_00-4F.
-    static const std::wstring C_YM_INSTRUMENTS;
+    static LANDSTALKER_DATA const std::wstring C_YM_INSTRUMENTS;
     // Names for behaviour trigger actions (the WaitForCondition / TA_xx targets), indices into the
     // trigger action dispatch table.
-    static const std::wstring C_TRIGGER;
+    static LANDSTALKER_DATA const std::wstring C_TRIGGER;
     // Names for per-room fixup actions (customroomactions1/2.asm branches), keyed by chain position.
-    static const std::wstring C_ROOM_ACTION;
-    static const std::wstring C_CHARACTER;
-    static const std::wstring C_GLOBAL_CHARACTER;
+    static LANDSTALKER_DATA const std::wstring C_ROOM_ACTION;
+    static LANDSTALKER_DATA const std::wstring C_CHARACTER;
+    static LANDSTALKER_DATA const std::wstring C_GLOBAL_CHARACTER;
 private:
     static bool IsValid(const std::wstring& what,
         const std::optional<std::pair<std::wstring, int>>& excluded);

@@ -36,6 +36,7 @@ target_sources(${MODULE_NAME}
     "./landstalker/main/MusicData.h"
     "./landstalker/main/Rom.h"
     "./landstalker/main/RomLabels.h"
+    "./landstalker/Export.h"
     "./landstalker/main/RomOffsets.h"
     "./landstalker/main/RoomData.h"
     "./landstalker/main/ScriptData.h"
