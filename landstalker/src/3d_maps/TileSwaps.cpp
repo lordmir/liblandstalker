@@ -353,7 +353,8 @@ bool TileSwap::IsHeightmapPointInSwap(int x, int y) const
 
 bool TileSwap::operator==(const TileSwap& rhs) const
 {
-	return (this->trigger == rhs.trigger &&
+	return (this->active == rhs.active &&
+		    this->trigger == rhs.trigger &&
 		    this->map.src_x == rhs.map.src_x &&
 		    this->map.src_y == rhs.map.src_y &&
 		    this->map.dst_x == rhs.map.dst_x &&
