@@ -228,6 +228,31 @@ TEST(MainScriptTest, YamlErrorsIdentifyRowAndLeaveScriptIntact)
     EXPECT_EQ(script.GetScriptLine(2).GetData(), 8191);
 }
 
+TEST(MainScriptTest, RejectsLossyOperandsAndAmbiguousImports)
+{
+    Script script({0xA0, 0x01});
+    const auto before = script.ToBytes();
+    for (const auto* text : {"[]", "- LoadItem: 64", "- LoadItem: 2\n  Slot: 0", "- SetFlag: 1000",
+                             "- Cutscene: 1024", "- LoadNumber: 1024", "- LoadGlobalChar: 24",
+                             "- {String: 1, String: 2}", "- {String: 1, SetFlag: 2}", "- GiveItem\n---\n- GiveMoney"})
+    {
+        EXPECT_THROW(script.FromYaml(nullptr, text), std::exception) << text;
+        EXPECT_EQ(script.ToBytes(), before);
+    }
+    ASSERT_TRUE(script.FromYaml(nullptr, "- {End: true, LoadNumber: 1023}"));
+    EXPECT_EQ(script.GetScriptLine(0).ToBytes(), 0x33FF);
+    EXPECT_EQ(script.GetScriptLineData(0), 1023);
+}
+
+TEST(MainScriptTest, ItemAndCharacterPreviewsWorkWithoutGameData)
+{
+    for (const auto word : {0x003F, 0x03FF, 0x1801, 0x1BFF})
+    {
+        auto entry = ScriptTableEntry::FromBytes(static_cast<uint16_t>(word));
+        EXPECT_FALSE(entry->ToString(nullptr).empty());
+    }
+}
+
 TEST(MainScriptTest, YamlUsesEmitterAndIncludesHexRowIndices)
 {
     const std::vector<uint16_t> words = {

@@ -13,7 +13,8 @@ Script::Script()
 
 Script::Script(const std::vector<uint8_t>& bytes)
 {
-	//m_table.reserve(bytes.size() >> 1);
+	if (bytes.size() % 2) throw std::invalid_argument("A script must contain complete 16-bit words.");
+	m_table.reserve(bytes.size() / 2);
 	for (std::size_t i = 0; i < bytes.size(); i += 2)
 	{
 		uint16_t word = (bytes.at(i) << 8) | bytes.at(i + 1);
@@ -245,6 +246,16 @@ static std::unique_ptr<ScriptTableEntry> DecodeYamlEntry(std::shared_ptr<GameDat
 		if (it && (*it)->IsMap())
 		{
 			const auto& node = **it;
+			auto operand = [&](unsigned max) {
+				const auto value = node[type].as<unsigned>();
+				if (value > max) throw std::runtime_error(type + " value must be between 0 and " + std::to_string(max));
+				return value;
+			};
+			auto slot = [&]() {
+				const auto value = node["Slot"].as<unsigned>();
+				if (value < 1 || value > 4) throw std::runtime_error("Slot must be between 1 and 4.");
+				return static_cast<uint8_t>(value - 1);
+			};
 			switch (entry->GetType())
 			{
 			case ScriptTableEntryType::STRING:
@@ -262,51 +273,51 @@ static std::unique_ptr<ScriptTableEntry> DecodeYamlEntry(std::shared_ptr<GameDat
 			case ScriptTableEntryType::ITEM_LOAD:
 				{
 					auto& item_entry = dynamic_cast<ScriptItemLoadEntry&>(*entry);
-					item_entry.item = std::clamp<uint8_t>(node[type.c_str()].as<uint8_t>(), 0_u8, 0x3F_u8);
-					if (node["Slot"] && node["Slot"].IsScalar())
+					item_entry.item = static_cast<uint8_t>(operand(0x3F));
+					if (node["Slot"])
 					{
-						item_entry.slot = std::clamp<uint8_t>(node["Slot"].as<uint8_t>() - 1, 0_u8, 3_u8);
+						item_entry.slot = slot();
 					}
 				}
 				break;
 			case ScriptTableEntryType::NUMBER_LOAD:
 				{
 					auto& num_entry = dynamic_cast<ScriptNumLoadEntry&>(*entry);
-					num_entry.num = std::clamp<uint16_t>(node[type.c_str()].as<uint16_t>(), 0_u16, 999_u16);
+					num_entry.num = static_cast<uint16_t>(operand(0x3FF));
 				}
 				break;
 			case ScriptTableEntryType::GLOBAL_CHAR_LOAD:
 				{
 					auto& chr_entry = dynamic_cast<ScriptGlobalCharLoadEntry&>(*entry);
-					chr_entry.chr = std::clamp<uint8_t>(node[type.c_str()].as<uint8_t>(), 0_u8, 23_u8);
-					if (node["Slot"] && node["Slot"].IsScalar())
+					chr_entry.chr = static_cast<uint8_t>(operand(23));
+					if (node["Slot"])
 					{
-						chr_entry.slot = std::clamp<uint8_t>(node["Slot"].as<uint8_t>() - 1, 0_u8, 3_u8);
+						chr_entry.slot = slot();
 					}
 				}
 				break;
 			case ScriptTableEntryType::SET_FLAG:
 				{
 					auto& flag_entry = dynamic_cast<ScriptSetFlagEntry&>(*entry);
-					flag_entry.flag = std::clamp<uint16_t>(node[type.c_str()].as<uint16_t>(), 0_u16, 999_u16);
+					flag_entry.flag = static_cast<uint16_t>(operand(999));
 				}
 				break;
 			case ScriptTableEntryType::SET_SPEAKER:
 				{
 					auto& chr_entry = dynamic_cast<ScriptSetSpeakerEntry&>(*entry);
-					chr_entry.chr = std::clamp<uint16_t>(node[type.c_str()].as<uint16_t>(), 0_u16, 999_u16);
+					chr_entry.chr = static_cast<uint16_t>(operand(999));
 				}
 				break;
 			case ScriptTableEntryType::SET_GLOBAL_SPEAKER:
 				{
 					auto& chr_entry = dynamic_cast<ScriptSetGlobalSpeakerEntry&>(*entry);
-					chr_entry.chr = std::clamp<uint8_t>(node[type.c_str()].as<uint8_t>(), 0_u8, 23_u8);
+					chr_entry.chr = static_cast<uint8_t>(operand(23));
 				}
 				break;
 			case ScriptTableEntryType::PLAY_CUTSCENE:
 				{
 					auto& cs_entry = dynamic_cast<ScriptInitiateCutsceneEntry&>(*entry);
-					cs_entry.cutscene = std::clamp<uint16_t>(node[type.c_str()].as<uint16_t>(), 0_u16, 0x3FF_u16);
+					cs_entry.cutscene = static_cast<uint16_t>(operand(0x3FF));
 				}
 				break;
 			case ScriptTableEntryType::PLAY_BGM:
@@ -365,10 +376,12 @@ static std::unique_ptr<ScriptTableEntry> DecodeYamlEntry(std::shared_ptr<GameDat
 
 bool Script::FromYaml(std::shared_ptr<GameData> gd, const std::string& yaml)
 {
-	const auto node = YAML::Load(yaml);
-	if (!node.IsSequence())
+	const auto documents = YAML::LoadAll(yaml);
+	if (documents.size() != 1) throw std::runtime_error("Expected one script document.");
+	const auto& node = documents.front();
+	if (!node.IsSequence() || !node.size() || node.size() > 65536)
 	{
-		throw std::runtime_error("Expected a YAML sequence of script commands.");
+		throw std::runtime_error("Expected a YAML sequence of 1 to 65536 script commands.");
 	}
 
 	std::vector<std::unique_ptr<ScriptTableEntry>> entries;
@@ -380,7 +393,20 @@ bool Script::FromYaml(std::shared_ptr<GameData> gd, const std::string& yaml)
 			std::unique_ptr<ScriptTableEntry> entry;
 			if (it->IsMap() && it->size() >= 1 && it->begin()->first.IsScalar())
 			{
-				entry = DecodeYamlEntry(gd, it->begin()->first.as<std::string>(), it);
+				std::string command;
+				bool clear = false, end = false, slot = false;
+				for (const auto& field : *it)
+				{
+					const auto key = field.first.as<std::string>();
+					if (key == "Clear" && !clear) clear = true;
+					else if (key == "End" && !end) end = true;
+					else if (key == "Slot" && !slot) slot = true;
+					else if (command.empty() && key != "Clear" && key != "End" && key != "Slot") command = key;
+					else throw std::runtime_error("Unexpected or duplicate field: " + key);
+				}
+				if (slot && command != "LoadItem" && command != "LoadGlobalChar")
+					throw std::runtime_error("This command has no slot.");
+				entry = DecodeYamlEntry(gd, command, it);
 			}
 			else if (it->IsScalar())
 			{

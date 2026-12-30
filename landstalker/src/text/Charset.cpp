@@ -4,6 +4,8 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <set>
+#include <optional>
 #include <vector>
 
 #include <yaml-cpp/yaml.h>
@@ -288,6 +290,30 @@ std::vector<CharsetConstant> BuildDefaultConstants(RomOffsets::Region region)
 
 } // namespace
 
+bool IsConstantName(const std::string& name)
+{
+    return name.size() > 4 && name.rfind("CHR_", 0) == 0 &&
+        name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_", 4) == std::string::npos;
+}
+
+void SetStringBegin(Charsets& charsets, uint8_t marker)
+{
+    for (const auto& [name, offset] : CONTROL_CHAR_OFFSETS)
+    {
+        auto it = charsets.control_chars.find(name);
+        if (marker + offset <= 255 && it != charsets.control_chars.end() &&
+            (offset == 0 || it->second == std::to_wstring(charsets.eos_marker + offset)))
+        {
+            it->second = std::to_wstring(marker + offset);
+        }
+    }
+    for (auto& constant : charsets.constants)
+    {
+        if (constant.name == "CHR_STR_BEGIN") constant.value = marker;
+    }
+    charsets.eos_marker = marker;
+}
+
 Charsets GetDefaultCharsets(RomOffsets::Region region)
 {
     Charsets charsets;
@@ -325,7 +351,7 @@ std::string GetCharsetYamlName(RomOffsets::Region region)
 
 // Shared by the file and text loaders. source names where the YAML came from, for the
 // diagnostic printed when it fails to parse.
-static bool LoadCharsets(const std::string& yaml, Charsets& charsets, const std::string& source)
+static bool LoadCharsets(const std::string& yaml, Charsets& target, const std::string& source)
 {
     try
     {
@@ -334,71 +360,105 @@ static bool LoadCharsets(const std::string& yaml, Charsets& charsets, const std:
         {
             return false;
         }
+        auto charsets = target;
+        bool found = false;
+        for (const char* section : {"Main", "Menu", "Intro", "Credits", "Diacritics", "ControlChars", "Constants"})
+        {
+            const auto node = root[section];
+            if (!node.IsDefined()) continue;
+            if (!node.IsMap()) return false;
+            found = true;
+        }
+        if (!found) return false;
         auto load_charset = [&root](const char* name, LSString::CharacterSet& out)
         {
-            const auto& node = root[name];
-            if (node && node.IsMap())
+            const auto node = root[name];
+            if (!node) return;
+            out.clear();
+            for (const auto& entry : node)
             {
-                out.clear();
-                for (const auto& entry : node)
-                {
-                    out[static_cast<uint8_t>(entry.first.as<int>())] = utf8_to_wstr(entry.second.as<std::string>());
-                }
+                const int code = entry.first.as<int>();
+                if (code < 0 || code > 255 || !entry.second.IsScalar()) throw std::invalid_argument("Invalid glyph");
+                const auto text = utf8_to_wstr(entry.second.as<std::string>());
+                if (text.empty() || !out.emplace(static_cast<uint8_t>(code), text).second)
+                    throw std::invalid_argument("Empty or duplicate glyph mapping");
             }
         };
         load_charset("Main", charsets.main);
         load_charset("Menu", charsets.menu);
         load_charset("Intro", charsets.intro);
         load_charset("Credits", charsets.credits);
-        const auto& diacritics = root["Diacritics"];
-        if (diacritics && diacritics.IsMap())
+        const auto diacritics = root["Diacritics"];
+        if (diacritics)
         {
             charsets.diacritics.clear();
             for (const auto& mark : diacritics)
             {
-                auto& combinations = charsets.diacritics[utf8_to_wstr(mark.first.as<std::string>())];
+                if (!mark.first.IsScalar() || !mark.second.IsMap()) return false;
+                const auto key = utf8_to_wstr(mark.first.as<std::string>());
+                if (key.empty() || charsets.diacritics.count(key)) return false;
+                auto& combinations = charsets.diacritics[key];
                 for (const auto& combo : mark.second)
                 {
-                    combinations[utf8_to_wstr(combo.first.as<std::string>())] = utf8_to_wstr(combo.second.as<std::string>());
+                    if (!combo.first.IsScalar() || !combo.second.IsScalar()) return false;
+                    const auto base = utf8_to_wstr(combo.first.as<std::string>());
+                    const auto combined = utf8_to_wstr(combo.second.as<std::string>());
+                    if (base.empty() || combined.empty()) return false;
+                    // The Japanese metadata repeats an identical handakuten pair.
+                    if (combinations.emplace(base, combined).first->second != combined) return false;
                 }
             }
         }
-        const auto& control_chars = root["ControlChars"];
-        if (control_chars && control_chars.IsMap())
+        std::optional<int> marker;
+        const auto controls = root["ControlChars"];
+        if (controls)
         {
             charsets.control_chars.clear();
-            for (const auto& entry : control_chars)
+            for (const auto& entry : controls)
             {
-                charsets.control_chars[entry.first.as<std::string>()] = utf8_to_wstr(entry.second.as<std::string>());
-            }
-            auto eos = charsets.control_chars.find("STRING_BEGIN");
-            if (eos != charsets.control_chars.end() && IsNumeric(eos->second))
-            {
-                charsets.eos_marker = static_cast<uint8_t>(std::stoi(eos->second));
+                if (!entry.first.IsScalar() || !entry.second.IsScalar()) return false;
+                const auto name = entry.first.as<std::string>();
+                const auto value = utf8_to_wstr(entry.second.as<std::string>());
+                if (name.empty() || value.empty() || !charsets.control_chars.emplace(name, value).second) return false;
+                if (IsNumeric(value))
+                {
+                    const auto number = std::stoi(value);
+                    if (number > 255) return false;
+                    if (name == "STRING_BEGIN") marker = number;
+                }
+                else if (name == "STRING_BEGIN")
+                {
+                    return false;
+                }
             }
         }
-        const auto& constants = root["Constants"];
-        if (constants && constants.IsMap())
+        const auto constants = root["Constants"];
+        if (constants)
         {
             charsets.constants.clear();
+            std::set<std::string> names;
             for (const auto& entry : constants)
             {
-                CharsetConstant constant;
-                // Constants are listed in the YAML without the "CHR_" prefix.
-                constant.name = entry.first.as<std::string>();
-                if (constant.name.rfind("CHR_", 0) != 0)
+                if (!entry.first.IsScalar()) return false;
+                auto name = entry.first.as<std::string>();
+                if (name.rfind("CHR_", 0) != 0) name = "CHR_" + name;
+                const int value = entry.second.as<int>();
+                if (!IsConstantName(name) || !names.insert(name).second || value < 0 || value > 255) return false;
+                charsets.constants.push_back({name, value});
+                if (name == "CHR_STR_BEGIN")
                 {
-                    constant.name = "CHR_" + constant.name;
-                }
-                constant.value = entry.second.as<int>();
-                charsets.constants.push_back(constant);
-                // The string-begin marker doubles as the Huffman EOS marker.
-                if (constant.name == "CHR_STR_BEGIN")
-                {
-                    charsets.eos_marker = static_cast<uint8_t>(constant.value);
+                    if (marker && *marker != value) return false;
+                    marker = value;
                 }
             }
         }
+        if (marker)
+        {
+            // Explicit control mappings take precedence over derived offsets.
+            if (controls) charsets.eos_marker = static_cast<uint8_t>(*marker);
+            SetStringBegin(charsets, static_cast<uint8_t>(*marker));
+        }
+        target = std::move(charsets);
         return true;
     }
     catch (const std::exception& e)
@@ -449,7 +509,6 @@ std::string CharsetsToYamlText(const Charsets& charsets)
         emit_charset("Menu", charsets.menu);
         emit_charset("Intro", charsets.intro);
         emit_charset("Credits", charsets.credits);
-        if (!charsets.diacritics.empty())
         {
             std::map<std::string, std::map<std::string, std::string>> sorted;
             for (const auto& mark : charsets.diacritics)
@@ -472,11 +531,13 @@ std::string CharsetsToYamlText(const Charsets& charsets)
             }
             out << YAML::EndMap;
         }
-        // ControlChars and Constants are combined into a single Constants
-        // section: the CHR_* code-point symbols the assembler references, listed
-        // without the "CHR_" prefix. The remaining in-string control codes are
-        // derived from the string marker, so they are not written out.
-        if (!charsets.constants.empty())
+        // Include defaults too, so importing a full export replaces previous overrides.
+        {
+            out << YAML::Key << "ControlChars" << YAML::Value << YAML::BeginMap;
+            for (const auto& [name, value] : charsets.control_chars)
+                out << YAML::Key << name << YAML::Value << wstr_to_utf8(value);
+            out << YAML::EndMap;
+        }
         {
             out << YAML::Key << "Constants" << YAML::Value << YAML::BeginMap;
             for (const auto& constant : charsets.constants)

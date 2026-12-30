@@ -68,6 +68,10 @@ namespace Charset
 		bool operator!=(const Charsets& rhs) const { return !(*this == rhs); }
 	};
 
+	// Update the Huffman marker, its assembler constant and derived control codes.
+	void SetStringBegin(Charsets& charsets, uint8_t marker);
+	bool IsConstantName(const std::string& name);
+
 	// Built-in charsets for the given region, used when no charset YAML exists.
 	Charsets GetDefaultCharsets(RomOffsets::Region region);
 
@@ -76,7 +80,7 @@ namespace Charset
 
 	// Merges the contents of a charset YAML file over the top of the supplied
 	// charsets. Sections absent from the file are left untouched. Returns false
-	// (leaving charsets in an unspecified state) if the file cannot be parsed.
+	// without changing the supplied mappings if parsing or validation fails.
 	bool LoadCharsetsFromYaml(const std::filesystem::path& path, Charsets& charsets);
 	// As LoadCharsetsFromYaml, but parses YAML text already in memory.
 	bool LoadCharsetsFromYamlText(const std::string& yaml, Charsets& charsets);

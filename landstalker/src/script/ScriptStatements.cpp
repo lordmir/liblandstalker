@@ -886,6 +886,8 @@ void ProgressFlagMapping::ToAsm(AsmFile& file) const
     file << AsmFile::Instruction("bsr", AsmFile::Width::W, { "PickValueBasedOnFlags" });
     for (const auto& p : mapping)
     {
+        // Unassigned progress steps are editor placeholders. 0xFFFF terminates the table.
+        if (p.second == 0xFFFF) continue;
         file << std::vector<uint16_t>{p.second, static_cast<uint16_t>(p.first << 8)};
     }
     file << 0xFFFF_u16;

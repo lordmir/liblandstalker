@@ -153,7 +153,7 @@ uint16_t ScriptStringEntry::ToBytes() const
 std::wstring ScriptStringEntry::ToString(std::shared_ptr<const GameData> gd) const
 {
 	LSString::StringType formatted_string = StrWPrintf(L"Message %04d %ls%ls", string, clear_box ? L"[Clear] " : L"", end ? L"[End] " : L"");
-	if (gd)
+	if (gd && gd->GetStringData() && gd->GetScriptData())
 	{
 		std::size_t string_idx = gd->GetScriptData()->GetStringStart() + string;
 		formatted_string += std::wstring(L": \"");
@@ -173,7 +173,7 @@ std::wstring ScriptStringEntry::ToString(std::shared_ptr<const GameData> gd) con
 void ScriptStringEntry::ToYaml(YAML::Emitter& out, std::shared_ptr<const GameData> gd) const
 {
 	std::size_t string_idx = string;
-	if (gd)
+	if (gd && gd->GetScriptData())
 	{
 		string_idx += gd->GetScriptData()->GetStringStart();
 	}
@@ -197,7 +197,9 @@ uint16_t ScriptItemLoadEntry::ToBytes() const
 
 std::wstring ScriptItemLoadEntry::ToString(std::shared_ptr<const GameData> gd) const
 {
-	return StrWPrintf(L"Load item %02d (%ls) into Slot %01d%ls%ls", item, gd->GetStringData()->GetItemName(item).c_str(), slot + 1, clear_box ? L" [Clear]" : L"", end ? L" [End]" : L"");
+	const auto strings = gd ? gd->GetStringData() : nullptr;
+	const auto name = strings && item < strings->GetItemNameCount() ? strings->GetItemName(item) : L"???";
+	return StrWPrintf(L"Load item %02d (%ls) into Slot %01d%ls%ls", item, name.c_str(), slot + 1, clear_box ? L" [Clear]" : L"", end ? L" [End]" : L"");
 }
 
 void ScriptItemLoadEntry::ToYaml(YAML::Emitter& out, std::shared_ptr<const GameData> /*gd*/) const
@@ -224,12 +226,13 @@ uint16_t ScriptGlobalCharLoadEntry::ToBytes() const
 
 std::wstring ScriptGlobalCharLoadEntry::ToString(std::shared_ptr<const GameData> gd) const
 {
-	std::wstring char_name = gd->GetStringData()->GetDefaultCharName();
-	if (chr < gd->GetStringData()->GetSpecialCharNameCount())
+	const auto strings = gd ? gd->GetStringData() : nullptr;
+	std::wstring char_name = strings ? strings->GetDefaultCharName() : L"???";
+	if (strings && chr < strings->GetSpecialCharNameCount())
 	{
-		char_name = gd->GetStringData()->GetSpecialCharName(chr);
+		char_name = strings->GetSpecialCharName(chr);
 	}
-	return StrWPrintf(L"Load global character %02d (%ls) into Slot %01d%ls%ls", chr, char_name.c_str(), slot, clear_box ? L" [Clear]" : L"", end ? L" [End]" : L"");
+	return StrWPrintf(L"Load global character %02d (%ls) into Slot %01d%ls%ls", chr, char_name.c_str(), slot + 1, clear_box ? L" [Clear]" : L"", end ? L" [End]" : L"");
 }
 
 void ScriptGlobalCharLoadEntry::ToYaml(YAML::Emitter& out, std::shared_ptr<const GameData> /*gd*/) const
@@ -246,7 +249,7 @@ uint16_t ScriptGlobalCharLoadEntry::GetData() const
 void ScriptGlobalCharLoadEntry::SetData(uint16_t data)
 {
 	slot = (data >> 10) & 0x03;
-	chr = std::clamp<uint8_t>(static_cast<uint8_t>(data & 0x3FF), 0_u8, 23_u8);
+	chr = static_cast<uint8_t>(std::min<uint16_t>(data & 0x3FF, 23));
 }
 
 uint16_t ScriptNumLoadEntry::ToBytes() const
@@ -266,12 +269,12 @@ void ScriptNumLoadEntry::ToYaml(YAML::Emitter& out, std::shared_ptr<const GameDa
 
 uint16_t ScriptNumLoadEntry::GetData() const
 {
-	return std::clamp(num, 0_u16, 999_u16);
+	return std::clamp(num, 0_u16, 0x3FF_u16);
 }
 
 void ScriptNumLoadEntry::SetData(uint16_t data)
 {
-	num = std::clamp(data, 0_u16, 999_u16);
+	num = std::clamp(data, 0_u16, 0x3FF_u16);
 }
 
 uint16_t ScriptSetFlagEntry::ToBytes() const
@@ -379,10 +382,11 @@ uint16_t ScriptSetSpeakerEntry::ToBytes() const
 
 std::wstring ScriptSetSpeakerEntry::ToString(std::shared_ptr<const GameData> gd) const
 {
-	std::wstring char_name = gd->GetStringData()->GetDefaultCharName();
-	if (chr < gd->GetStringData()->GetCharNameCount())
+	const auto strings = gd ? gd->GetStringData() : nullptr;
+	std::wstring char_name = strings ? strings->GetDefaultCharName() : L"???";
+	if (strings && chr < strings->GetCharNameCount())
 	{
-		char_name = gd->GetStringData()->GetCharName(chr);
+		char_name = strings->GetCharName(chr);
 	}
 	return StrWPrintf(L"Set speaker to regular character %03d (%ls)%ls%ls", chr, char_name.c_str(), clear_box ? L" [Clear]" : L"", end ? L" [End]" : L"");
 }
@@ -409,10 +413,11 @@ uint16_t ScriptSetGlobalSpeakerEntry::ToBytes() const
 
 std::wstring ScriptSetGlobalSpeakerEntry::ToString(std::shared_ptr<const GameData> gd) const
 {
-	std::wstring char_name = gd->GetStringData()->GetDefaultCharName();
-	if (chr < gd->GetStringData()->GetSpecialCharNameCount())
+	const auto strings = gd ? gd->GetStringData() : nullptr;
+	std::wstring char_name = strings ? strings->GetDefaultCharName() : L"???";
+	if (strings && chr < strings->GetSpecialCharNameCount())
 	{
-		char_name = gd->GetStringData()->GetSpecialCharName(chr);
+		char_name = strings->GetSpecialCharName(chr);
 	}
 	return StrWPrintf(L"Set speaker to global character %03d (%ls)%ls%ls", chr, char_name.c_str(), clear_box ? L" [Clear]" : L"", end ? L" [End]" : L"");
 }
@@ -429,7 +434,7 @@ uint16_t ScriptSetGlobalSpeakerEntry::GetData() const
 
 void ScriptSetGlobalSpeakerEntry::SetData(uint16_t data)
 {
-	chr = std::clamp<uint8_t>(static_cast<uint8_t>(data), 0_u8, 23_u8);
+	chr = static_cast<uint8_t>(std::min<uint16_t>(data, 23));
 }
 
 uint16_t ScriptInvalidEntry::ToBytes() const

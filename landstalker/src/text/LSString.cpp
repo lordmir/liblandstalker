@@ -171,7 +171,7 @@ size_t LSString::EncodeChar(LSString::StringType str, size_t index, uint8_t& chr
 {
 	for (const auto& c : m_charset)
 	{
-		if (c.second.size() <= str.size() - index)
+		if (!c.second.empty() && c.second.size() <= str.size() - index)
 		{
 			if (c.second == str.substr(index, c.second.size()))
 			{
@@ -191,9 +191,8 @@ size_t LSString::EncodeChar(LSString::StringType str, size_t index, uint8_t& chr
 		}
 		LSString::StringType charnum = str.substr(index + 1, end_of_number - index - 1);
 		std::basic_istringstream<LSString::StringType::value_type> iss(charnum);
-		size_t num;
-		iss >> std::hex >> num;
-		if (num > 0xFF)
+		size_t num = 0;
+		if (!(iss >> std::hex >> num) || !iss.eof() || num > 0xFF)
 		{
 			std::ostringstream ss;
 			ss << "Bad character number in position " << index << " found when parsing string.";
@@ -217,13 +216,13 @@ LSString::StringType LSString::ApplyDiacritics(const StringType& str) const
 		bool found = false;
 		for (const auto& d : m_diacritic_map)
 		{
-			if (d.first.size() <= str.size() - index)
+			if (!d.first.empty() && d.first.size() <= str.size() - index)
 			{
 				if (d.first == str.substr(index, d.first.size()))
 				{
 					for (const auto& c : d.second)
 					{
-						if (c.first.size() + d.first.size() <= str.size() - index)
+						if (!c.first.empty() && !c.second.empty() && c.first.size() + d.first.size() <= str.size() - index)
 						{
 							if (c.first == str.substr(index + d.first.size(), c.first.size()))
 							{
@@ -261,7 +260,7 @@ LSString::StringType LSString::RemoveDiacritics(const StringType& str) const
 		{
 			for (const auto& c : d.second)
 			{
-				if (c.second.size() <= str.size() - index)
+				if (!c.second.empty() && c.second.size() <= str.size() - index)
 				{
 					if (c.second == str.substr(index, c.second.size()))
 					{

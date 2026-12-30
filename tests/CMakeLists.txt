@@ -3,15 +3,22 @@ target_include_directories(lz77_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblan
 target_link_libraries(lz77_tests PRIVATE landstalker GTest::gtest_main)
 
 include(GoogleTest)
-gtest_discover_tests(lz77_tests)
+
+# Parallel Windows DLL builds can exceed the default five seconds while
+# launching test binaries to list tests. This only affects discovery.
+function(landstalker_discover_tests target)
+    gtest_discover_tests(${target} DISCOVERY_TIMEOUT 60)
+endfunction()
+
+landstalker_discover_tests(lz77_tests)
 
 add_executable(blockset_tests test_blockset.cpp)
 target_link_libraries(blockset_tests PRIVATE landstalker GTest::gtest_main)
-gtest_discover_tests(blockset_tests)
+landstalker_discover_tests(blockset_tests)
 
 add_executable(tilemap2d_tests test_tilemap2d.cpp)
 target_link_libraries(tilemap2d_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
-gtest_discover_tests(tilemap2d_tests)
+landstalker_discover_tests(tilemap2d_tests)
 
 add_executable(tilemap3d_tests test_tilemap3d.cpp)
 target_include_directories(tilemap3d_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
@@ -23,51 +30,51 @@ else()
     target_link_libraries(tilemap3d_tests PRIVATE pugixml::static)
 endif()
 
-gtest_discover_tests(tilemap3d_tests)
+landstalker_discover_tests(tilemap3d_tests)
 
 add_executable(labels_tests test_labels.cpp)
 target_include_directories(labels_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(labels_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
 
-gtest_discover_tests(labels_tests)
+landstalker_discover_tests(labels_tests)
 
 # UTF-8 to wide strings and back (misc/Utils), in place of the deprecated std::codecvt_utf8
 add_executable(utf8_tests test_utf8.cpp)
 target_include_directories(utf8_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(utf8_tests PRIVATE landstalker GTest::gtest_main)
 
-gtest_discover_tests(utf8_tests)
+landstalker_discover_tests(utf8_tests)
 
 add_executable(script_tests test_script.cpp)
 target_include_directories(script_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(script_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
 
-gtest_discover_tests(script_tests)
+landstalker_discover_tests(script_tests)
 
 add_executable(asm_file_tests test_asm_file.cpp)
 target_include_directories(asm_file_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(asm_file_tests PRIVATE landstalker GTest::gtest_main)
 
-gtest_discover_tests(asm_file_tests)
+landstalker_discover_tests(asm_file_tests)
 
 add_executable(z80_asm_file_tests test_z80_asm_file.cpp)
 target_include_directories(z80_asm_file_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(z80_asm_file_tests PRIVATE landstalker GTest::gtest_main)
 
-gtest_discover_tests(z80_asm_file_tests)
+landstalker_discover_tests(z80_asm_file_tests)
 
 add_executable(music_data_tests test_music_data.cpp)
 target_include_directories(music_data_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(music_data_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
 
-gtest_discover_tests(music_data_tests)
+landstalker_discover_tests(music_data_tests)
 
 # The ROM cases are skipped unless LANDSTALKER_ROM_PATH names a Landstalker ROM.
 add_executable(room_yaml_tests test_room_yaml.cpp)
 target_include_directories(room_yaml_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(room_yaml_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
 
-gtest_discover_tests(room_yaml_tests)
+landstalker_discover_tests(room_yaml_tests)
 
 # Behaviour scripts. The ROM round trip runs on the ROMs given as arguments, or in
 # LANDSTALKER_BEHAVIOUR_ROMS (path-list separated), or LANDSTALKER_ROM_PATH; skipped otherwise.
@@ -75,7 +82,7 @@ add_executable(behaviours_tests test_behaviours.cpp)
 target_include_directories(behaviours_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(behaviours_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(behaviours_tests)
+landstalker_discover_tests(behaviours_tests)
 
 # WaitForCondition's conditions: the strict YAML and the golden set (tests/data/conditions). The
 # ROM cases (each release reads the golden set; value write-back; refusals) run on the ROMs given
@@ -86,7 +93,7 @@ target_include_directories(conditions_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/
 target_compile_definitions(conditions_tests PRIVATE CONDITIONS_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/conditions")
 target_link_libraries(conditions_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(conditions_tests)
+landstalker_discover_tests(conditions_tests)
 
 # The room actions (rooms/room_actions.yaml): the strict YAML and the golden file
 # (tests/data/room_actions); the ROM and disassembly cases (each release reads the golden file;
@@ -98,7 +105,7 @@ target_include_directories(room_actions_tests PRIVATE ${CMAKE_SOURCE_DIR}/module
 target_compile_definitions(room_actions_tests PRIVATE ROOM_ACTIONS_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/room_actions")
 target_link_libraries(room_actions_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(room_actions_tests)
+landstalker_discover_tests(room_actions_tests)
 
 # The view masks (rooms/view_masks.yaml): the strict YAML, its round trip and the game's list; the
 # list each release's rooms get (ViewMasks::ForGame) on the ROMs and .asm main files given as
@@ -107,7 +114,7 @@ add_executable(view_masks_tests test_view_masks.cpp)
 target_include_directories(view_masks_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(view_masks_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(view_masks_tests)
+landstalker_discover_tests(view_masks_tests)
 
 # The input playback table (entities/input_playback.yaml, InputPlayback.h): its bytes as the game
 # reads them, the strict YAML and its round trip; each release's table and uses
@@ -119,7 +126,7 @@ add_executable(input_playback_tests test_input_playback.cpp)
 target_include_directories(input_playback_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(input_playback_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(input_playback_tests)
+landstalker_discover_tests(input_playback_tests)
 
 # Item use (items/use/ItemNNN.yaml, items/item_use.yaml, ItemUse.h, ItemUseCode.h): the strict YAML
 # and its contexts; each release's handlers and module read by code shape (the whistle's
@@ -131,7 +138,7 @@ add_executable(item_use_tests test_item_use.cpp)
 target_include_directories(item_use_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(item_use_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(item_use_tests)
+landstalker_discover_tests(item_use_tests)
 
 # Friday's overlay animation (entities/friday.yaml, SpriteData::GetFridayRules): each release's
 # values read from UpdateFridayAnimation's code by shape, the same in all six, and its 15 paths; the
@@ -142,7 +149,7 @@ add_executable(friday_tests test_friday.cpp)
 target_include_directories(friday_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(friday_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(friday_tests)
+landstalker_discover_tests(friday_tests)
 
 # Cutscenes (cutscenes/CutsceneNNN.yaml, cutscenes/helpers.yaml, Cutscenes.h, CutsceneCode.h): the
 # strict YAML and its checks; each release's 347 handlers and their helpers read by statement
@@ -155,7 +162,7 @@ add_executable(cutscene_tests test_cutscenes.cpp)
 target_include_directories(cutscene_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(cutscene_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(cutscene_tests)
+landstalker_discover_tests(cutscene_tests)
 
 # The dialogue scripts (dialogue/*.yaml, Dialogue.h, DialogueCode.h): the strict YAML, its round trip
 # and Check's refusals; each release's blob, tables, functions, progress lists and rules read from
@@ -168,7 +175,7 @@ add_executable(dialogue_tests test_dialogue.cpp)
 target_include_directories(dialogue_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
 target_link_libraries(dialogue_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
 
-gtest_discover_tests(dialogue_tests)
+landstalker_discover_tests(dialogue_tests)
 
 # The enemy AI's ported modules (entities/enemy_ai/<Module>.yaml and .lua, EnemyAi.h): the schemas,
 # the strict params files and their refusals, the canonical bodies and the edited-body check; each
@@ -193,4 +200,4 @@ if(MSVC)
     target_link_libraries(enemy_ai_tests PRIVATE dbghelp)
 endif()
 
-gtest_discover_tests(enemy_ai_tests)
+landstalker_discover_tests(enemy_ai_tests)

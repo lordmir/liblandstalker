@@ -12,45 +12,35 @@ ProgressFlags::Flags ProgressFlags::GetFlags(ScriptFunctionTable& table)
     {
         return flags;
     }
-    uint8_t quest = 0;
-    std::vector<uint16_t> flaglist;
+    int quest = 0;
     for (const auto& statement : *func->statements)
     {
-        if (std::holds_alternative<Statements::ProgressFlagMapping>(statement))
+        if (const auto* mapping = std::get_if<Statements::ProgressFlagMapping>(&statement))
         {
-            const auto& quest_progress = std::get<Statements::ProgressFlagMapping>(statement).mapping;
-            for (const auto& flag : quest_progress)
+            for (const auto& [progress, flag] : mapping->mapping)
             {
-                if (flag.first > flaglist.size())
-                {
-                    flaglist.resize(flag.first, 0xFFFF);
-                }
-                flaglist[flag.first - 1] = flag.second;
+                if (!progress || quest >= QUEST_COUNT || (flag >= FLAG_COUNT && flag != NONE))
+                    throw std::invalid_argument("Progress mapping outside the supported quest, progress or flag range");
+                auto& list = flags[static_cast<uint8_t>(quest)];
+                if (progress > list.size()) list.resize(progress, NONE);
+                list[progress - 1] = flag;
             }
         }
-        else if (std::holds_alternative<Statements::CustomAsm>(statement))
+        else if (const auto* code = std::get_if<Statements::CustomAsm>(&statement))
         {
-            const auto& inss = std::get<Statements::CustomAsm>(statement);
-            for (const auto& ins : inss.instructions)
+            for (const auto& ins : code->instructions)
             {
-                if (ins.mnemonic == "addq" && ins.operands.size() == 2 && std::holds_alternative<AsmFile::Immediate>(ins.operands.at(0))
-                    && std::holds_alternative<std::string>(ins.operands.at(1)))
+                if (ins.mnemonic != "addq" || ins.operands.size() != 2) continue;
+                const auto* reg = std::get_if<std::string>(&ins.operands[1]);
+                const auto* inc = std::get_if<AsmFile::Immediate>(&ins.operands[0]);
+                if (reg && *reg == "a0" && inc)
                 {
-                    flags.emplace(quest, flaglist);
-                    flaglist.clear();
-                    const auto& reg = std::get<std::string>(ins.operands.at(1));
-                    const auto& inc = std::get<AsmFile::Immediate>(ins.operands.at(0));
-                    if (reg == "a0")
-                    {
-                        quest += static_cast<uint8_t>(inc);
-                    }
+                    if (inc->val < 1 || inc->val >= QUEST_COUNT - quest)
+                        throw std::invalid_argument("Progress mapping exceeds the eight quest bytes");
+                    quest += static_cast<int>(inc->val);
                 }
             }
         }
-    }
-    if (!flaglist.empty())
-    {
-        flags.emplace(quest, flaglist);
     }
     return flags;
 }
@@ -64,22 +54,26 @@ ScriptFunctionTable ProgressFlags::MakeAsm(const ProgressFlags::Flags& flags)
             AsmFile::Instruction("lea", AsmFile::Width::NONE, {"(g_GameFlagProgress1).l", "a0"})
         }) });
 
-    uint8_t last_quest = flags.rbegin()->first;
-    
+    if (flags.empty() || flags.rbegin()->first >= QUEST_COUNT)
+        throw std::invalid_argument("Expected quest IDs between 0 and 7");
+
+    const int last_quest = flags.rbegin()->first;
     for (int quest = 0; quest <= last_quest; ++quest)
     {
         std::map<uint8_t, uint16_t, std::greater<uint8_t>> quest_flags;
-        for (const auto& flag : flags)
+        auto it = flags.find(static_cast<uint8_t>(quest));
+        if (it != flags.end())
         {
-            if (flag.first == quest)
+            const auto& list = it->second;
+            if (list.empty() || list.size() > MAX_PROGRESS)
+                throw std::invalid_argument("Expected 1 to 255 progress steps per quest");
+            for (std::size_t i = 0; i < list.size(); ++i)
             {
-                for (std::size_t i = 1; i <= flag.second.size(); ++i)
-                {
-                    if (flag.second[i - 1] != 0xFFFF)
-                    {
-                        quest_flags.emplace(static_cast<uint8_t>(i), flag.second[i - 1]);
-                    }
-                }
+                if (list[i] >= FLAG_COUNT && list[i] != NONE)
+                    throw std::invalid_argument("Expected a flag between 0 and 2047 or 0xFFFF");
+                // Retain a trailing blank for editing and YAML. No record is emitted for it.
+                if (list[i] != NONE || i + 1 == list.size())
+                    quest_flags.emplace(static_cast<uint8_t>(i + 1), list[i]);
             }
         }
         func.statements->emplace_back(Statements::ProgressFlagMapping(std::move(quest_flags)));
@@ -98,6 +92,7 @@ ScriptFunctionTable ProgressFlags::MakeAsm(const ProgressFlags::Flags& flags)
 std::string ProgressFlags::ToYaml(ScriptFunctionTable& table)
 {
     Flags flags(GetFlags(table));
+    if (flags.empty()) throw std::invalid_argument("No progress flags to export");
     std::ostringstream ss;
     for (const auto& quest : flags)
     {
@@ -106,9 +101,9 @@ std::string ProgressFlags::ToYaml(ScriptFunctionTable& table)
         for (std::size_t i = 0; i < quest.second.size(); ++i)
         {
             uint16_t flag = quest.second[i];
-            ss << StrPrintf("  - 0x%04X   # %02d/%02d (%d%%) %s\n", flag, i + 1, quest.second.size(),
+            ss << StrPrintf("  - 0x%04X   # %02d/%02d (%d%%) %s\n", static_cast<unsigned>(flag), static_cast<int>(i + 1), static_cast<int>(quest.second.size()),
                 static_cast<int>(static_cast<double>((i + 1) * 100)/static_cast<double>(quest.second.size())),
-                    wstr_to_utf8(ScriptData::GetFlagDisplayName(flag)).c_str());
+                    flag == NONE ? "<NONE>" : wstr_to_utf8(ScriptData::GetFlagDisplayName(flag)).c_str());
         }
     }
     return ss.str();
@@ -117,16 +112,21 @@ std::string ProgressFlags::ToYaml(ScriptFunctionTable& table)
 ScriptFunctionTable ProgressFlags::FromYaml(const std::string& yaml)
 {
     Flags flags;
-    YAML::Node node = YAML::Load(yaml);
-    for (const auto& quest_flags : node)
+    const auto documents = YAML::LoadAll(yaml);
+    if (documents.size() != 1 || !documents.front().IsSequence() || !documents.front().size())
+        throw std::invalid_argument("Expected a non-empty list of quests");
+    for (const auto& entry : documents.front())
     {
-        uint8_t quest = quest_flags["Quest"].as<uint8_t>();
-        std::vector<uint16_t> flaglist;
-        for (const auto& f : quest_flags["Flags"])
-        {
-            flaglist.push_back(f.as<uint16_t>());
-        }
-        flags[quest] = flaglist;
+        if (!entry.IsMap() || entry.size() != 2 || !entry["Quest"].IsScalar() || !entry["Flags"].IsSequence())
+            throw std::invalid_argument("Each entry needs a Quest number and a Flags list");
+        const auto quest = entry["Quest"].as<int>();
+        if (quest < 0 || quest >= QUEST_COUNT || flags.count(static_cast<uint8_t>(quest)))
+            throw std::invalid_argument("Quest IDs must be unique and between 0 and 7");
+        const auto list = entry["Flags"];
+        if (!list.size() || list.size() > MAX_PROGRESS)
+            throw std::invalid_argument("Expected 1 to 255 progress steps per quest");
+        auto& steps = flags[static_cast<uint8_t>(quest)];
+        for (const auto& flag : list) steps.push_back(flag.as<uint16_t>());
     }
     return MakeAsm(flags);
 }
