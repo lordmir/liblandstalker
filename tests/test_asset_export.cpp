@@ -61,3 +61,22 @@ TEST(AssetExportTest, FullAndLazyReadsIncludePendingEdits)
     EXPECT_TRUE(seen.count("sound/instruments.yaml"));
     EXPECT_TRUE(game->HasBeenModified());
 }
+
+TEST(AssetExportTest, AssemblyEffectLayoutsFollowLabels)
+{
+    const auto path = std::getenv("LANDSTALKER_DISASM_PATH");
+    if (!path || !*path) GTEST_SKIP();
+    Labels::InitDefaults();
+    auto game = std::make_shared<GameData>(std::filesystem::path(path) / "landstalker_us.asm");
+    const AssetExport assets(game, nullptr);
+    std::map<std::string, int> heights;
+    ASSERT_TRUE(assets.Produce("graphics/effects/sword/GaiaSwordGfx.yaml",
+        [&](const std::string& name, const auto& bytes) {
+            if (name.find("graphics/effects/sword/") == 0 && name.find(".yaml") != std::string::npos)
+                heights[name] = YAML::Load(std::string(bytes.begin(), bytes.end()))["tile_height"].as<int>();
+        }));
+    for (const auto* name : {"MagicSwordGfx", "ThunderSwordGfx", "IceSwordGfx"})
+        EXPECT_EQ(heights.at(std::string("graphics/effects/sword/") + name + ".yaml"), 48) << name;
+    for (const auto* name : {"GaiaSwordGfx", "CoinFallGfx"})
+        EXPECT_EQ(heights.at(std::string("graphics/effects/sword/") + name + ".yaml"), 32) << name;
+}

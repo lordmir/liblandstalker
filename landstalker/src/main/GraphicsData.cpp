@@ -1,5 +1,6 @@
 #include <landstalker/main/GraphicsData.h>
 
+#include <algorithm>
 #include <set>
 #include <numeric>
 
@@ -1206,33 +1207,26 @@ bool GraphicsData::AsmLoadSwordFx()
 		auto names = { RomLabels::Graphics::SWORD_MAGIC, RomLabels::Graphics::SWORD_THUNDER,
 					   RomLabels::Graphics::SWORD_GAIA,  RomLabels::Graphics::SWORD_ICE,
 					   RomLabels::Graphics::COINFALL };
-		auto names_it = names.begin();
-		int count = 0;
+		// AsmSaveSwordFx writes entries in label order. Reserve named slots
+		// first, then assign custom labels to missing slots in original ROM order.
+		std::vector<std::string> missing;
+		for (const auto& label : names)
+		{
+			if (!file.LabelExists(label))
+				missing.push_back(label);
+		}
+		auto next = missing.begin();
 		while (file.IsGood())
 		{
 			file >> name >> inc;
-			std::shared_ptr<TilesetEntry> e;
-			// Gaia FX, Coinfall FX
-			if ((count == 2) || (count == 4))
-			{
-				e = TilesetEntry::Create(this, ReadBytes(GetBasePath() / inc.path),
-					name, inc.path, true, 8, 8, 4, Tileset::BlockType::BLOCK4X4);
-			}
-			else
-			{
-				e = TilesetEntry::Create(this, ReadBytes(GetBasePath() / inc.path),
-					name, inc.path, true, 8, 8, 4, Tileset::BlockType::BLOCK4X6);
-			}
+			auto key = name.label;
+			if (next != missing.end() && std::find(names.begin(), names.end(), key) == names.end())
+				key = *next++;
+			const bool square = key == RomLabels::Graphics::SWORD_GAIA || key == RomLabels::Graphics::COINFALL;
+			auto e = TilesetEntry::Create(this, ReadBytes(GetBasePath() / inc.path),
+				name, inc.path, true, 8, 8, 4, square ? Tileset::BlockType::BLOCK4X4 : Tileset::BlockType::BLOCK4X6);
 			m_sword_fx.insert({ e->GetName(), e });
-			if (count < static_cast<int>(names.size()))
-			{
-				m_sword_fx_internal.insert({ *names_it++, e });
-			}
-			else
-			{
-				m_sword_fx_internal.insert({ e->GetName(), e });
-			}
-			count++;
+			m_sword_fx_internal.insert({ key, e });
 		}
 		return true;
 	}
