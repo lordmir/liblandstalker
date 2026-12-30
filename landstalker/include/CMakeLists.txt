@@ -24,6 +24,7 @@ target_sources(${MODULE_NAME}
     "./landstalker/blockset/Block.h"
     "./landstalker/blockset/BlocksetCmp.h"
     "./landstalker/main/ArchiveRules.h"
+    "./landstalker/main/AssetImport.h"
     "./landstalker/main/AssetExport.h"
     "./landstalker/main/AsmFile.h"
     "./landstalker/main/AsmFile_inl.h"

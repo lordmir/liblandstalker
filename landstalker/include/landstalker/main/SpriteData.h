@@ -373,6 +373,7 @@ public:
 	};
 	// Reads the geometry, animations and metadata from a sprite-sheet YAML. Returns false (leaving
 	// `out.found` false) when the file is missing or has no spritesheet block.
+	static bool ReadSpriteSheetInfoText(const std::string& yaml, SpriteSheetInfo& out);
 	static bool ReadSpriteSheetInfo(const std::filesystem::path& yaml_path, SpriteSheetInfo& out);
 
 	std::optional<uint8_t> ImportSpriteSheetPixels(const std::string& new_name,

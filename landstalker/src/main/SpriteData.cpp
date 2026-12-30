@@ -3105,7 +3105,20 @@ bool SpriteData::ReadSpriteSheetInfo(const std::filesystem::path& yaml_path, Spr
 	}
 	try
 	{
-		const auto root = YAML::LoadFile(yaml_path.string());
+		const auto bytes = ReadBytes(yaml_path);
+		return ReadSpriteSheetInfoText(std::string(bytes.begin(), bytes.end()), out);
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
+}
+
+bool SpriteData::ReadSpriteSheetInfoText(const std::string& yaml, SpriteSheetInfo& out)
+{
+	try
+	{
+		const auto root = YAML::Load(yaml);
 		const auto sheet = root["spritesheet"];
 		if (!sheet || !sheet.IsMap())
 		{
@@ -3125,6 +3138,7 @@ bool SpriteData::ReadSpriteSheetInfo(const std::filesystem::path& yaml_path, Spr
 		int frame_count = (body && body.IsMap()) ? body["frame_count"].as<int>(0) : 0;
 		if (frame_count <= 0)
 		{
+			if (columns <= 0 || rows <= 0 || columns > 65535 / rows) return false;
 			frame_count = columns * rows;
 		}
 		out.frame_count = frame_count;
