@@ -268,6 +268,21 @@ uint16_t WarpList::GetClimbDestination(uint16_t room) const
 	return m_climb_dests.find(room)->second;
 }
 
+std::vector<uint16_t> WarpList::GetPossibleOriginalRooms(uint16_t room) const
+{
+	// CheckForRoomTransition scans forward once, replacing the room on each
+	// matching set flag. Walk backwards to include chains in that order only.
+	std::vector<uint16_t> origins{room};
+	auto contains = [&](uint16_t id) {
+		return std::find(origins.begin(), origins.end(), id) != origins.end();
+	};
+	for (auto it = m_transitions.rbegin(); it != m_transitions.rend(); ++it)
+	{
+		if (contains(it->dst_rm) && !contains(it->src_rm)) origins.push_back(it->src_rm);
+	}
+	return origins;
+}
+
 std::vector<WarpList::Transition> WarpList::GetAllTransitionsForRoom(uint16_t room) const
 {
 	std::vector<Transition> retval;

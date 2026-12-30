@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <landstalker/3d_maps/Tilemap3D.h>
+#include <landstalker/3d_maps/Tilemap3DCompressor.h>
 #include <landstalker/3d_maps/MapToTmx.h>
 #include <filesystem>
 #include <string>
@@ -38,6 +39,21 @@ TEST_F(Tilemap3DTest, AllZeros) {
     tm2.Decode(buffer.data());
     
     EXPECT_EQ(tm, tm2);
+}
+
+TEST_F(Tilemap3DTest, SizedDecodeRejectsTruncatedLayersAndHeightmap) {
+    Tilemap3D map;
+    map.Resize(8, 8);
+    map.ResizeHeightmap(8, 8);
+    std::vector<uint8_t> bytes(65536);
+    const auto size = map.Encode(bytes.data(), bytes.size());
+    ASSERT_GT(size, 0);
+    Tilemap3D decoded;
+    for (size_t n = 0; n < size; ++n) {
+        EXPECT_THROW(Tilemap3DCompressor::Decode(decoded, bytes.data(), n), std::runtime_error) << n;
+    }
+    EXPECT_EQ(size, Tilemap3DCompressor::Decode(decoded, bytes.data(), size));
+    EXPECT_EQ(map, decoded);
 }
 
 TEST_F(Tilemap3DTest, RepeatedStandardPattern) {

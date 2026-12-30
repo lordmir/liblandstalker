@@ -99,6 +99,8 @@ public:
 	uint16_t GetFallDestination(uint16_t room) const;
 	bool HasClimbDestination(uint16_t room) const;
 	uint16_t GetClimbDestination(uint16_t room) const;
+	// The room itself, followed by possible pre-transition rooms in reverse table order.
+	std::vector<uint16_t> GetPossibleOriginalRooms(uint16_t room) const;
 	std::vector<Transition> GetAllTransitionsForRoom(uint16_t room) const;
 	std::vector<Transition> GetSrcTransitionsForRoom(uint16_t room) const;
 	// Replaces the entries naming `room` (either side) with `data`, in place and in order: the

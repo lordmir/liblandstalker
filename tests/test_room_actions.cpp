@@ -108,6 +108,46 @@ std::string One(const std::string& body)
 // ---------------------------------------------------------------------------------------------
 // The YAML
 
+TEST(RoomActionTableTest, RoomGuardsSurviveEditingAndReparsing)
+{
+    using Key = RoomActionTable::KeyType;
+    RoomActionTable table;
+    const std::map<std::string, std::string> defines{{"ROOM_BASE", "$A"}};
+    ASSERT_TRUE(table.Parse(
+        "DoCustomRoomActions:\n\tcmpi.w #ROOM_BASE,(g_OriginalRoom).l\n\tbne.s _Next0\n\tnop\n",
+        "_Next0:\n\tcmpi.w #ROOM_BASE,(g_CurrentRoom).l\n\tbne.w _Next1\n\tnop\n_Next1:\n\tnop\n", defines));
+    ASSERT_EQ(table.GetBranches().size(), 3u);
+    EXPECT_EQ(table.GetBranches()[0].key, Key::ORIGINAL_ROOM);
+    EXPECT_EQ(table.GetBranches()[1].key, Key::ROOM);
+    EXPECT_EQ(table.FindByRoom(10), (std::vector<std::size_t>{0, 1}));
+    EXPECT_TRUE(table.FindByRoom(11).empty());
+    EXPECT_FALSE(table.IsRemovable("DoCustomRoomActions"));
+
+    ASSERT_TRUE(table.AddRoomBranch(11));
+    const auto shared = table.AddOriginalRoomBranch(10, "\t\tnop");
+    ASSERT_TRUE(shared);
+    ASSERT_TRUE(table.AddBgmBranch(10));
+    EXPECT_EQ(table.FindByRoom(11, {11, 10}), (std::vector<std::size_t>{0, 2, 3}));
+    EXPECT_EQ(table.FindByBgm(10), (std::vector<std::size_t>{4}));
+    EXPECT_NE(table.EmitFile2().find("#ROOM_BASE,(g_OriginalRoom).l"), std::string::npos);
+    RoomActionTable parsed;
+    ASSERT_TRUE(parsed.Parse(table.EmitFile1(), table.EmitFile2(), defines));
+    EXPECT_EQ(parsed.FindByRoom(11, {11, 10}), (std::vector<std::size_t>{0, 2, 3}));
+    EXPECT_EQ(parsed.FindByRoom(10), (std::vector<std::size_t>{0, 1, 3}));
+    EXPECT_TRUE(table.RemoveBranch(*shared));
+    EXPECT_EQ(table.FindByRoom(11, {11, 10}), (std::vector<std::size_t>{0, 2}));
+}
+
+TEST(RoomActionTableTest, OriginalRoomsFollowTransitionOrder)
+{
+    WarpList warps;
+    warps.UpdateTransitionsForRoom(2, {{2, 5, 1}, {1, 2, 2}, {2, 3, 3}, {2, 3, 4}});
+    warps.UpdateTransitionsForRoom(4, {{4, 3, 5}});
+    EXPECT_EQ(warps.GetPossibleOriginalRooms(3), (std::vector<uint16_t>{3, 4, 2, 1}));
+    EXPECT_EQ(warps.GetPossibleOriginalRooms(5), (std::vector<uint16_t>{5, 2}));
+    EXPECT_EQ(warps.GetPossibleOriginalRooms(1), (std::vector<uint16_t>{1}));
+}
+
 TEST(RoomActionsYaml, GoldenFileIsCanonical)
 {
     const std::string golden = Golden();
@@ -708,6 +748,20 @@ TEST_F(RoomActionDisassembly, ReadsAsTheRom)
         EXPECT_EQ(Plain(*sd.GetRoomActionList()), GoldenPlain());
         EXPECT_EQ(sd.GetBigTreeCount(), 10);
         const auto d = Load(path);
+        const auto actions = sd.GetRoomActions();
+        ASSERT_TRUE(actions && actions->IsValid());
+        ASSERT_FALSE(actions->GetBranches().empty());
+        EXPECT_EQ(actions->GetBranches().front().key, RoomActionTable::KeyType::ORIGINAL_ROOM);
+        EXPECT_EQ(actions->GetBranches().front().value, 630);
+        RoomActionTable round_trip;
+        ASSERT_TRUE(round_trip.Parse(actions->EmitFile1(), actions->EmitFile2(), d.defines));
+        ASSERT_EQ(round_trip.GetBranches().size(), actions->GetBranches().size());
+        for (std::size_t i = 0; i < actions->GetBranches().size(); ++i)
+        {
+            EXPECT_EQ(round_trip.GetBranches()[i].key, actions->GetBranches()[i].key);
+            EXPECT_EQ(round_trip.GetBranches()[i].value, actions->GetBranches()[i].value);
+            EXPECT_EQ(round_trip.GetBranches()[i].cond_reg, actions->GetBranches()[i].cond_reg);
+        }
         std::optional<int64_t> count;
         EXPECT_EQ(R::ReadAsm(d.files, d.defines, &count), *sd.GetRoomActionList());
         EXPECT_EQ(count, 10);

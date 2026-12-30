@@ -1802,7 +1802,7 @@ std::shared_ptr<AnimatedTilesetEntry> RoomData::AddAnimatedTileset(uint8_t tiles
     uint16_t base, uint16_t frame_size_bytes, uint8_t speed, uint8_t frames)
 {
     if (m_tilesets.count(tileset) == 0 || !IsValidTilesetName(name) || IsAssetNameInUse(name) ||
-        frames == 0 || frame_size_bytes == 0)
+        frames == 0 || frame_size_bytes == 0 || frame_size_bytes % 2 != 0)
     {
         return nullptr;
     }
@@ -1812,10 +1812,9 @@ std::shared_ptr<AnimatedTilesetEntry> RoomData::AddAnimatedTileset(uint8_t tiles
     {
         return nullptr;
     }
-    // Every frame is held back to back in one tileset, so the blank graphics have to cover
-    // all of them - GetFrameSizeTiles slices the animation out of this at draw time. Frame
-    // sizes need not be a whole number of tiles: the stock animations include $B0 and $D0
-    // byte frames, so round the buffer up rather than rejecting them.
+    // Allocate the graphics in bytes. The animation table stores the DMA
+    // length in 16-bit words, so convert only when creating the entry.
+    const auto frame_words = static_cast<uint16_t>(frame_size_bytes / 2);
     const auto tile_size = Tileset().GetTileSizeBytes();
     if (tile_size == 0)
     {
@@ -1841,7 +1840,7 @@ std::shared_ptr<AnimatedTilesetEntry> RoomData::AddAnimatedTileset(uint8_t tiles
         ? std::filesystem::path() : m_animated_ts_by_name.begin()->second->GetFilename();
     const auto entry = AnimatedTilesetEntry::Create(this, bytes, name,
         AllocateAssetFilename(name, sibling, ANIM_TILESET_NAMED_FILE),
-        base, frame_size_bytes, speed, frames, tileset);
+        base, frame_words, speed, frames, tileset);
     entry->SetPointerName(pointer_name);
     entry->SetIndex(tileset, slot);
     m_animated_ts_by_name.insert({ name, entry });

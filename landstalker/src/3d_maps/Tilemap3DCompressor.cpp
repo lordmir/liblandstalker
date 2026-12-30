@@ -23,7 +23,10 @@ static uint16_t getCodedNumber(Landstalker::BitBarrel& bb)
     
     while(!bb.getNextBit())
     {
-        exp++;
+        if (++exp >= 16)
+        {
+            throw std::runtime_error("Map offset exceeds 16 bits");
+        }
     }
     
     if(exp)
@@ -181,9 +184,19 @@ namespace Landstalker {
 
 uint16_t Tilemap3DCompressor::Decode(Tilemap3D& map, const uint8_t* src)
 {
-    uint16_t layers_size = DecodeLayers(map, src);
-    uint16_t hm_size = DecodeHeightmap(map, src + layers_size);
-    return layers_size + hm_size;
+    return Decode(map, src, static_cast<size_t>(-1));
+}
+
+uint16_t Tilemap3DCompressor::Decode(Tilemap3D& map, const uint8_t* src, size_t size)
+{
+    BitBarrel bits(src, size);
+    DecodeLayers(map, bits);
+    DecodeHeightmap(map, bits);
+    if (bits.getBytePosition() > 0xFFFF)
+    {
+        throw std::runtime_error("Compressed map exceeds 65535 bytes");
+    }
+    return static_cast<uint16_t>(bits.getBytePosition());
 }
 
 uint16_t Tilemap3DCompressor::Encode(const Tilemap3D& map, uint8_t* dst, size_t size)
@@ -193,9 +206,8 @@ uint16_t Tilemap3DCompressor::Encode(const Tilemap3D& map, uint8_t* dst, size_t 
     return layers_size + hm_size;
 }
 
-uint16_t Tilemap3DCompressor::DecodeLayers(Tilemap3D& map, const uint8_t* src)
+void Tilemap3DCompressor::DecodeLayers(Tilemap3D& map, BitBarrel& bb)
 {
-    BitBarrel bb(src);
     map.foreground.clear();
     map.background.clear();
     map.heightmap.clear();
@@ -204,6 +216,10 @@ uint16_t Tilemap3DCompressor::DecodeLayers(Tilemap3D& map, const uint8_t* src)
     std::array<uint16_t, 14> offsetDictionary = {0};
     
     ReadMapHeader(map, bb, tileDictionary, offsetDictionary);
+    if (!map.GetSize())
+    {
+        throw std::runtime_error("Invalid map dimensions");
+    }
 
     const uint16_t t = map.GetSize() * 2;
     std::vector<uint16_t> buffer(t, 0);
@@ -212,7 +228,6 @@ uint16_t Tilemap3DCompressor::DecodeLayers(Tilemap3D& map, const uint8_t* src)
     DecodeTiles(map, bb, tileDictionary, buffer);
     
     bb.advanceNextByte();
-    return static_cast<uint16_t>(bb.getBytePosition());
 }
 
 void Tilemap3DCompressor::ReadMapHeader(Tilemap3D& map, BitBarrel& bb, std::array<uint16_t, 2>& tileDictionary, std::array<uint16_t, 14>& offsetDictionary)
@@ -241,7 +256,7 @@ void Tilemap3DCompressor::ReadMapHeader(Tilemap3D& map, BitBarrel& bb, std::arra
 void Tilemap3DCompressor::DecodeOffsets(const Tilemap3D& map, BitBarrel& bb, const std::array<uint16_t, 14>& offsetDictionary, std::vector<uint16_t>& buffer)
 {
     const uint16_t t = map.GetSize() * 2;
-    int16_t dst_addr = -1;
+    int dst_addr = -1;
     
     while(true)
     {
@@ -264,13 +279,17 @@ void Tilemap3DCompressor::DecodeOffsets(const Tilemap3D& map, BitBarrel& bb, con
         
         if(bb.getNextBit())
         {
-            uint16_t row_addr = dst_addr;
+            int row_addr = dst_addr;
             bool width_offset = bb.getNextBit();
             do
             {
                 do
                 {
                     row_addr += map.GetWidth() + (width_offset ? 1 : 0);
+                    if (row_addr >= t)
+                    {
+                        throw std::runtime_error("Map row exceeds layer size");
+                    }
                     buffer[row_addr] = offsetDictionary[command];
                 } while(bb.getNextBit());
                 width_offset = !width_offset;
@@ -283,14 +302,18 @@ void Tilemap3DCompressor::DecodeTiles(Tilemap3D& map, BitBarrel& bb, const std::
 {
     const uint16_t t = map.GetSize() * 2;
     uint16_t tiles[2] = {tileDictionary[0], tileDictionary[1]};
-    int16_t dst_addr = 0;
+    int dst_addr = 0;
     do
     {
         uint16_t operand = buffer[dst_addr];
         uint16_t offset;
         if(operand != 0xFFFF)
         {
-            offset = dst_addr - operand;
+            if (!operand || operand > dst_addr)
+            {
+                throw std::runtime_error("Invalid map copy offset");
+            }
+            offset = static_cast<uint16_t>(dst_addr - operand);
             do
             {
                 buffer[dst_addr++] = buffer[offset++];
@@ -338,14 +361,13 @@ void Tilemap3DCompressor::DecodeTiles(Tilemap3D& map, BitBarrel& bb, const std::
     std::copy(buffer.begin(), buffer.begin() + t / 2, map.foreground.begin());
 }
 
-uint16_t Tilemap3DCompressor::DecodeHeightmap(Tilemap3D& map, const uint8_t* src)
+void Tilemap3DCompressor::DecodeHeightmap(Tilemap3D& map, BitBarrel& bb)
 {
-    BitBarrel bb(src);
     map.hmwidth = static_cast<uint8_t>(bb.readBits(8));
     map.hmheight = static_cast<uint8_t>(bb.readBits(8));
     
     uint16_t hm_pattern = 0;
-    uint16_t hm_rle_count = 0;
+    size_t hm_rle_count = 0;
     
     map.heightmap.assign(map.GetHeightmapSize(), 0);
     size_t dst_addr = 0;
@@ -368,7 +390,6 @@ uint16_t Tilemap3DCompressor::DecodeHeightmap(Tilemap3D& map, const uint8_t* src
         }
     }
     bb.advanceNextByte();
-    return static_cast<uint16_t>(bb.getBytePosition());
 }
 
 uint16_t Tilemap3DCompressor::EncodeLayersMultiPass(const Tilemap3D& map, uint8_t* dst, size_t size)

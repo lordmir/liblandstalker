@@ -118,7 +118,13 @@ bool RoomActionTable::Parse(const std::string& file1, const std::string& file2,
 					body_start = static_cast<std::size_t>(bj) + 1;
 				}
 				const auto v = ResolveValue(b.cond_token, defines);
-				if (v) { b.value = *v; b.key = (b.cond_reg == "g_BGM") ? KeyType::BGM : KeyType::ROOM; }
+				if (v)
+				{
+					b.value = *v;
+					if (b.cond_reg == "g_BGM") b.key = KeyType::BGM;
+					else if (b.cond_reg == "g_OriginalRoom") b.key = KeyType::ORIGINAL_ROOM;
+					else b.key = KeyType::ROOM;
+				}
 			}
 
 			// Exit: last code line = `bra _Done`/`bra EndCustomRoomAction`.
@@ -269,9 +275,22 @@ const RoomActionTable::Branch* RoomActionTable::FindByLabel(const std::string& l
 
 std::vector<std::size_t> RoomActionTable::FindByRoom(int room) const
 {
+	return FindByRoom(room, {});
+}
+
+std::vector<std::size_t> RoomActionTable::FindByRoom(int room, const std::vector<uint16_t>& original_rooms) const
+{
 	std::vector<std::size_t> out;
 	for (std::size_t i = 0; i < m_branches.size(); ++i)
-		if (m_branches[i].key == KeyType::ROOM && m_branches[i].value == room) out.push_back(i);
+	{
+		const auto& branch = m_branches[i];
+		if ((branch.key == KeyType::ROOM && branch.value == room) ||
+			(branch.key == KeyType::ORIGINAL_ROOM && (branch.value == room ||
+				std::find(original_rooms.begin(), original_rooms.end(), branch.value) != original_rooms.end())))
+		{
+			out.push_back(i);
+		}
+	}
 	return out;
 }
 
@@ -300,7 +319,7 @@ bool RoomActionTable::SetBody(const std::string& label, const std::string& body)
 bool RoomActionTable::IsRemovable(const std::string& label) const
 {
 	const Branch* b = FindByLabel(label);
-	return b && (b->key == KeyType::ROOM || b->key == KeyType::BGM) && !b->spans_files && !b->is_head;
+	return b && (b->key == KeyType::ROOM || b->key == KeyType::ORIGINAL_ROOM || b->key == KeyType::BGM) && !b->spans_files && !b->is_head;
 }
 
 std::optional<std::string> RoomActionTable::AddBranch(KeyType key, int value, const std::string& body)
@@ -316,8 +335,9 @@ std::optional<std::string> RoomActionTable::AddBranch(KeyType key, int value, co
 	b.has_guard = true;
 	b.guard_size = 'w';
 	b.cond_size = (key == KeyType::BGM) ? 'b' : 'w';
-	b.cond_reg = (key == KeyType::BGM) ? "g_BGM" : "g_CurrentRoom";
-	if (key == KeyType::ROOM)
+	b.cond_reg = key == KeyType::BGM ? "g_BGM" :
+		key == KeyType::ORIGINAL_ROOM ? "g_OriginalRoom" : "g_CurrentRoom";
+	if (key == KeyType::ROOM || key == KeyType::ORIGINAL_ROOM)
 	{
 		const auto it = m_room_names.find(value);
 		std::ostringstream num; num << "$" << std::hex << std::uppercase << value;
@@ -339,6 +359,7 @@ std::optional<std::string> RoomActionTable::AddBranch(KeyType key, int value, co
 }
 
 std::optional<std::string> RoomActionTable::AddRoomBranch(int room, const std::string& body) { return AddBranch(KeyType::ROOM, room, body); }
+std::optional<std::string> RoomActionTable::AddOriginalRoomBranch(int room, const std::string& body) { return AddBranch(KeyType::ORIGINAL_ROOM, room, body); }
 std::optional<std::string> RoomActionTable::AddBgmBranch(int bgm, const std::string& body) { return AddBranch(KeyType::BGM, bgm, body); }
 
 bool RoomActionTable::RemoveBranch(const std::string& label)

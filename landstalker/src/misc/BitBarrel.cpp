@@ -13,6 +13,12 @@ BitBarrel::BitBarrel(const uint8_t* buf)
 {
 }
 
+BitBarrel::BitBarrel(const uint8_t* buf, size_t size)
+: BitBarrel(buf)
+{
+    m_size = size;
+}
+
 BitBarrel::BitBarrel()
 : m_start(0),
   m_val(0),
@@ -101,6 +107,10 @@ bool BitBarrel::getNextBit() const
     {
         m_pos = 8;
         m_buf++;
+    }
+    if (!m_buf || getBytePosition() >= m_size)
+    {
+        throw std::runtime_error("Unexpected end of bitstream");
     }
     return (*m_buf & (1 << --m_pos)) ? true : false;
 }

@@ -20,7 +20,7 @@ namespace Landstalker {
 // back on emit. See [[dialogueactions-asm-format]].
 class RoomActionTable {
 public:
-	enum class KeyType { ROOM, BGM, OTHER };
+	enum class KeyType { ROOM, BGM, OTHER, ORIGINAL_ROOM };
 
 	// The editor-visible marker separating the two file-halves of the tree-warp handler's body.
 	static const std::string kNextFileMarker;
@@ -56,7 +56,10 @@ public:
 	std::string EmitFile2(const std::string& header = std::string()) const;
 
 	const std::vector<Branch>& GetBranches() const { return m_branches; }
+	// A direct visit has the same original and current room. For variants, pass
+	// WarpList::GetPossibleOriginalRooms(room) to include all possible origins.
 	std::vector<std::size_t> FindByRoom(int room) const;
+	std::vector<std::size_t> FindByRoom(int room, const std::vector<uint16_t>& original_rooms) const;
 	std::vector<std::size_t> FindByBgm(int bgm) const;
 	const Branch* FindByLabel(const std::string& label) const;
 	// The chain position of a branch (used to key its C_ROOM_ACTION name), or -1.
@@ -68,6 +71,7 @@ public:
 
 	// Append a new room-/BGM-keyed branch (empty stub body if `body` empty). Returns the new label.
 	std::optional<std::string> AddRoomBranch(int room, const std::string& body = std::string());
+	std::optional<std::string> AddOriginalRoomBranch(int room, const std::string& body = std::string());
 	std::optional<std::string> AddBgmBranch(int bgm, const std::string& body = std::string());
 	// Remove a ROOM/BGM branch (the chain is re-stitched automatically on emit). False if not removable.
 	bool RemoveBranch(const std::string& label);

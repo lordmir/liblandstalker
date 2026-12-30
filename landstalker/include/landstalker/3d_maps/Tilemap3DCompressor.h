@@ -31,6 +31,7 @@ public:
      * @return The total number of bytes consumed from the source buffer.
      */
     static uint16_t Decode(Tilemap3D& map, const uint8_t* src);
+    static uint16_t Decode(Tilemap3D& map, const uint8_t* src, size_t size);
 
     /**
      * @brief Fully encodes a Tilemap3D object into the destination buffer.
@@ -68,7 +69,7 @@ private:
         // --- DECODE PIPELINE ---
 
     /// Orchestrates the decompression of the foreground and background layers.
-    static uint16_t DecodeLayers(Tilemap3D& map, const uint8_t* src);
+    static void DecodeLayers(Tilemap3D& map, BitBarrel& bb);
     /// Parses the map dimensions and extracts the tile and offset dictionaries from the bitstream.
     static void ReadMapHeader(Tilemap3D& map, BitBarrel& bb, std::array<uint16_t, 2>& tileDictionary, std::array<uint16_t, 14>& offsetDictionary);
     /// Decompresses the LZ77 structural layout of the map (where tiles are copied from).
@@ -77,7 +78,7 @@ private:
     static void DecodeTiles(Tilemap3D& map, BitBarrel& bb, const std::array<uint16_t, 2>& tileDictionary, std::vector<uint16_t>& buffer);
     
     /// Decodes the RLE-compressed heightmap.
-    static uint16_t DecodeHeightmap(Tilemap3D& map, const uint8_t* src);
+    static void DecodeHeightmap(Tilemap3D& map, BitBarrel& bb);
 
         // --- ENCODE PIPELINE ---
 

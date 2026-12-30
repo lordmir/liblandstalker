@@ -10,6 +10,7 @@ class BitBarrel
 {
 public:
     BitBarrel(const uint8_t* buf);
+    BitBarrel(const uint8_t* buf, size_t size);
     BitBarrel();
     bool empty();
     void newByte(uint8_t byte);
@@ -31,6 +32,7 @@ protected:
     mutable uint8_t m_pos;
 
     mutable uint8_t* m_buf;
+    size_t m_size = static_cast<size_t>(-1);
 };
 
 } // namespace Landstalker

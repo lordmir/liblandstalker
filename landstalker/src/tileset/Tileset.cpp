@@ -109,7 +109,7 @@ uint32_t Tileset::SetBits(const std::vector<uint8_t>& src, bool compressed)
     {
 		buffer.resize(65536);
         std::size_t elen, dlen;
-        dlen = LZ77::Decode(src.data(), src.size(), buffer.data(), elen);
+        dlen = LZ77::Decode(src.data(), src.size(), buffer.data(), buffer.size(), elen, 0);
         buffer.resize(dlen);
         input = &buffer;
         ret = static_cast<uint32_t>(elen);
