@@ -4,6 +4,9 @@
     <ClCompile Include="$(ProjectDir)\landstalker\src\tileset\AnimatedTileset.cpp">
       <Filter>Source Files\Tileset</Filter>
     </ClCompile>
+    <ClCompile Include="$(ProjectDir)\landstalker\src\main\AssetExport.cpp">
+      <Filter>Source Files\Main</Filter>
+    </ClCompile>
     <ClCompile Include="$(ProjectDir)\landstalker\src\main\AsmFile.cpp">
       <Filter>Source Files\Main</Filter>
     </ClCompile>
@@ -213,6 +216,12 @@
   <ItemGroup>
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\tileset\AnimatedTileset.h">
       <Filter>Header Files\Tileset</Filter>
+    </ClInclude>
+    <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\ArchiveRules.h">
+      <Filter>Header Files\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\AssetExport.h">
+      <Filter>Header Files\Main</Filter>
     </ClInclude>
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\AsmFile.h">
       <Filter>Header Files\Main</Filter>

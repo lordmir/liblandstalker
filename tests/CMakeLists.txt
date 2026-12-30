@@ -201,3 +201,7 @@ if(MSVC)
 endif()
 
 landstalker_discover_tests(enemy_ai_tests)
+
+add_executable(asset_export_tests test_asset_export.cpp)
+target_link_libraries(asset_export_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
+landstalker_discover_tests(asset_export_tests)

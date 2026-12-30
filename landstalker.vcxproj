@@ -182,6 +182,7 @@
     <ClCompile Include="$(ProjectDir)\landstalker\src\behaviours\BehaviourYamlConverter.cpp" />
     <ClCompile Include="$(ProjectDir)\landstalker\src\blockset\Block.cpp" />
     <ClCompile Include="$(ProjectDir)\landstalker\src\blockset\BlocksetCmp.cpp" />
+    <ClCompile Include="$(ProjectDir)\landstalker\src\main\AssetExport.cpp" />
     <ClCompile Include="$(ProjectDir)\landstalker\src\main\AsmFile.cpp" />
     <ClCompile Include="$(ProjectDir)\landstalker\src\main\AsmUtils.cpp" />
     <ClCompile Include="$(ProjectDir)\landstalker\src\main\AudioData.cpp" />
@@ -254,6 +255,8 @@
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\behaviours\BehaviourYamlConverter.h" />
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\blockset\Block.h" />
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\blockset\BlocksetCmp.h" />
+    <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\ArchiveRules.h" />
+    <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\AssetExport.h" />
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\AsmFile.h" />
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\AsmFile_inl.h" />
     <ClInclude Include="$(ProjectDir)\landstalker\include\landstalker\main\AsmUtils.h" />
