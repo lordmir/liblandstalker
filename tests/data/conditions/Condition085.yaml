@@ -1,4 +1,4 @@
 Index: 85
-Name: PlayerAt3719SubX6
+Name: PlayerNearUnseenGnome
 Test:
   player: {cell: [0x37, 0x19], sub_x: {min: 6}}

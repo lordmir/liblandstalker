@@ -530,6 +530,31 @@ public:
     // (with comments saying what each is). An empty map if there are no rules.
     std::string GetTileSwapRulesYaml() const;
 
+    // SetRoomPal (mapload.asm), run on every room load: a room whose lantern flag is set
+    // (CheckIfRoomIsLit) loads the lit palette (LabrynthLitPal, the lea's: read-only, its colours
+    // edited as graphics/palettes/LabrynthLitPal.yaml) in place of its room palette, and every
+    // room palette's colours 0 and 15 are cleared (read-only) and colour 1 is the move.w's operand.
+    struct RoomPaletteRules
+    {
+        uint16_t colour1 = 0x0CCC; // a Mega Drive colour (0BGR, even nibbles)
+        bool operator==(const RoomPaletteRules&) const = default;
+    };
+    // nullopt if SetRoomPal did not have the expected instructions, or its lea doesn't address
+    // the lit palette (LabrynthLitPal), when the project was loaded; GetRoomPaletteRulesError
+    // says why.
+    const std::optional<RoomPaletteRules>& GetRoomPaletteRules() const;
+    const std::string& GetRoomPaletteRulesError() const;
+    // rooms/room_palettes.yaml, e.g.
+    //   lit_palette: LabrynthLitPal
+    //   fixed_colours: {0: 0x000, 1: 0xCCC, 15: 0x000}
+    // (with comments saying what each is). An empty map if there are no rules.
+    std::string GetRoomPaletteRulesYaml() const;
+    // Replaces colour 1 with the YAML's. Refuses (false, changing nothing, the reason in error if
+    // given) YAML that doesn't parse, misses or adds a key, names another lit palette, changes
+    // colour 0 or 15, or gives colour 1 as other than a Mega Drive colour; or any rules when
+    // there were none (the code wasn't recognised). An empty map is accepted only then.
+    bool ApplyRoomPaletteRulesYaml(const std::string& yaml, std::string* error = nullptr);
+
     // The game's saved state as its code lays it out and keeps values for, the code's operands
     // and the save's RAM blocks (SaveGameRamPtrs, savegame.asm). Flags are ids, bit id & 7 of
     // byte id >> 3 of the flag RAM (g_Flags); items are item ids (an item entity's type -
@@ -740,6 +765,7 @@ private:
     bool AsmLoadRoomEffects();
     bool AsmLoadRoomMusic();
     void AsmLoadTileSwapRules();
+    void AsmLoadRoomPaletteRules();
     bool AsmLoadGameState();
 
     bool RomLoadRoomData(const Rom& rom);
@@ -756,6 +782,7 @@ private:
     bool RomLoadRoomEffects(const Rom& rom);
     bool RomLoadRoomMusic(const Rom& rom);
     void RomLoadTileSwapRules(const Rom& rom);
+    void RomLoadRoomPaletteRules(const Rom& rom);
     void RomCheckRoomTransitionCode(const Rom& rom);
     void AsmCheckRoomTransitionCode();
     bool RomLoadGameState(const Rom& rom);
@@ -777,6 +804,7 @@ private:
     bool AsmSaveMiscData(const std::filesystem::path& dir);
     bool AsmSaveRoomEffects(const std::filesystem::path& dir);
     bool AsmSaveRoomMusic(const std::filesystem::path& dir);
+    bool AsmSaveRoomPaletteRules(const std::filesystem::path& dir);
     bool AsmSaveGameState(const std::filesystem::path& dir);
 
     bool RomPrepareInjectMiscWarp(const Rom& rom);
@@ -791,6 +819,7 @@ private:
     bool RomPrepareInjectMiscData(const Rom& rom);
     bool RomPrepareInjectRoomEffects(const Rom& rom);
     bool RomPrepareInjectRoomMusic(const Rom& rom);
+    bool RomPrepareInjectRoomPaletteRules(const Rom& rom);
     bool RomPrepareInjectGameState(const Rom& rom);
     // The flag count values are checked against: the game's, if the state rules are known
     std::optional<uint16_t> GetFlagCount() const;
@@ -917,6 +946,9 @@ private:
     std::string m_room_music_error;
     std::optional<TileSwapRules> m_tile_swap_rules;
     std::string m_tile_swap_rules_error;
+    std::optional<RoomPaletteRules> m_room_palette_rules;
+    std::optional<RoomPaletteRules> m_room_palette_rules_orig;
+    std::string m_room_palette_rules_error;
     std::string m_room_transitions_error;
     std::optional<GameStateRules> m_game_state_rules;
     std::optional<GameStateRules> m_game_state_rules_orig;
@@ -946,6 +978,10 @@ private:
     std::set<uint16_t> m_big_tree_list_orig;
     std::map<uint16_t, uint16_t> m_lantern_flag_list;
     std::map<uint16_t, uint16_t> m_lantern_flag_list_orig;
+    // The rooms of the Life Stock and lantern flag tables in the order the game has them, so that a
+    // write keeps it (an entry added since goes after them, by room)
+    std::vector<uint16_t> m_lifestock_sold_flag_order;
+    std::vector<uint16_t> m_lantern_flag_order;
 };
 
 } // namespace Landstalker

@@ -1,4 +1,4 @@
 Index: 27
-Name: PlayerX13Y21_23
+Name: PlayerAtMercatorGate
 Test:
   player: {x: 0x13, y: [0x21, 0x23]}

@@ -1,4 +1,4 @@
 Index: 67
-Name: Sprite9HealthBelow100
+Name: MiroHealthBelow100MirTower
 Test:
   entity: {slot: 8, health: {max: 99}}

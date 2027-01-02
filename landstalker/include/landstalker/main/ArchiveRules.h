@@ -11,7 +11,7 @@ namespace Landstalker::ArchiveRules
 {
     // The archive contains a Lua manifest even when there are no modules.
     constexpr const char* LUA_MANIFEST = "lua/lua.yaml";
-    constexpr int LUA_API = 15;
+    constexpr int LUA_API = 16;
     constexpr uint64_t DEFAULT_INSTRUCTIONS = 10000000;
     constexpr uint64_t DEFAULT_MEMORY = 0x10000000;
     std::string DefaultManifest();

@@ -400,9 +400,45 @@ Values Enumerate(const DialogueData& d)
         AddAction(v, "r/error/progress", Action::Script(r.error_scripts.progress));
         AddAction(v, "r/error/shop", Action::Script(r.error_scripts.shop));
         AddShape(v, "r/textbox", r.textbox_waits_for_block_copies ? "wait" : "");
-        AddShape(v, "r/textbox_sprite_mask_y", StrPrintf("%lld", static_cast<long long>(r.textbox_sprite_mask_y)));
         Add(v, "r/no_money/stop_sound", r.no_money.stop_sound);
         Add(v, "r/no_money/restore_sound", r.no_money.restore_sound);
+        const SpellBook& b = r.spell_book;
+        Add(v, "r/spell_book/clear", b.clear);
+        Add(v, "r/spell_book/wave", b.wave);
+        const std::pair<const char*, int64_t> table[] = { { "phase", b.first.phase }, { "step", b.first.step },
+            { "step_growth", b.first.step_growth }, { "amplitude", b.first.amplitude }, { "amplitude_step", b.first.amplitude_step },
+            { "amplitude_growth", b.first.amplitude_growth }, { "count", b.first.count },
+            { "second_amplitude_step", b.second_amplitude_step }, { "second_count", b.second_count } };
+        for (const auto& [name, value] : table)
+        {
+            Add(v, std::string("r/spell_book/table/") + name, value);
+        }
+        for (const auto& [key, ramp] : { std::pair{ "r/spell_book/pulse/", &b.pulse }, std::pair{ "r/spell_book/settle/", &b.settle } })
+        {
+            const std::string k = key;
+            Add(v, k + "red", ramp->red);
+            Add(v, k + "green", ramp->green);
+            Add(v, k + "blue", ramp->blue);
+            Add(v, k + "lines", ramp->lines);
+            Add(v, k + "sleep", ramp->sleep);
+            Add(v, k + "steps", ramp->steps);
+        }
+        Add(v, "r/spell_book/frames", b.frames);
+        Add(v, "r/spell_book/first_row", b.first_row);
+        Add(v, "r/spell_book/rows", b.rows);
+        Add(v, "r/spell_book/shift", b.shift);
+        const CurePalette& c = r.cure_palette;
+        Add(v, "r/cure_palette/lines", c.lines);
+        Add(v, "r/cure_palette/sleep", c.sleep);
+        Add(v, "r/cure_palette/steps", c.steps);
+        for (const auto& [key, step] : { std::pair{ "r/cure_palette/first/", &c.first }, std::pair{ "r/cure_palette/second/", &c.second },
+                 std::pair{ "r/cure_palette/settle/", &c.settle } })
+        {
+            const std::string k = key;
+            Add(v, k + "red", step->red);
+            Add(v, k + "green", step->green);
+            Add(v, k + "blue", step->blue);
+        }
     }
     AddShape(v, "art/count", StrPrintf("%d", static_cast<int>(d.item_articles.size())));
     for (std::size_t i = 0; i < d.item_articles.size(); ++i)
@@ -538,7 +574,7 @@ void CheckRange(int64_t v, int64_t lo, int64_t hi, const std::string& path)
 std::vector<std::string> AsmPaths::All() const
 {
     std::vector<std::string> all{ script, char_table, char_funcs, cutscene_table, cutscene_funcs, shop_table, shop_funcs, item_table,
-        item_funcs, progress, interpreter, speaker, church, prompts, string_print, textbox, glyph_render, shop_pricing };
+        item_funcs, progress, interpreter, speaker, church, prompts, string_print, textbox, shop_pricing, visual_fx };
     for (const std::string* path : { &articles, &found_offsets, &use_offsets })
     {
         if (!path->empty())
@@ -617,6 +653,13 @@ std::map<std::string, uint32_t> FindRoutines(const Rom& rom)
 
 std::vector<std::pair<uint32_t, std::vector<uint8_t>>> EncodeRom(const Rom& rom, const DialogueData& data)
 {
+    for (const auto& problem : { SpellBookProblem(data.rules.spell_book), CurePaletteProblem(data.rules.cure_palette) })
+    {
+        if (problem)
+        {
+            Fail("dialogue/rules.yaml " + *problem);
+        }
+    }
     const Full f = ReadRomFull(rom);
     const Values a = Enumerate(f.data);
     const Values b = Enumerate(data);

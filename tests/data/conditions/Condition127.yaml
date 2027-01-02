@@ -1,4 +1,4 @@
 Index: 127
-Name: Sprite2HealthBelow100
+Name: MiroHealthBelow100Labyrinth
 Test:
   entity: {slot: 1, health: {max: 99}}

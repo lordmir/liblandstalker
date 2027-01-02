@@ -1893,6 +1893,25 @@ const CodeShape::Shape& SwampDamageShape()
 	return shape;
 }
 
+// HandleIceNE..NW's boots test (code/gamelogic/floortypes.asm), way NE, SE, SW or NW: the beq.s
+// skips to the handler's rts (_ice<way>Done). The rest of the handler (tst.w to rts) is the input
+// playback's (SpriteData.cpp's IceShape: uses.ice), a region of its own.
+CodeShape::Shape IceBootsShape(const std::string& way, const std::string& address)
+{
+	return CodeShape::Shape{ "HandleIce" + way, "code/gamelogic/floortypes.asm", address, {
+		{ "0c39 {blocked_by:b} 00ff 1150",      "cmpi.b",  { "#{blocked_by}", "(g_EquippedBoots).l" } },
+		{ "6712",                               "beq.s",   { "_ice" + way + "Done" } },
+	}, { { "blocked_by", "ITM_" } } };
+}
+
+// NE, SE, SW and NW, as SpriteData::PhysicsRules::ice holds them
+const std::array<CodeShape::Shape, 4>& IceBootsShapes()
+{
+	static const std::array<CodeShape::Shape, 4> shapes = { IceBootsShape("NE", L::ICE_NE_BOOTS_CODE),
+		IceBootsShape("SE", L::ICE_SE_BOOTS_CODE), IceBootsShape("SW", L::ICE_SW_BOOTS_CODE), IceBootsShape("NW", L::ICE_NW_BOOTS_CODE) };
+	return shapes;
+}
+
 // FloorTypeDispatch (code/gamelogic/floortypes.asm)
 const CodeShape::Shape& FloorDispatchShape()
 {
@@ -2813,27 +2832,39 @@ int FloorOf(const std::vector<uint32_t>& targets, uint32_t handler, const std::s
 
 const std::vector<const CodeShape::Shape*>& FloorShapes()
 {
-	static const std::vector<const CodeShape::Shape*> shapes = { &LavaDamageShape(), &SpikesDamageShape(), &SwampDamageShape() };
+	static const std::vector<const CodeShape::Shape*> shapes = { &LavaDamageShape(), &SpikesDamageShape(), &SwampDamageShape(),
+		&IceBootsShapes()[0], &IceBootsShapes()[1], &IceBootsShapes()[2], &IceBootsShapes()[3] };
 	return shapes;
 }
 
 void ReadFloorValues(const CodeShape::Values& lava, const CodeShape::Values& spikes, const CodeShape::Values& swamp,
-	SpriteData::PhysicsRules& r)
+	const std::array<CodeShape::Values, 4>& ice, SpriteData::PhysicsRules& r)
 {
 	r.lava_damage.blocked_by = static_cast<uint8_t>(lava.at("blocked_by"));
 	r.lava_damage.strength = static_cast<uint16_t>(lava.at("strength"));
 	r.spikes_damage.blocked_by = static_cast<uint8_t>(spikes.at("blocked_by"));
 	r.spikes_damage.strength = static_cast<uint16_t>(swamp.at("strength"));
 	r.swamp_damage.strength = static_cast<uint16_t>(swamp.at("strength"));
-	r.swamp_damage.blocked_by = 0;
+	// HandleFloorSwamp has no compare
+	r.swamp_damage.blocked_by.reset();
+	for (std::size_t way = 0; way < ice.size(); ++way)
+	{
+		r.ice[way].blocked_by = static_cast<uint8_t>(ice[way].at("blocked_by"));
+	}
 }
 
+// The shapes' values (a compare left out, which FloorDamageProblem refuses, as 0)
 ShapeValues FloorValues(const SpriteData::PhysicsRules& r)
 {
-	return {
-		{ LavaDamageShape().address, { { "blocked_by", r.lava_damage.blocked_by }, { "strength", r.lava_damage.strength } } },
-		{ SpikesDamageShape().address, { { "blocked_by", r.spikes_damage.blocked_by } } },
+	ShapeValues values{
+		{ LavaDamageShape().address, { { "blocked_by", r.lava_damage.blocked_by.value_or(0) }, { "strength", r.lava_damage.strength } } },
+		{ SpikesDamageShape().address, { { "blocked_by", r.spikes_damage.blocked_by.value_or(0) } } },
 		{ SwampDamageShape().address, { { "strength", r.swamp_damage.strength } } } };
+	for (std::size_t way = 0; way < r.ice.size(); ++way)
+	{
+		values[IceBootsShapes()[way].address] = { { "blocked_by", r.ice[way].blocked_by.value_or(0) } };
+	}
+	return values;
 }
 
 const char* const DAMAGE_KEY = "damage";
@@ -2843,12 +2874,19 @@ const char* const LAVA_KEY = "lava";
 const char* const FLOOR_KEY = "floor";
 const char* const STRENGTH_KEY = "strength";
 const char* const BLOCKED_BY_KEY = "blocked_by";
+const char* const ICE_KEY = "ice";
+const std::array<const char*, 4> ICE_WAY_KEYS = { "ne", "se", "sw", "nw" };
 
 } // namespace
 
 const char* FloorDamageKey()
 {
 	return DAMAGE_KEY;
+}
+
+const char* FloorIceKey()
+{
+	return ICE_KEY;
 }
 
 void ReadFloorDamageRom(const Rom& rom, SpriteData::PhysicsRules& r)
@@ -2864,8 +2902,15 @@ void ReadFloorDamageRom(const Rom& rom, SpriteData::PhysicsRules& r)
 	r.lava_damage.floor = static_cast<uint8_t>(FloorOf(targets, CodeShape::Detail::Address(rom, LavaDamageShape()), LavaDamageShape().routine));
 	r.spikes_damage.floor = static_cast<uint8_t>(FloorOf(targets, CodeShape::Detail::Address(rom, SpikesDamageShape()), SpikesDamageShape().routine));
 	r.swamp_damage.floor = static_cast<uint8_t>(FloorOf(targets, CodeShape::Detail::Address(rom, SwampDamageShape()), SwampDamageShape().routine));
+	std::array<CodeShape::Values, 4> ice;
+	for (std::size_t way = 0; way < ice.size(); ++way)
+	{
+		const auto& shape = IceBootsShapes()[way];
+		r.ice[way].floor = static_cast<uint8_t>(FloorOf(targets, CodeShape::Detail::Address(rom, shape), shape.routine));
+		ice[way] = CodeShape::ReadRom(rom, shape);
+	}
 	ReadFloorValues(CodeShape::ReadRom(rom, LavaDamageShape()), CodeShape::ReadRom(rom, SpikesDamageShape()),
-		CodeShape::ReadRom(rom, SwampDamageShape()), r);
+		CodeShape::ReadRom(rom, SwampDamageShape()), ice, r);
 }
 
 void ReadFloorDamageAsm(const std::filesystem::path& base, const CodeShape::Defines& defines, SpriteData::PhysicsRules& r)
@@ -2890,8 +2935,15 @@ void ReadFloorDamageAsm(const std::filesystem::path& base, const CodeShape::Defi
 	r.lava_damage.floor = floor_of(LavaDamageShape());
 	r.spikes_damage.floor = floor_of(SpikesDamageShape());
 	r.swamp_damage.floor = floor_of(SwampDamageShape());
+	std::array<CodeShape::Values, 4> ice;
+	for (std::size_t way = 0; way < ice.size(); ++way)
+	{
+		const auto& shape = IceBootsShapes()[way];
+		r.ice[way].floor = floor_of(shape);
+		ice[way] = ReadAsmShape(base, shape, defines, files);
+	}
 	ReadFloorValues(ReadAsmShape(base, LavaDamageShape(), defines, files), ReadAsmShape(base, SpikesDamageShape(), defines, files),
-		ReadAsmShape(base, SwampDamageShape(), defines, files), r);
+		ReadAsmShape(base, SwampDamageShape(), defines, files), ice, r);
 }
 
 std::optional<std::string> FloorDamageProblem(const SpriteData::PhysicsRules& r, const SpriteData::PhysicsRules* orig)
@@ -2900,14 +2952,40 @@ std::optional<std::string> FloorDamageProblem(const SpriteData::PhysicsRules& r,
 	{
 		return std::string("The spikes' and the swamp's damage strengths must be the same: the spikes' code runs on into the swamp's.");
 	}
-	if (r.swamp_damage.blocked_by != 0)
+	if (r.swamp_damage.blocked_by)
 	{
 		return std::string("Nothing blocks the swamp's damage: its code tests no boots.");
+	}
+	if (!r.spikes_damage.blocked_by || !r.lava_damage.blocked_by)
+	{
+		return std::string("The spikes' and the lava's code compare the boots: their blocked_by can't be left out.");
+	}
+	for (std::size_t way = 0; way < r.ice.size(); ++way)
+	{
+		if (!r.ice[way].blocked_by)
+		{
+			return IceBootsShapes()[way].routine + " compares the boots: floors.ice." +
+				ICE_WAY_KEYS[way] + "'s blocked_by can't be left out.";
+		}
 	}
 	if (orig && (r.spikes_damage.floor != orig->spikes_damage.floor || r.swamp_damage.floor != orig->swamp_damage.floor ||
 		r.lava_damage.floor != orig->lava_damage.floor))
 	{
 		return std::string("The damage floors' types are read-only: they are FloorTypeDispatch's structure.");
+	}
+	for (std::size_t way = 0; way < r.ice.size(); ++way)
+	{
+		if (orig && r.ice[way].floor != orig->ice[way].floor)
+		{
+			return std::string("The ice floors' types are read-only: they are FloorTypeDispatch's structure.");
+		}
+		for (std::size_t other = 0; other < way; ++other)
+		{
+			if (r.ice[way].floor == r.ice[other].floor)
+			{
+				return std::string("Two ice floors (floors.ice.") + ICE_WAY_KEYS[other] + " and " + ICE_WAY_KEYS[way] + ") share one floor type.";
+			}
+		}
 	}
 	return std::nullopt;
 }
@@ -2930,20 +3008,38 @@ bool WriteFloorDamageAsm(const std::filesystem::path& dir, const std::filesystem
 void EmitFloorDamageYaml(YAML::Emitter& out, const SpriteData::PhysicsRules& r)
 {
 	out << YAML::Key << DAMAGE_KEY << YAML::Value << YAML::BeginMap;
-	for (const auto& [key, floor, blocked] : { std::tuple{ SPIKES_KEY, &r.spikes_damage, true }, std::tuple{ SWAMP_KEY, &r.swamp_damage, false },
-		std::tuple{ LAVA_KEY, &r.lava_damage, true } })
+	for (const auto& [key, floor] : { std::pair{ SPIKES_KEY, &r.spikes_damage }, std::pair{ SWAMP_KEY, &r.swamp_damage },
+		std::pair{ LAVA_KEY, &r.lava_damage } })
 	{
 		out << YAML::Key << key << YAML::Value << YAML::Flow << YAML::BeginMap;
 		out << YAML::Key << FLOOR_KEY << YAML::Value << YAML::Hex << static_cast<int>(floor->floor);
 		out << YAML::Key << STRENGTH_KEY << YAML::Value << YAML::Hex << static_cast<int>(floor->strength);
-		if (blocked)
+		if (floor->blocked_by)
 		{
-			out << YAML::Key << BLOCKED_BY_KEY << YAML::Value << YAML::Dec << static_cast<int>(floor->blocked_by);
+			out << YAML::Key << BLOCKED_BY_KEY << YAML::Value << YAML::Dec << static_cast<int>(*floor->blocked_by);
 		}
 		out << YAML::Dec << YAML::EndMap;
 	}
 	out << YAML::EndMap;
 	out << YAML::Comment("floor types read-only; spikes and swamp share one strength");
+}
+
+void EmitFloorIceYaml(YAML::Emitter& out, const SpriteData::PhysicsRules& r)
+{
+	out << YAML::Key << ICE_KEY << YAML::Value << YAML::BeginMap;
+	for (std::size_t way = 0; way < r.ice.size(); ++way)
+	{
+		out << YAML::Key << ICE_WAY_KEYS[way] << YAML::Value << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << FLOOR_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.ice[way].floor);
+		if (r.ice[way].blocked_by)
+		{
+			out << YAML::Key << BLOCKED_BY_KEY << YAML::Value << YAML::Dec << static_cast<int>(*r.ice[way].blocked_by);
+		}
+		out << YAML::Dec << YAML::EndMap;
+	}
+	out << YAML::EndMap;
+	out << YAML::Comment("HandleIceNE/SE/SW/NW: the slide input_playback.yaml's uses.ice names, unless the boots worn are "
+		"blocked_by (a byte compare); floor types read-only");
 }
 
 void ReadFloorDamageYaml(const YAML::Node& node, SpriteData::PhysicsRules& r,
@@ -2953,12 +3049,13 @@ void ReadFloorDamageYaml(const YAML::Node& node, SpriteData::PhysicsRules& r,
 {
 	const std::string at = std::string("floors.") + DAMAGE_KEY;
 	check_keys(node, at, { SPIKES_KEY, SWAMP_KEY, LAVA_KEY });
-	for (const auto& [key, floor, blocked] : { std::tuple{ SPIKES_KEY, &r.spikes_damage, true }, std::tuple{ SWAMP_KEY, &r.swamp_damage, false },
-		std::tuple{ LAVA_KEY, &r.lava_damage, true } })
+	for (const auto& [key, floor] : { std::pair{ SPIKES_KEY, &r.spikes_damage }, std::pair{ SWAMP_KEY, &r.swamp_damage },
+		std::pair{ LAVA_KEY, &r.lava_damage } })
 	{
 		const std::string where = at + '.' + key;
 		const auto& entry = node[key];
-		if (blocked)
+		// blocked_by is optional (absent: the code has no compare; FloorDamageProblem says which must have one)
+		if (entry.IsMap() && entry[BLOCKED_BY_KEY])
 		{
 			check_keys(entry, where, { FLOOR_KEY, STRENGTH_KEY, BLOCKED_BY_KEY });
 			floor->blocked_by = byte(entry[BLOCKED_BY_KEY], where + '.' + BLOCKED_BY_KEY);
@@ -2966,10 +3063,34 @@ void ReadFloorDamageYaml(const YAML::Node& node, SpriteData::PhysicsRules& r,
 		else
 		{
 			check_keys(entry, where, { FLOOR_KEY, STRENGTH_KEY });
-			floor->blocked_by = 0;
+			floor->blocked_by.reset();
 		}
 		floor->floor = byte(entry[FLOOR_KEY], where + '.' + FLOOR_KEY);
 		floor->strength = word(entry[STRENGTH_KEY], where + '.' + STRENGTH_KEY);
+	}
+}
+
+void ReadFloorIceYaml(const YAML::Node& node, SpriteData::PhysicsRules& r,
+	const std::function<void(const YAML::Node&, const std::string&, const std::vector<std::string>&)>& check_keys,
+	const std::function<uint8_t(const YAML::Node&, const std::string&)>& byte)
+{
+	const std::string at = std::string("floors.") + ICE_KEY;
+	check_keys(node, at, std::vector<std::string>(ICE_WAY_KEYS.cbegin(), ICE_WAY_KEYS.cend()));
+	for (std::size_t way = 0; way < r.ice.size(); ++way)
+	{
+		const std::string where = at + '.' + ICE_WAY_KEYS[way];
+		const auto& entry = node[ICE_WAY_KEYS[way]];
+		if (entry.IsMap() && entry[BLOCKED_BY_KEY])
+		{
+			check_keys(entry, where, { FLOOR_KEY, BLOCKED_BY_KEY });
+			r.ice[way].blocked_by = byte(entry[BLOCKED_BY_KEY], where + '.' + BLOCKED_BY_KEY);
+		}
+		else
+		{
+			check_keys(entry, where, { FLOOR_KEY });
+			r.ice[way].blocked_by.reset();
+		}
+		r.ice[way].floor = byte(entry[FLOOR_KEY], where + '.' + FLOOR_KEY);
 	}
 }
 

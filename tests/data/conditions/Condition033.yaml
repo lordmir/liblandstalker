@@ -1,5 +1,5 @@
 Index: 33
-Name: Sprite2OnWhichSprite
+Name: GreenpeaTargetRecorded
 Cases:
   - when:
       entity: {slot: 1, standing_on: 2}

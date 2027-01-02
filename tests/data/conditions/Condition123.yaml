@@ -1,4 +1,4 @@
 Index: 123
-Name: PlayerZ40
+Name: PlayerLandedInSpinnerRoom
 Test:
   player: {z: 0x40}

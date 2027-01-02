@@ -21,6 +21,7 @@
 #include <landstalker/main/RomLabels.h>
 #include <landstalker/main/ScriptData.h>
 #include <landstalker/misc/Labels.h>
+#include <landstalker/misc/Utils.h>
 
 #include <gtest/gtest.h>
 
@@ -274,6 +275,18 @@ D::DialogueData ValueEdit(D::DialogueData d)
     }
     d.rules.no_money.stop_sound = 0xFD;
     d.rules.no_money.restore_sound = 0x07;
+    // SpellBook: a word, a long, a channel byte, an asr count, a table word, a moveq
+    d.rules.spell_book.frames = 900;
+    d.rules.spell_book.first_row = 20;
+    d.rules.spell_book.pulse.red = 2;
+    d.rules.spell_book.shift = 7;
+    d.rules.spell_book.first.amplitude = 0x120;
+    d.rules.spell_book.settle.steps = 6;
+    // CurePalette: a moveq, a channel byte of each move.l
+    d.rules.cure_palette.steps = 6;
+    d.rules.cure_palette.first.red = 1;
+    d.rules.cure_palette.second.green = 3;
+    d.rules.cure_palette.settle.blue = 1;
     if (!d.item_found_offsets.empty())
     {
         d.item_found_offsets[1] += 2;
@@ -380,6 +393,29 @@ const char* const SAMPLE = R"(  - Function: Test000
       - Return
 )";
 
+// rules.yaml's SpellBook, the stock values
+const std::string SPELL_BOOK = "SpellBook:\n  Buffer: {Clear: 1120, Wave: 160}\n  Wave:\n"
+    "    - {Phase: 0x0000, Step: 0x0008, StepGrowth: 0x0002, Amplitude: 0x0100, AmplitudeStep: 0x0004, AmplitudeGrowth: 0x0000, Count: 0x027F}\n"
+    "    - {AmplitudeStep: 0xFFF0, Count: 0x009F}\n  Pulse: {Step: {Red: 1, Green: 0, Blue: 1}, Lines: 0x1, Sleep: 1, Steps: 8}\n"
+    "  Frames: 960\n  Rows: {First: 24, Count: 161, Shift: 8}\n  Settle: {Step: {Red: 1, Green: 0, Blue: 1}, Lines: 0x1, Sleep: 1, Steps: 8}\n";
+
+// rules.yaml's CurePalette, likewise
+const std::string CURE_PALETTE = "CurePalette:\n  Lines: 0x5\n  Sleep: 1\n  Steps: 8\n  Rise:\n    - {Red: 0, Green: 1, Blue: 2}\n"
+    "    - {Red: 2, Green: 1, Blue: 1}\n  Settle: {Red: 2, Green: 2, Blue: 2}\n";
+
+// The rules file with one change (from there once)
+std::map<std::string, std::string> RulesChanged(std::map<std::string, std::string> files, const std::string& from, const std::string& to)
+{
+    auto& text = files[D::RULES_FILE];
+    const auto at = text.find(from);
+    EXPECT_NE(at, std::string::npos) << from;
+    if (at != std::string::npos)
+    {
+        text.replace(at, from.size(), to);
+    }
+    return files;
+}
+
 // A minimal archive (one character, its function) for the refusals
 std::map<std::string, std::string> Minimal(const std::string& functions, const std::string& table = "  - Jump: Test000\n",
     const std::string& specials = "")
@@ -395,7 +431,7 @@ std::map<std::string, std::string> Minimal(const std::string& functions, const s
         "YesNo: {Strings: [0, 1], TextX: [0x50, 0xA0], CursorX: [0xD0, 0x120], CursorY: 0x124, CursorSize: 5, CursorTile: 0xE524, "
         "BlinkStep: 8, ConfirmSound: 0x68}\nSpeakerName: {Newline: true, TalkMode: true, ResetItems: false}\n"
         "SkeletonPriestSprite: 0x7B\nErrorScripts: {Room: 0, Slot: 0, Speaker: 0, Progress: 0, Shop: 0}\n"
-        "TextboxWaitsForBlockCopies: true\nTextboxSpriteMaskY: 0x121\nNoMoney: {StopSound: 0xFE, RestoreSound: 0x05}\n";
+        "TextboxWaitsForBlockCopies: true\nNoMoney: {StopSound: 0xFE, RestoreSound: 0x05}\n" + SPELL_BOOK + CURE_PALETTE;
     return files;
 }
 
@@ -418,17 +454,33 @@ TEST(DialogueYaml, MinimalArchiveReads)
     EXPECT_EQ(d.script[0].value, 77);
     EXPECT_EQ(d.characters.size(), 1u);
     EXPECT_EQ(D::AllFromYaml(Yaml(d), D::RoomNames::Numbered()), d);
-    // The textbox's sprite mask line is the archive's: read as written, written back, and needed
-    EXPECT_EQ(d.rules.textbox_sprite_mask_y, 0x121);
-    auto moved = files;
-    const std::string mask = "TextboxSpriteMaskY: 0x121\n";
-    moved[D::RULES_FILE].replace(moved[D::RULES_FILE].find(mask), mask.size(), "TextboxSpriteMaskY: 0x141\n");
-    const auto read = D::AllFromYaml(moved, D::RoomNames::Numbered());
-    EXPECT_EQ(read.rules.textbox_sprite_mask_y, 0x141);
-    EXPECT_EQ(D::AllFromYaml(Yaml(read), D::RoomNames::Numbered()), read);
-    auto missing = files;
-    missing[D::RULES_FILE].erase(missing[D::RULES_FILE].find(mask), mask.size());
-    EXPECT_TRUE(Contains(Refused(missing), "TextboxSpriteMaskY"));
+    // The game's textbox masking sprites aren't the archive's (the textbox is drawn over the room's sprites): an archive
+    // made before says where they were, and is refused
+    EXPECT_FALSE(Contains(Yaml(d).at(D::RULES_FILE), "SpriteMask"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "NoMoney:", "TextboxSpriteMaskY: 0x121\nNoMoney:")), "has an unknown key TextboxSpriteMaskY"));
+    // SpellBook: read as written (the stock values), required, and the code's limits refused by name
+    EXPECT_EQ(d.rules.spell_book, D::SpellBook{});
+    const auto edited = D::AllFromYaml(RulesChanged(files, "Frames: 960", "Frames: 900"), D::RoomNames::Numbered());
+    EXPECT_EQ(edited.rules.spell_book.frames, 900);
+    EXPECT_EQ(D::AllFromYaml(Yaml(edited), D::RoomNames::Numbered()), edited);
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, SPELL_BOOK, "")), "SpellBook"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "Frames: 960", "Frames: 961")), "SpellBook's ripple reads to word 1121, past the 1120"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "Count: 0x009F", "Count: 0x0200")), "SpellBook.Wave's runs end at word 1313"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "First: 24", "First: 96")), "past the H-scroll table's 256 lines"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "Shift: 8", "Shift: 9")), "SpellBook.Rows.Shift"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "Blue: 1}, Lines: 0x1, Sleep: 1, Steps: 8}\n  Frames", "Blue: 128}, Lines: 0x1, Sleep: 1, Steps: 8}\n  Frames")),
+        "SpellBook.Pulse.Step.Blue"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "  Frames: 960\n", "")), "(SpellBook): has no Frames"));
+    // CurePalette, likewise
+    EXPECT_EQ(d.rules.cure_palette, D::CurePalette{});
+    const auto cure = D::AllFromYaml(RulesChanged(files, "    - {Red: 2, Green: 1, Blue: 1}", "    - {Red: 2, Green: -3, Blue: 1}"), D::RoomNames::Numbered());
+    EXPECT_EQ(cure.rules.cure_palette.second.green, -3);
+    EXPECT_EQ(D::AllFromYaml(Yaml(cure), D::RoomNames::Numbered()), cure);
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, CURE_PALETTE, "")), "CurePalette"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "    - {Red: 2, Green: 1, Blue: 1}\n", "")), "CurePalette.Rise"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "Lines: 0x5", "Lines: 0x10")), "CurePalette.Lines"));
+    EXPECT_TRUE(Contains(Refused(RulesChanged(files, "Settle: {Red: 2, Green: 2, Blue: 2}", "Settle: {Red: 2, Green: 200, Blue: 2}")),
+        "CurePalette.Settle.Green"));
 }
 
 TEST(DialogueYaml, Refusals)
@@ -522,7 +574,6 @@ TEST_F(DialogueRom, ReadsEachReleasesRules)
         EXPECT_EQ(r.speaker_name.reset_items, fr_de);
         EXPECT_EQ(r.skeleton_priest_sprite, 0x7B);
         EXPECT_EQ(r.textbox_waits_for_block_copies, !jp_beta);
-        EXPECT_EQ(r.textbox_sprite_mask_y, 0x121); // TextBoxSprites' sprite 4: line 161
         const D::ErrorScripts errors = jp_beta ? D::ErrorScripts{ 2, 4, 3, 5, 0 } : D::ErrorScripts{};
         EXPECT_EQ(r.error_scripts, errors);
         ASSERT_FALSE(r.special_actions.empty());
@@ -533,6 +584,16 @@ TEST_F(DialogueRom, ReadsEachReleasesRules)
         EXPECT_EQ(d.item_use_offsets, fr_de ? std::vector<uint16_t>(5, 0x0C) : std::vector<uint16_t>{});
         EXPECT_EQ(r.no_money.stop_sound, 0xFE);
         EXPECT_EQ(r.no_money.restore_sound, 0x05);
+        // SpellBook: the same in every release (the struct's defaults are the stock values)
+        EXPECT_EQ(r.spell_book, D::SpellBook{});
+        EXPECT_EQ(r.spell_book.frames, 960);
+        EXPECT_EQ(r.spell_book.second_amplitude_step, 0xFFF0);
+        EXPECT_EQ(r.spell_book.pulse.blue, 1);
+        // CurePalette, likewise: lines 0 and 2, +(0,1,2) then +(2,1,1) then -(2,2,2), 8 steps each
+        EXPECT_EQ(r.cure_palette, D::CurePalette{});
+        EXPECT_EQ(r.cure_palette.lines, 5);
+        EXPECT_EQ(r.cure_palette.first, (D::CurePalette::Step{ 0, 1, 2 }));
+        EXPECT_EQ(r.cure_palette.settle, (D::CurePalette::Step{ 2, 2, 2 }));
     }
 }
 
@@ -584,13 +645,128 @@ TEST_F(DialogueRom, ValueEditsRoundTrip)
         // ROM -> YAML -> edit -> ROM
         const auto edited = D::AllFromYaml(Yaml(ValueEdit(D::AllFromYaml(Yaml(d), D::RoomNames::Numbered()))), D::RoomNames::Numbered());
         const auto writes = D::EncodeRom(rom, edited);
-        EXPECT_GE(writes.size(), 18u);
+        EXPECT_GE(writes.size(), 24u);
         const Rom patched = Patched(rom, writes);
         const auto back = D::ReadRom(patched);
         EXPECT_EQ(back, edited) << FirstDifference(back, edited);
         // And back again: the original bytes
         const Rom restored = Patched(patched, D::EncodeRom(patched, d));
         EXPECT_EQ(restored.get_vec(), rom.get_vec());
+    }
+}
+
+// SpellBook's values each written into their own operand: the words, the leas' longs, the channel
+// bytes, the asr count in its opcode, the moveqs and the table's words; only those bytes
+TEST_F(DialogueRom, SpellBookWritesItsOperands)
+{
+    for (const auto& path : Roms())
+    {
+        SCOPED_TRACE(path);
+        const Rom rom{ path };
+        const auto d = D::ReadRom(rom);
+        const uint32_t a = D::FindRoutines(rom).at("SpellBook");
+        const uint32_t table = a + 0x1E + static_cast<int16_t>(rom.read<uint16_t>(a + 0x1E));
+        EXPECT_EQ(table, a + 0x98);
+        auto e = d;
+        auto& b = e.rules.spell_book;
+        b.clear = 1100;
+        b.wave = 150;
+        b.first.amplitude = 0x120;
+        b.second_count = 0x90;
+        b.pulse.red = -2;
+        b.pulse.green = 3;
+        b.pulse.lines = 5;
+        b.frames = 900;
+        b.first_row = 20;
+        b.rows = 150;
+        b.shift = 7;
+        b.settle.steps = 6;
+        b.settle.sleep = 2;
+        const Rom patched = Patched(rom, D::EncodeRom(rom, e));
+        const std::map<uint32_t, uint8_t> expected{
+            { a + 0x0E, 0x04 }, { a + 0x0F, 0x4B },               // move.w #1099,d1
+            { a + 0x1A, 0x2D }, { a + 0x1B, 0x2C },               // lea (g_Buffer+$12C).l
+            { table + 6, 0x01 }, { table + 7, 0x20 },             // Amplitude
+            { table + 17, 0x90 },                                 // the second Count
+            { a + 0x3C, 0x03 }, { a + 0x3D, 0xFE },               // Pulse: $0001 03 FE
+            { a + 0x3F, 0x05 },                                   // moveq #5,d2
+            { a + 0x50, 0x03 }, { a + 0x51, 0x83 },               // move.w #899,d1
+            { a + 0x59, 0x50 },                                   // lea (g_HorizontalScrollData+$50).l
+            { a + 0x5D, 0x95 },                                   // move.w #149,d2
+            { a + 0x60, 0xEE },                                   // asr.w #7,d0
+            { a + 0x87, 0x02 }, { a + 0x89, 0x05 },               // moveq #2,d3; moveq #5,d4
+        };
+        for (uint32_t at = a; at < a + 0xA2; ++at)
+        {
+            const auto it = expected.find(at);
+            EXPECT_EQ(patched.read<uint8_t>(at), it == expected.cend() ? rom.read<uint8_t>(at) : it->second) << StrPrintf("$%06X", at);
+        }
+        const auto back = D::ReadRom(patched);
+        EXPECT_EQ(back.rules.spell_book, b);
+        EXPECT_TRUE(D::EncodeRom(patched, back).empty());
+        EXPECT_EQ(Patched(patched, D::EncodeRom(patched, d)).get_vec(), rom.get_vec());
+        // Patched code: SpellBook's or _buildWaveTable's call elsewhere refused, naming it
+        Rom moved(rom);
+        moved.write<uint8_t>(0x04, a + 0x47);
+        EXPECT_TRUE(Contains(Refusal([&] { D::ReadRom(moved); }), "SpellBook at"));
+        // So are _palSubToSaved's call and _restoreVDPState's after it, and its two RAM addresses: below
+        // g_Buffer or g_HorizontalScrollData, or not on a word's or a line's start
+        for (const uint32_t call : { a + 0x8C, a + 0x90 })
+        {
+            Rom other(rom);
+            other.write<uint16_t>(static_cast<uint16_t>(rom.read<uint16_t>(call) + 2), call);
+            EXPECT_TRUE(Contains(Refusal([&] { D::ReadRom(other); }), "SpellBook at")) << StrPrintf("the call at $%06X", call);
+        }
+        for (const auto& [address, value] : { std::pair{ a + 0x18, 0x00FEFFFEu }, std::pair{ a + 0x18, rom.read<uint32_t>(a + 0x18) + 1 },
+                                              std::pair{ a + 0x56, 0x00FF00FCu }, std::pair{ a + 0x56, rom.read<uint32_t>(a + 0x56) + 2 } })
+        {
+            Rom other(rom);
+            other.write<uint32_t>(value, address);
+            EXPECT_TRUE(Contains(Refusal([&] { D::ReadRom(other); }), "doesn't address g_Buffer")) << StrPrintf("$%08X at $%06X", value, address);
+        }
+    }
+}
+
+// CurePalette's values each written into their own operand of CurePaletteEffect, and only those bytes
+TEST_F(DialogueRom, CurePaletteWritesItsOperands)
+{
+    for (const auto& path : Roms())
+    {
+        SCOPED_TRACE(path);
+        const Rom rom{ path };
+        const auto d = D::ReadRom(rom);
+        const uint32_t a = D::FindRoutines(rom).at("CurePaletteEffect");
+        auto e = d;
+        auto& c = e.rules.cure_palette;
+        c.lines = 1;
+        c.sleep = 3;
+        c.steps = 6;
+        c.first = { -1, 2, 3 };
+        c.second = { 4, 5, 6 };
+        c.settle = { 7, 8, -2 };
+        const Rom patched = Patched(rom, D::EncodeRom(rom, e));
+        const std::map<uint32_t, uint8_t> expected{
+            { a + 0x0D, 0x01 }, { a + 0x0F, 0x03 }, { a + 0x11, 0x05 },     // moveq d2, d3, d4
+            { a + 0x15, 0x03 }, { a + 0x16, 0x02 }, { a + 0x17, 0xFF },     // $00BBGGRR: _palAdd
+            { a + 0x1F, 0x06 }, { a + 0x20, 0x05 }, { a + 0x21, 0x04 },     // _palAdd
+            { a + 0x29, 0xFE }, { a + 0x2A, 0x08 }, { a + 0x2B, 0x07 },     // _palSubToSaved
+        };
+        for (uint32_t at = a; at < a + 0x3A; ++at)
+        {
+            const auto it = expected.find(at);
+            EXPECT_EQ(patched.read<uint8_t>(at), it == expected.cend() ? rom.read<uint8_t>(at) : it->second) << StrPrintf("$%06X", at);
+        }
+        const auto back = D::ReadRom(patched);
+        EXPECT_EQ(back.rules.cure_palette, c);
+        EXPECT_TRUE(D::EncodeRom(patched, back).empty());
+        EXPECT_EQ(Patched(patched, D::EncodeRom(patched, d)).get_vec(), rom.get_vec());
+        // Its second _palAdd call moved: refused
+        Rom moved(rom);
+        moved.write<uint16_t>(static_cast<uint16_t>(rom.read<uint16_t>(a + 0x24) + 2), a + 0x24);
+        EXPECT_FALSE(Refusal([&] { D::ReadRom(moved); }).empty());
+        // Values its code can't run
+        e.rules.cure_palette.steps = 129;
+        EXPECT_TRUE(Contains(Refusal([&] { D::EncodeRom(rom, e); }), "CurePalette.Steps"));
     }
 }
 
@@ -604,6 +780,12 @@ TEST_F(DialogueRom, RefusesWhatTheCodeCantHold)
         auto e = d;
         e.script.push_back(e.script.back());
         EXPECT_TRUE(Contains(Refusal([&] { D::EncodeRom(rom, e); }), "w/count"));
+    }
+    // SpellBook values its code can't run
+    {
+        auto e = d;
+        e.rules.spell_book.frames = 961;
+        EXPECT_TRUE(Contains(Refusal([&] { D::EncodeRom(rom, e); }), "past the 1120 Buffer.Clear clears"));
     }
     // The blob's anchor
     {
@@ -692,8 +874,8 @@ TEST_F(DialogueDisassembly, ValueEditsAreWrittenInPlace)
                 changed += la != lb;
             }
         }
-        EXPECT_GE(changed, 17u);
-        EXPECT_LE(changed, 21u);
+        EXPECT_GE(changed, 27u);
+        EXPECT_LE(changed, 31u);
         // And back: the original data, and the original text but for the table entry whose ScriptID
         // became a ScriptJump and back (its operand's spelling)
         const auto restored = D::WriteAsm(files, d.paths, data, d.defines, d.options);

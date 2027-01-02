@@ -1,4 +1,4 @@
 Index: 40
-Name: PlayerY1BSub8
+Name: PlayerAtBanquetHallDoor
 Test:
   player: {y: 0x1B, sub_y: 8}

@@ -1,5 +1,5 @@
 Index: 54
-Name: JimBrightAreaLatch
+Name: CryptSwitchAwayFromTorches
 Cases:
   - when:
       flags: {set: [0x0AC]}  # CRYPT_GHOST_JIM_BRIGHT

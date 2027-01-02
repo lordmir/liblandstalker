@@ -1,5 +1,5 @@
 Index: 9
-Name: PlayerRow30NoPlayback
+Name: PlayerJustInsideMassan
 Test:
   - player: {y: 0x30}
   - playback: {word: 0x0000}

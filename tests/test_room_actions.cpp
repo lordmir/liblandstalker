@@ -797,7 +797,7 @@ TEST_F(RoomActionDisassembly, ValueEditsAreWrittenInPlace)
     }
     ASSERT_EQ(changed.size(), 4u);
     EXPECT_TRUE(Contains(changed[0], "#ROOM_SWAMP_SHRINE_BOSS_ENTRANCE") || Contains(changed[0], "#$1D")) << changed[0];
-    EXPECT_TRUE(Contains(changed[1], "TestFlag\tFLAG_SWAMP_SHRINE_BOSS_DEAD")) << changed[1];
+    EXPECT_TRUE(Contains(changed[1], "TestFlag\tFLAG_SWAMP_SHRINE_FARA_RESCUED")) << changed[1];
     EXPECT_TRUE(Contains(changed[2], "move.w\t#$2021,d1")) << changed[2];
     EXPECT_TRUE(Contains(changed[3], "move.w\t#10,d7")) << changed[3];
 }
@@ -858,7 +858,7 @@ TEST_F(RoomActionDisassembly, NewEntriesAndRefusals)
     const auto written = R::WriteAsm(d.files, list, d.defines);
     EXPECT_EQ(R::ReadAsm(written, d.defines), list);
     EXPECT_TRUE(Contains(written.first, "\tbra.w\tEndCustomRoomAction\n\n_Next_2:\n\t\tcmpi.w\t#$64,(g_CurrentRoom).l\n\t\tbne.w\t_Next2\n"
-        "\t\tTestFlag\tFLAG_LITHOGRAPH_PROGRESS_20\n\t\tbeq.w\t_Done\n\t\tbclr\t#SF_HIDDEN,(Sprite4_StateFlags).l\n\t\tbra.w\t_Done\n\n_Next2:\n"))
+        "\t\tTestFlag\tFLAG_THIEVES_JOB_ACCEPTED\n\t\tbeq.w\t_Done\n\t\tbclr\t#SF_HIDDEN,(Sprite4_StateFlags).l\n\t\tbra.w\t_Done\n\n_Next2:\n"))
         << written.first;
     EXPECT_TRUE(Contains(written.second, "(g_OriginalRoom).l")) << written.second;
     // Refused, naming the entry

@@ -1,6 +1,7 @@
 #include <landstalker/main/AssetImport.h>
 #include <landstalker/main/GameData.h>
 #include <landstalker/main/Rom.h>
+#include <landstalker/main/RomLabels.h>
 #include <landstalker/3d_maps/RoomToYaml.h>
 #include <landstalker/audio/AudioTablesYaml.h>
 #include <landstalker/audio/InstrumentParamsYaml.h>
@@ -210,9 +211,9 @@ public:
             });
     }
 
-    void PaletteFile(const std::shared_ptr<PaletteEntry>& entry)
+    void PaletteFile(const std::shared_ptr<PaletteEntry>& entry, const std::string& name = "")
     {
-        const auto path = "graphics/palettes/" + entry->GetName() + ".yaml";
+        const auto path = "graphics/palettes/" + (name.empty() ? entry->GetName() : name) + ".yaml";
         ApplyText(path, [&](const std::string& text) {
             const auto node = YAML::Load(text);
             const auto slots = node["slots"].as<std::vector<unsigned>>();
@@ -255,6 +256,8 @@ public:
         auto sd = game.GetStringData();
         auto sp = game.GetSpriteData();
         for (const auto& entry : rd->GetRoomPalettes()) PaletteFile(entry);
+        for (const auto& entry : rd->GetMiscPalette(RoomData::MiscPaletteType::LANTERN))
+            PaletteFile(entry, RomLabels::Rooms::PALETTE_LANTERN);
         for (const auto& [name, entry] : gd->GetAllPalettes()) PaletteFile(entry);
         for (unsigned i = 0; i < sp->GetLoPaletteCount(); ++i) PaletteFile(sp->GetLoPalette(i));
         for (unsigned i = 0; i < sp->GetHiPaletteCount(); ++i) PaletteFile(sp->GetHiPalette(i));
@@ -390,6 +393,7 @@ public:
         Rules("state/new_game.yaml", [&](const auto& t, auto e) { return rd->ApplyNewGameRulesYaml(t, e); });
         Rules("sound/room_music.yaml", [&](const auto& t, auto e) { return rd->ApplyRoomMusicYaml(t, e); });
         Rules("rooms/room_effects.yaml", [&](const auto& t, auto e) { return rd->ApplyRoomEffectsYaml(t, e); });
+        Rules("rooms/room_palettes.yaml", [&](const auto& t, auto e) { return rd->ApplyRoomPaletteRulesYaml(t, e); });
         Apply("entities/inventory.bin", [&](const Bytes& data) {
             if (data.size() != sp->GetInventoryItems().size()) throw std::runtime_error("Inventory size mismatch");
             sp->SetInventoryItems(data);

@@ -1,5 +1,5 @@
 Index: 5
-Name: Sprite8DefeatedOrFlag
+Name: SwampOrcChallengePart3Done
 Test:
   any:
     - entity: {slot: 7, hostile: false}

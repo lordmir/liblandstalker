@@ -87,29 +87,54 @@ static ByteVector EncodeTreeWarp(const std::vector<TreeWarpFlag>& data)
     return ret;
 }
 
-static std::map<uint16_t, uint16_t> DecodeToMap(const ByteVector& data)
+// A room/flag table (the Life Stock and lantern flags): the map, and in order its rooms as the table
+// has them
+static std::map<uint16_t, uint16_t> DecodeToMap(const ByteVector& data, std::vector<uint16_t>& order)
 {
     std::map<uint16_t, uint16_t> map;
+    order.clear();
     assert(data.size() % (sizeof(uint16_t) * 2) == 2);
     for (std::size_t i = 0; i < data.size() && data[i] != 0xFF; i += 4)
     {
         uint16_t room = (data[i] << 8) | data[i + 1];
         uint16_t flag = (data[i + 2] << 3) | (data[i + 3] & 0x07);
-        map.insert({ room, flag });
+        if (map.insert({ room, flag }).second)
+        {
+            order.push_back(room);
+        }
     }
     return map;
 }
 
-static ByteVector EncodeFromMap(const std::map<uint16_t, uint16_t>& data)
+// The table: the rooms in order's order first (those still in data), then any others, by room. So
+// an unchanged table is written as it was read, and an edit changes only its own entry.
+static ByteVector EncodeFromMap(const std::map<uint16_t, uint16_t>& data, const std::vector<uint16_t>& order)
 {
     ByteVector ret;
     ret.reserve(data.size() * 4 + 2);
+    std::vector<uint16_t> rooms;
+    std::set<uint16_t> placed;
+    for (const uint16_t room : order)
+    {
+        if (data.count(room) > 0 && placed.insert(room).second)
+        {
+            rooms.push_back(room);
+        }
+    }
     for (const auto& e : data)
     {
-        ret.push_back(e.first >> 8);
-        ret.push_back(e.first & 0xFF);
-        ret.push_back((e.second >> 3) & 0xFF);
-        ret.push_back(e.second & 0x07);
+        if (placed.count(e.first) == 0)
+        {
+            rooms.push_back(e.first);
+        }
+    }
+    for (const uint16_t room : rooms)
+    {
+        const uint16_t flag = data.at(room);
+        ret.push_back(room >> 8);
+        ret.push_back(room & 0xFF);
+        ret.push_back((flag >> 3) & 0xFF);
+        ret.push_back(flag & 0x07);
     }
     ret.push_back(0xFF);
     ret.push_back(0xFF);
@@ -215,6 +240,7 @@ RoomData::RoomData(const std::filesystem::path& asm_file)
     AsmLoadGameState();
     AsmLoadRoomMusic();
     AsmLoadTileSwapRules();
+    AsmLoadRoomPaletteRules();
     AsmCheckRoomTransitionCode();
     CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
@@ -269,6 +295,7 @@ RoomData::RoomData(const Rom& rom)
     RomLoadGameState(rom);
     RomLoadRoomMusic(rom);
     RomLoadTileSwapRules(rom);
+    RomLoadRoomPaletteRules(rom);
     RomCheckRoomTransitionCode(rom);
     CheckRoomPalettes();
     UpdateTilesetRecommendedPalettes();
@@ -378,6 +405,10 @@ bool RoomData::Save(const std::filesystem::path& dir)
     {
         throw std::runtime_error(std::string("Unable to save room music to \'") + RomLabels::Rooms::ROOM_MUSIC_CODE_FILE +
             "\' and \'" + RomLabels::Rooms::WARP_PAD_CODE_FILE + '\'');
+    }
+    if (!AsmSaveRoomPaletteRules(dir))
+    {
+        throw std::runtime_error(std::string("Unable to save the room palette rules to \'") + RomLabels::Rooms::ROOM_MUSIC_CODE_FILE + '\'');
     }
     if (!AsmSaveGameState(dir))
     {
@@ -536,6 +567,10 @@ bool RoomData::HasBeenModified() const
     {
         return true;
     }
+    if (m_room_palette_rules != m_room_palette_rules_orig)
+    {
+        return true;
+    }
     if (m_game_state_rules != m_game_state_rules_orig || m_new_game_rules != m_new_game_rules_orig)
     {
         return true;
@@ -594,6 +629,10 @@ void RoomData::RefreshPendingWrites(const Rom& rom)
     if (!RomPrepareInjectRoomMusic(rom))
     {
         throw std::runtime_error(std::string("Unable to prepare room music for ROM injection"));
+    }
+    if (!RomPrepareInjectRoomPaletteRules(rom))
+    {
+        throw std::runtime_error(std::string("Unable to prepare the room palette rules for ROM injection"));
     }
     if (!RomPrepareInjectGameState(rom))
     {
@@ -1045,6 +1084,18 @@ void RoomData::RemapRooms(const RoomIndexMap& mapping)
     RemapRoomValues(mapping, m_big_tree_list);
     RemapRoomKeys(mapping, m_lifestock_sold_flags);
     RemapRoomKeys(mapping, m_lantern_flag_list);
+    for (auto* order : { &m_lifestock_sold_flag_order, &m_lantern_flag_order })
+    {
+        std::vector<uint16_t> remapped;
+        for (const uint16_t room : *order)
+        {
+            if (!IsRoomDeleted(mapping, room))
+            {
+                remapped.push_back(RemapRoom(mapping, room));
+            }
+        }
+        order->swap(remapped);
+    }
     // Each effect follows its room, and is switched off if the room is deleted.
     if (auto& p = m_room_effects.palette_animation)
     {
@@ -2649,6 +2700,7 @@ void RoomData::CommitAllChanges()
     m_lantern_flag_list_orig = m_lantern_flag_list;
     m_room_effects_orig = m_room_effects;
     m_room_music_orig = m_room_music;
+    m_room_palette_rules_orig = m_room_palette_rules;
     m_game_state_rules_orig = m_game_state_rules;
     m_new_game_rules_orig = m_new_game_rules;
     m_pending_writes.clear();
@@ -3191,9 +3243,9 @@ bool RoomData::AsmLoadGfxSwapData()
 bool RoomData::AsmLoadMiscData()
 {
     m_shop_list = DecodeToSet(ReadBytes(GetBasePath() / m_shop_table_data_filename), true);
-    m_lifestock_sold_flags = DecodeToMap(ReadBytes(GetBasePath() / m_lifestock_sold_flag_data_filename));
+    m_lifestock_sold_flags = DecodeToMap(ReadBytes(GetBasePath() / m_lifestock_sold_flag_data_filename), m_lifestock_sold_flag_order);
     m_big_tree_list = DecodeToSet(ReadBytes(GetBasePath() / m_bigtree_data_filename), false);
-    m_lantern_flag_list = DecodeToMap(ReadBytes(GetBasePath() / m_lantern_flag_data_filename));
+    m_lantern_flag_list = DecodeToMap(ReadBytes(GetBasePath() / m_lantern_flag_data_filename), m_lantern_flag_order);
 
     m_shop_list_orig = m_shop_list;
     m_lifestock_sold_flags_orig = m_lifestock_sold_flags;
@@ -3566,9 +3618,9 @@ bool RoomData::RomLoadMiscData(const Rom& rom)
     auto trees_bytes = rom.read_array<uint8_t>(trees_begin, trees_end - trees_begin);
     auto lantern_bytes = rom.read_array<uint8_t>(lantern_begin, lantern_end - lantern_begin);
     m_shop_list = DecodeToSet(shops_bytes, true);
-    m_lifestock_sold_flags = DecodeToMap(lifestock_bytes);
+    m_lifestock_sold_flags = DecodeToMap(lifestock_bytes, m_lifestock_sold_flag_order);
     m_big_tree_list = DecodeToSet(trees_bytes, false);
-    m_lantern_flag_list = DecodeToMap(lantern_bytes);
+    m_lantern_flag_list = DecodeToMap(lantern_bytes, m_lantern_flag_order);
     
     m_shop_list_orig = m_shop_list;
     m_lifestock_sold_flags_orig = m_lifestock_sold_flags;
@@ -3912,9 +3964,9 @@ bool RoomData::AsmSaveGfxSwapData(const std::filesystem::path& dir)
 bool RoomData::AsmSaveMiscData(const std::filesystem::path& dir)
 {
     WriteBytes(EncodeFromSet(m_shop_list, true), dir / m_shop_table_data_filename);
-    WriteBytes(EncodeFromMap(m_lifestock_sold_flags), dir / m_lifestock_sold_flag_data_filename);
+    WriteBytes(EncodeFromMap(m_lifestock_sold_flags, m_lifestock_sold_flag_order), dir / m_lifestock_sold_flag_data_filename);
     WriteBytes(EncodeFromSet(m_big_tree_list, false), dir / m_bigtree_data_filename);
-    WriteBytes(EncodeFromMap(m_lantern_flag_list), dir / m_lantern_flag_data_filename);
+    WriteBytes(EncodeFromMap(m_lantern_flag_list, m_lantern_flag_order), dir / m_lantern_flag_data_filename);
     return true;
 }
 
@@ -4217,9 +4269,9 @@ bool RoomData::RomPrepareInjectMiscData(const Rom& rom)
         }
     }
     auto shop_bytes = std::make_shared<ByteVector>(EncodeFromSet(m_shop_list, true));
-    auto lifestock_bytes = std::make_shared<ByteVector>(EncodeFromMap(m_lifestock_sold_flags));
+    auto lifestock_bytes = std::make_shared<ByteVector>(EncodeFromMap(m_lifestock_sold_flags, m_lifestock_sold_flag_order));
     auto tree_bytes = std::make_shared<ByteVector>(EncodeFromSet(m_big_tree_list, false));
-    auto lantern_bytes = std::make_shared<ByteVector>(EncodeFromMap(m_lantern_flag_list));
+    auto lantern_bytes = std::make_shared<ByteVector>(EncodeFromMap(m_lantern_flag_list, m_lantern_flag_order));
     uint32_t shops_begin = rom.get_section(RomLabels::Rooms::SHOP_LIST_SECTION).begin;
     uint32_t lifestock_begin = rom.get_section(RomLabels::Rooms::LIFESTOCK_SOLD_FLAGS_SECTION).begin;
     uint32_t trees_begin = rom.get_section(RomLabels::Rooms::BIG_TREE_LOCATIONS_SECTION).begin;
@@ -7716,6 +7768,281 @@ void RoomData::AsmLoadTileSwapRules()
         m_tile_swap_rules.reset();
         m_tile_swap_rules_error = e.what();
     }
+}
+
+namespace {
+
+// SetRoomPal (mapload.asm), whole, as every release has it: the lit palette's lea ({lit}, its
+// displacement: the disassembly's names LabrynthLitPal) and colour 1's move.w; the rest the code
+// the engine models (colours 2-14 from the lit palette when CheckIfRoomIsLit carries, else the room
+// palette; 0 and 15 cleared)
+const CodeShape::Shape& SetRoomPalShape()
+{
+    namespace L = RomLabels::Rooms;
+    static const CodeShape::Shape shape{ L::SET_ROOM_PAL_ROUTINE, L::ROOM_MUSIC_CODE_FILE, L::SET_ROOM_PAL_CODE, {
+        { "6100 ????",                   "bsr.w",   { "CheckIfRoomIsLit" } },
+        { "41fa {lit:w}",                "lea",     { L::PALETTE_LANTERN + "(pc)", "a0" } },
+        { "6408",                        "bcc.s",   { "*" } },
+        { "13c4 00ff 112f",              "move.b",  { "d4", "(g_CurPalIdx).l" } },
+        { "601a",                        "bra.s",   { "*" } },
+        { "b839 00ff 112f",              "cmp.b",   { "(g_CurPalIdx).l", "d4" } },
+        { "6734",                        "beq.s",   { "*" } },
+        { "13c4 00ff 112f",              "move.b",  { "d4", "(g_CurPalIdx).l" } },
+        { "2079 ???? ????",              "movea.l", { "(RoomPalPtr).l", "a0" } },
+        { "c8fc 001a",                   "mulu.w",  { "#26", "d4" } },
+        { "d1c4",                        "adda.l",  { "d4", "a0" } },
+        { "43f9 00ff 0084",              "lea",     { "((g_Pal0Base+4)).l", "a1" } },
+        { "303c 000c",                   "move.w",  { "#$C", "d0" } },
+        { "6100 ????",                   "bsr.w",   { "WordCopy" } },
+        { "4279 00ff 0080",              "clr.w",   { "(g_Pal0Base).l" } },
+        { "33fc {colour1:w} 00ff 0082",  "move.w",  { "#{colour1}", "(g_Pal0Base+2).l" } },
+        { "4279 00ff 009e",              "clr.w",   { "(g_Pal0Base+$1E).l" } },
+        { "4e75",                        "rts",     {} },
+    }, {} };
+    return shape;
+}
+
+constexpr const char* ROOM_PALETTES_LIT_KEY = "lit_palette";
+constexpr const char* ROOM_PALETTES_FIXED_KEY = "fixed_colours";
+
+std::optional<std::string> RoomPaletteColourProblem(int64_t colour)
+{
+    if (colour < 0 || colour > 0xEEE || (colour & ~0xEEE) != 0)
+    {
+        return StrPrintf("fixed_colours' colour 1 (0x%llX) isn't a Mega Drive colour (0BGR, each of 0x0 to 0xE, even)",
+            static_cast<long long>(colour));
+    }
+    return std::nullopt;
+}
+
+RoomData::RoomPaletteRules MakeRoomPaletteRules(const CodeShape::Values& values)
+{
+    RoomData::RoomPaletteRules rules;
+    if (const auto problem = RoomPaletteColourProblem(values.at("colour1")))
+    {
+        throw std::runtime_error(RomLabels::Rooms::SET_ROOM_PAL_ROUTINE + "'s " + *problem);
+    }
+    rules.colour1 = static_cast<uint16_t>(values.at("colour1"));
+    return rules;
+}
+
+} // namespace
+
+const std::optional<RoomData::RoomPaletteRules>& RoomData::GetRoomPaletteRules() const
+{
+    return m_room_palette_rules;
+}
+
+const std::string& RoomData::GetRoomPaletteRulesError() const
+{
+    return m_room_palette_rules_error;
+}
+
+std::string RoomData::GetRoomPaletteRulesYaml() const
+{
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    if (m_room_palette_rules)
+    {
+        out << YAML::Key << ROOM_PALETTES_LIT_KEY << YAML::Value << RomLabels::Rooms::PALETTE_LANTERN;
+        out << YAML::Comment("read-only: graphics/palettes/" + RomLabels::Rooms::PALETTE_LANTERN + ".yaml (slots 2-14), a room's "
+            "in place of its room_palette while its lantern_flag (rooms/RoomNNN.yaml) is set");
+        out << YAML::Key << ROOM_PALETTES_FIXED_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
+        out << YAML::Key << 0 << YAML::Value << "0x000";
+        out << YAML::Key << 1 << YAML::Value << StrPrintf("0x%03X", m_room_palette_rules->colour1);
+        out << YAML::Key << 15 << YAML::Value << "0x000";
+        out << YAML::EndMap;
+        out << YAML::Comment("every room palette's: 0 and 15 read-only (clr.w); 1 is move.w #$0CCC's operand");
+    }
+    out << YAML::EndMap;
+    return std::string(out.c_str()) + "\n";
+}
+
+bool RoomData::ApplyRoomPaletteRulesYaml(const std::string& yaml, std::string* error)
+{
+    const auto fail = [&](const std::string& reason)
+    {
+        if (error)
+        {
+            *error = reason;
+        }
+        Debug("Room palette rules not applied: " + reason);
+        return false;
+    };
+    std::optional<RoomPaletteRules> rules;
+    try
+    {
+        const YAML::Node root = YAML::Load(yaml);
+        if (!root.IsNull() && !root.IsMap())
+        {
+            return fail("The room palette rules must be a map.");
+        }
+        if (root.size() > 0)
+        {
+            const std::vector<std::string> keys = { ROOM_PALETTES_LIT_KEY, ROOM_PALETTES_FIXED_KEY };
+            std::set<std::string> seen;
+            for (const auto& entry : root)
+            {
+                const auto key = entry.first.as<std::string>();
+                if (std::find(keys.cbegin(), keys.cend(), key) == keys.cend())
+                {
+                    return fail("The room palette rules have an unknown key '" + key + "'.");
+                }
+                if (!seen.insert(key).second)
+                {
+                    return fail("The room palette rules have '" + key + "' twice.");
+                }
+            }
+            for (const auto& key : keys)
+            {
+                if (!root[key])
+                {
+                    return fail("The room palette rules lack '" + key + "'.");
+                }
+            }
+            const auto& lit = root[ROOM_PALETTES_LIT_KEY];
+            if (!lit.IsScalar() || lit.as<std::string>() != RomLabels::Rooms::PALETTE_LANTERN)
+            {
+                return fail(std::string(ROOM_PALETTES_LIT_KEY) + " is read-only: " + RomLabels::Rooms::PALETTE_LANTERN +
+                    " (SetRoomPal's lea; its colours are graphics/palettes/" + RomLabels::Rooms::PALETTE_LANTERN + ".yaml).");
+            }
+            const auto& fixed = root[ROOM_PALETTES_FIXED_KEY];
+            if (!fixed.IsMap())
+            {
+                return fail(std::string(ROOM_PALETTES_FIXED_KEY) + " must map colours 0, 1 and 15 to their values.");
+            }
+            std::map<int, int> colours;
+            for (const auto& entry : fixed)
+            {
+                int slot = -1;
+                int value = -1;
+                if (!YAML::convert<int>::decode(entry.first, slot) || !entry.second.IsScalar() ||
+                    !YAML::convert<int>::decode(entry.second, value) || !colours.insert({ slot, value }).second)
+                {
+                    return fail(std::string(ROOM_PALETTES_FIXED_KEY) + " must map colours 0, 1 and 15, once each, to numbers.");
+                }
+            }
+            if (colours.size() != 3 || colours.count(0) == 0 || colours.count(1) == 0 || colours.count(15) == 0)
+            {
+                return fail(std::string(ROOM_PALETTES_FIXED_KEY) + " must give colours 0, 1 and 15: SetRoomPal sets those.");
+            }
+            if (colours.at(0) != 0 || colours.at(15) != 0)
+            {
+                return fail(std::string(ROOM_PALETTES_FIXED_KEY) + "' colours 0 and 15 are read-only: SetRoomPal clears them (clr.w).");
+            }
+            if (const auto problem = RoomPaletteColourProblem(colours.at(1)))
+            {
+                return fail(*problem + ".");
+            }
+            rules = RoomPaletteRules{ static_cast<uint16_t>(colours.at(1)) };
+        }
+    }
+    catch (const std::exception& e)
+    {
+        return fail(e.what());
+    }
+    if (rules.has_value() != m_room_palette_rules_orig.has_value())
+    {
+        return fail(rules ? "SetRoomPal wasn't recognised (" + m_room_palette_rules_error + "), so its rules can't be set."
+                          : std::string("The room palette rules can't be removed: SetRoomPal always sets them."));
+    }
+    m_room_palette_rules = rules;
+    return true;
+}
+
+void RoomData::RomLoadRoomPaletteRules(const Rom& rom)
+{
+    m_room_palette_rules.reset();
+    m_room_palette_rules_error.clear();
+    try
+    {
+        const auto values = CodeShape::ReadRom(rom, SetRoomPalShape());
+        // The lea (SetRoomPal + 4) reads its displacement's address + the displacement
+        const uint32_t lit = static_cast<uint32_t>(rom.get_section(RomLabels::Rooms::SET_ROOM_PAL_CODE).begin + 6 +
+            static_cast<int16_t>(values.at("lit")));
+        if (lit != rom.get_section(RomLabels::Rooms::PALETTE_LANTERN).begin)
+        {
+            throw std::runtime_error(StrPrintf("%s's lea addresses $%06X, not %s at $%06X", RomLabels::Rooms::SET_ROOM_PAL_ROUTINE.c_str(),
+                lit, RomLabels::Rooms::PALETTE_LANTERN.c_str(), rom.get_section(RomLabels::Rooms::PALETTE_LANTERN).begin));
+        }
+        m_room_palette_rules = MakeRoomPaletteRules(values);
+    }
+    catch (const std::exception& e)
+    {
+        m_room_palette_rules.reset();
+        m_room_palette_rules_error = e.what();
+    }
+    m_room_palette_rules_orig = m_room_palette_rules;
+}
+
+void RoomData::AsmLoadRoomPaletteRules()
+{
+    m_room_palette_rules.reset();
+    m_room_palette_rules_error.clear();
+    try
+    {
+        const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        const auto& shape = SetRoomPalShape();
+        m_room_palette_rules = MakeRoomPaletteRules(CodeShape::ReadAsm(ReadLines(GetBasePath() / shape.file), shape, defines));
+    }
+    catch (const std::exception& e)
+    {
+        m_room_palette_rules.reset();
+        m_room_palette_rules_error = e.what();
+    }
+    m_room_palette_rules_orig = m_room_palette_rules;
+}
+
+bool RoomData::RomPrepareInjectRoomPaletteRules(const Rom& rom)
+{
+    if (!m_room_palette_rules_orig || !m_room_palette_rules)
+    {
+        return !m_room_palette_rules;
+    }
+    if (m_room_palette_rules == m_room_palette_rules_orig)
+    {
+        return true;
+    }
+    // Colour 1's operand only, into the code the rules were read from
+    try
+    {
+        const auto& shape = SetRoomPalShape();
+        const auto orig = CodeShape::ReadRom(rom, shape);
+        auto values = orig;
+        values["colour1"] = m_room_palette_rules->colour1;
+        for (const auto& [address, bytes] : CodeShape::EncodeRomOperands(rom, shape, values, &orig))
+        {
+            m_pending_writes.push_back({ StrPrintf("%s@%06X", RomLabels::Rooms::SET_ROOM_PAL_CODE.c_str(), address),
+                std::make_shared<ByteVector>(bytes.cbegin(), bytes.cend()) });
+        }
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+    return true;
+}
+
+bool RoomData::AsmSaveRoomPaletteRules(const std::filesystem::path& dir)
+{
+    if (!m_room_palette_rules_orig || !m_room_palette_rules)
+    {
+        return !m_room_palette_rules;
+    }
+    try
+    {
+        const auto defines = AsmFile::LoadDefines(GetAsmFilename(), GetBasePath(), RomLabels::DEFINES_SECTION);
+        const auto& shape = SetRoomPalShape();
+        return CodeShape::PatchAsmFile(dir, GetBasePath(), shape.file, m_room_palette_rules == m_room_palette_rules_orig,
+            [&](std::vector<std::string>& lines)
+            {
+                return CodeShape::WriteAsm(lines, shape, { { "colour1", m_room_palette_rules->colour1 } }, defines);
+            });
+    }
+    catch (const std::exception&)
+    {
+    }
+    return false;
 }
 
 namespace {

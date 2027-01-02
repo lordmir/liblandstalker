@@ -1,5 +1,5 @@
 Index: 56
-Name: CryptRoom7Phase
+Name: CryptSkeleton1KilledFirst
 Test:
   - entity: {slot: 0, hostile: false}
   - entities: {slots: [1, 2, 3], all: {hostile: true}}

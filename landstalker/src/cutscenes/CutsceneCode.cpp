@@ -2801,6 +2801,11 @@ std::optional<int64_t> Symbol(const std::string& name)
     return BakedSymbol(name);
 }
 
+std::optional<std::string> EntityFieldAt(int64_t offset)
+{
+    return FieldName(offset);
+}
+
 std::vector<std::string> GetTemplateNames()
 {
     std::vector<std::string> out;

@@ -1,5 +1,5 @@
 Index: 23
-Name: PlaybackDownRightUnlessFlag
+Name: LeavingBeforeLithographSeen
 Test:
   - playback: {input: 0x0A}
-  - flags: {clear: [0x021]}  # THIEVES_HIDEOUT_DONE
+  - flags: {clear: [0x021]}  # LITHOGRAPH_SEEN

@@ -6924,6 +6924,7 @@ std::string SpriteData::GetPhysicsRulesYaml() const
 		out << YAML::Key << PHYSICS_SOUND_KEY << YAML::Value << YAML::Hex << static_cast<int>(r.statue_sound);
 		out << YAML::EndMap;
 		CombatCode::EmitFloorDamageYaml(out, r);
+		CombatCode::EmitFloorIceYaml(out, r);
 		out << YAML::EndMap;
 		out << YAML::Key << PHYSICS_ARRIVAL_KEY << YAML::Value << YAML::Flow << YAML::BeginMap;
 		out << YAML::Key << PHYSICS_PIT_DROP_KEY << YAML::Value << static_cast<int>(r.arrival.pit_drop);
@@ -7008,9 +7009,10 @@ bool SpriteData::ApplyPhysicsRulesYaml(const std::string& yaml, std::string* err
 			}
 			const auto& floors = root[PHYSICS_FLOORS_KEY];
 			CheckPhysicsYamlKeys(floors, PHYSICS_FLOORS_KEY, { PHYSICS_NOLE_STAIRCASE_KEY, PHYSICS_GODDESS_STATUE_KEY,
-				CombatCode::FloorDamageKey() });
+				CombatCode::FloorDamageKey(), CombatCode::FloorIceKey() });
 			CombatCode::ReadFloorDamageYaml(floors[CombatCode::FloorDamageKey()], r, CheckPhysicsYamlKeys, ReadPhysicsYamlByte,
 				ReadPhysicsYamlWord);
+			CombatCode::ReadFloorIceYaml(floors[CombatCode::FloorIceKey()], r, CheckPhysicsYamlKeys, ReadPhysicsYamlByte);
 			const auto& staircase = floors[PHYSICS_NOLE_STAIRCASE_KEY];
 			const std::string staircase_at = in(PHYSICS_FLOORS_KEY, PHYSICS_NOLE_STAIRCASE_KEY);
 			CheckPhysicsYamlKeys(staircase, staircase_at, { PHYSICS_UP_KEY, PHYSICS_DOWN_KEY });
@@ -10322,12 +10324,11 @@ const CodeShape::Shape& FloorDoorShape()
 	return shape;
 }
 
-// HandleIceNE..NW (way NE, SE, SW or NW), each whole: only while no playback runs (tst.w)
+// HandleIceNE..NW (way NE, SE, SW or NW), from the tst.w: only while no playback runs. The boots
+// test before it is the physics rules' (floors.ice: CombatCode's IceBootsShape), a region of its own.
 CodeShape::Shape IceShape(const std::string& way, const std::string& address)
 {
 	return CodeShape::Shape{ "HandleIce" + way, RomLabels::Sprites::PLAYBACK_FLOOR_CODE_FILE, address, {
-		{ "0c39 0008 00ff 1150", "cmpi.b", { "#ITM_SNOWSPIKES", "(g_EquippedBoots).l" } },
-		{ "67??",                "beq.s",  { "_ice" + way + "Done" } },
 		{ "4a79 00ff 12de",      "tst.w",  { "(g_ControllerPlayback).l" } },
 		{ "66??",                "bne.s",  { "_ice" + way + "Done" } },
 		{ "103c {ice:b}",        "move.b", { "#{ice}", "d0" } },

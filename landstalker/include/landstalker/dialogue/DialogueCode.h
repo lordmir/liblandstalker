@@ -66,8 +66,8 @@ struct AsmPaths
     std::string prompts = "code/text/textprompts.asm";
     std::string string_print = "code/text/stringprint.asm";
     std::string textbox = "code/text/textbox.asm";
-    std::string glyph_render = "code/text/glyphrender.asm";
     std::string shop_pricing = "code/scripthandling/shops/shoppricing.asm";
+    std::string visual_fx = "code/scripthandling/script_visualfx.asm"; // SpellBook, CurePaletteEffect (Rules::spell_book, cure_palette)
     std::string articles;                                     // binary; FR and DE only (empty: none)
     std::string found_offsets;                                // binary words; FR and DE only
     std::string use_offsets;                                  // binary words; FR and DE only

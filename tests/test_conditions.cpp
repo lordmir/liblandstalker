@@ -537,7 +537,7 @@ TEST_F(ConditionRoms, WriteBackRefusesWhatTheCodeCantHold)
         const Rom shared = Patched(rom, entry, { 0x60, 0x00, static_cast<uint8_t>((disp >> 8) & 0xFF), static_cast<uint8_t>(disp & 0xFF) });
         auto read = C::ReadRom(shared);
         EXPECT_EQ(C::Normalise(read.at(0x13)).cases, C::Normalise(read.at(0x46)).cases);
-        read[0x46] = C::FromYaml("Index: 70\nName: PlayerInJewelBox\nTest:\n  player: {x: [0x30, 0x32], y: [0x1B, 0x1D]}\n");
+        read[0x46] = C::FromYaml("Index: 70\nName: PlayerAtMirJewelChests\nTest:\n  player: {x: [0x30, 0x32], y: [0x1B, 0x1D]}\n");
         const std::string why = EncodeRefusal(shared, read);
         EXPECT_TRUE(Contains(why, "shared")) << why;
         std::cout << "[          ] shared: " << why << "\n";
@@ -666,8 +666,8 @@ TEST_F(ConditionRoms, ScriptDataRenameIsALabel)
     };
     std::string error;
     // A name another label holds is refused, changing nothing
-    EXPECT_FALSE(sd.ApplyConditionsYaml(named("PlayerAt1C14"), &error));
-    EXPECT_TRUE(Contains(error, "PlayerAt1C14")) << error;
+    EXPECT_FALSE(sd.ApplyConditionsYaml(named("PlayerAtCryptRaisedPathEnd"), &error));
+    EXPECT_TRUE(Contains(error, "PlayerAtCryptRaisedPathEnd")) << error;
     EXPECT_EQ(C::GetDefaultName(30), "NothingStandsOnMe_2");
     EXPECT_EQ(sd.GetConditions()->at(30).name, "NothingStandsOnMe_2");
     // The rename

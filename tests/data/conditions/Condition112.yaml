@@ -1,4 +1,4 @@
 Index: 112
-Name: PlayerAt201DFacingNW
+Name: PlayerFacingTibor
 Test:
   player: {cell: [0x20, 0x1D], facing: NW}

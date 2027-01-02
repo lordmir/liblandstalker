@@ -1,4 +1,4 @@
 Index: 93
-Name: PlayerAt1816
+Name: PlayerAtUnderpassEastSideVine
 Test:
   player: {cell: [0x18, 0x16]}

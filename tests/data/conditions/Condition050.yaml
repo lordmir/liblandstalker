@@ -1,4 +1,4 @@
 Index: 50
-Name: Sprite3NotHostile
+Name: CryptBubble3Killed
 Test:
   entity: {slot: 2, hostile: false}

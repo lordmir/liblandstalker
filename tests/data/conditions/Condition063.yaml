@@ -1,4 +1,4 @@
 Index: 63
-Name: PlayerZ20Floor20
+Name: PlayerOnGiantsRoomFirstStep
 Test:
   player: {z: 0x20, floor: 0x20}

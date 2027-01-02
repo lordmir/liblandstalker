@@ -1,4 +1,4 @@
 Index: 64
-Name: PlayerX17YAtMost15
+Name: PlayerNearMirTowerLockedDoor
 Test:
   player: {x: 0x17, y: {max: 0x15}}

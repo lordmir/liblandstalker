@@ -1,5 +1,5 @@
 Index: 26
-Name: PlayerX24KaylaMusic
+Name: PlayerAtKaylaRaftScene
 Test:
   player: {x: 0x24}
 Then:

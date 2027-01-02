@@ -942,19 +942,34 @@ public:
 		// The damage floors (floortypes.asm): standing on the floor of type floor (the
 		// FloorTypeDispatch entry that branches to its handler; read-only), with no hurt timer
 		// running, queues a hit of strength (_floorDamage: g_PlayerPendingHit $80,
-		// Player_AttackStrength), unless the boots equipped are item blocked_by. HandleFloorSpikes
+		// Player_AttackStrength), unless the boots equipped are item blocked_by (its handler's
+		// cmpi.b #blocked_by,(g_EquippedBoots).l: a byte compare, 0 included). HandleFloorSpikes
 		// runs on into HandleFloorSwamp, so the spikes' strength is the swamp's operand (the two
-		// must be equal), and nothing blocks the swamp's (its blocked_by is 0).
+		// must be equal), and the swamp's code has no compare: its blocked_by is nullopt (and
+		// the spikes' and the lava's can't be).
 		struct FloorDamage
 		{
 			uint8_t floor = 0;
 			uint16_t strength = 0;
-			uint8_t blocked_by = 0;
+			std::optional<uint8_t> blocked_by;
 			bool operator==(const FloorDamage& rhs) const = default;
 		};
 		FloorDamage spikes_damage;
 		FloorDamage swamp_damage;
 		FloorDamage lava_damage;
+
+		// The ice floors (HandleIceNE, SE, SW and NW, floortypes.asm), in that order: on a cell
+		// of the floor type floor (FloorTypeDispatch's entry; read-only), unless the boots
+		// equipped are item blocked_by (cmpi.b #blocked_by,(g_EquippedBoots).l, as the damage
+		// floors': each handler has one, so it can't be nullopt), the slide the input playback's
+		// uses.ice names for the way starts (when no playback runs; see GetInputPlaybackUses).
+		struct IceFloor
+		{
+			uint8_t floor = 0;
+			std::optional<uint8_t> blocked_by;
+			bool operator==(const IceFloor& rhs) const = default;
+		};
+		std::array<IceFloor, 4> ice;
 
 		bool operator==(const PhysicsRules& rhs) const = default;
 	};

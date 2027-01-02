@@ -21,9 +21,9 @@ namespace Landstalker {
 //     - original_room: Room630  # Mercator/Center/630 ...
 //       continue: true
 //       do:
-//         - clear_flag: 0x14B  # CASINO_CORRIDOR_DONE
+//         - clear_flag: 0x14B  # MERCATOR_CASINO_ADMITTED
 //     - room: Room601  # Gumi/601 ...
-//       if: {flags: {clear: [0x012]}}  # GUMI_RITES_DONE
+//       if: {flags: {clear: [0x012]}}  # MASSAN_FARA_KIDNAPPED
 //       then:
 //         - end_list: 2
 //     - tree_warp_clearing: {music: 0x1D, flag: 0x127, scan: 15}

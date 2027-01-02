@@ -1,4 +1,4 @@
 Index: 19
-Name: PlayerYAtMost20
+Name: PlayerAshoreAtHideoutRaft
 Test:
   player: {y: {max: 0x20}}

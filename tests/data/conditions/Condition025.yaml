@@ -1,4 +1,4 @@
 Index: 25
-Name: PlayerX2CRow21
+Name: PlayerAtGumiPocketsScene
 Test:
   player: {x: {min: 0x2C}, y: 0x21}

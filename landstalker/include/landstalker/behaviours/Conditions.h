@@ -19,12 +19,12 @@ namespace Landstalker {
 // (entities/behaviours/conditions/Condition<NNN>.yaml, docs/assets_format.md):
 //
 //   Index: 10
-//   Name: GumiRitesSpotA
+//   Name: GumiHillPathHint
 //   Test:
 //     - player: {y: 0x15, sub_y: {max: 6}, facing: NE}
 //     - flags:
-//         set: [0x012]          # GUMI_RITES_DONE
-//         clear: [0x013, 0x014] # ROOM_601, GUMI_DONE
+//         set: [0x012]          # MASSAN_FARA_KIDNAPPED
+//         clear: [0x013, 0x014] # GUMI_HILL_PATH_HINT, GUMI_FARA_TAKEN
 //
 // A condition is a list of cases tried in order: the first whose test holds runs its actions and
 // gives its result; if none does, the condition gives Otherwise. "Test" (+ "Then") is the

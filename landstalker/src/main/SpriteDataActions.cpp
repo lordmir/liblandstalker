@@ -1589,6 +1589,20 @@ const CodeShape::Shape& ShopStairsShape()
 	return shape;
 }
 
+// CheckBell (code/gamelogic/floortypes.asm)
+const CodeShape::Shape& BellShape()
+{
+	static const CodeShape::Shape shape{ "CheckBell", "code/gamelogic/floortypes.asm", L::BELL_CODE, {
+		{ "103c {bell_item:b}",                  "move.b",  { "#{bell_item}", "d0" } },
+		{ "4eb9 0002 2e??",                      "jsr",     { "(j_GetItemQtyAndMaxQty).l" } },
+		{ "4a41",                                "tst.w",   { "d1" } },
+		{ "6b04",                                "bmi.s",   { "_bellDone" } },
+		{ "6100 ????",                           "bsr.w",   { "CheckForLifestock" } },
+		{ "4e75",                                "rts",     {  } },
+	}, { { "bell_item", "ITM_" } } };
+	return shape;
+}
+
 // GetItemShopSellPrice (code/scripthandling/shops/shoppricing.asm)
 const CodeShape::Shape& SellPriceShape()
 {
@@ -2345,6 +2359,10 @@ const std::vector<ActionField>& ActionFields()
 		// GetItemProperties (scriptfuncs_items.asm): the mask of the item id whose properties
 		// (the price) are read
 		{ "shop", "item_mask", One({ S{ ItemPropertiesShape, "item_mask" } }), false },
+		// CheckBell (floortypes.asm), the end of every room change but the warp pads' and Nole's: the
+		// item that, once carried (if none are left too), has CheckForLifestock's scan (the item use's
+		// life_stock_nearby) chime for a Life Stock in the room
+		{ "room_change", "bell_item", One({ S{ BellShape, "bell_item" } }) },
 		// UpdatePlayerSprite: the player with this graphic runs its own animator
 		// (UpdatePlayerSpriteFrame), with any other the sprites' (UpdateSpriteFrame). UpdateSpriteFrame
 		// toggles a hurt sprite's IF_NO_DRAW unless RenderFlags & hurt_flicker_mask (the code's mask)

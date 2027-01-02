@@ -1,5 +1,5 @@
 Index: 39
-Name: KaylaRoomEntry
+Name: PlayerAtKaylaRoomInnerDoor
 Test:
   player: {x: [0x18, 0x19], y: 0x0D}
 Then:

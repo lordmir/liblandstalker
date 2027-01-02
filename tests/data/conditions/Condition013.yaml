@@ -1,4 +1,4 @@
 Index: 13
-Name: PlayerRow22Floor20
+Name: PlayerAtOrcKingHallEntrance
 Test:
   player: {y: 0x22, floor: 0x20}

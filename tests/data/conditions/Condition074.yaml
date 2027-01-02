@@ -1,4 +1,4 @@
 Index: 74
-Name: PlayerRow11
+Name: PlayerEntersMaidCell
 Test:
   player: {y: 0x11}

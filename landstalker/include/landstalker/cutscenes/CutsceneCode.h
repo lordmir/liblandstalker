@@ -71,6 +71,11 @@ std::vector<std::string> GetTemplateNames();
 // The baked value of one of code/include's names (the templates' symbol table)
 std::optional<int64_t> Symbol(const std::string& name);
 
+// The entity struct's field (code/include/structs/entity.inc's name) that starts at this offset,
+// if one does: a byte past a field's start is that field's (the steps' writes, by the bytes they
+// cover)
+std::optional<std::string> EntityFieldAt(int64_t offset);
+
 } // namespace Cutscenes
 } // namespace Landstalker
 

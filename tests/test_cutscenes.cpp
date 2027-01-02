@@ -14,15 +14,20 @@
 #include <landstalker/main/AsmFile.h>
 #include <landstalker/main/Rom.h>
 #include <landstalker/main/RomLabels.h>
+#include <landstalker/main/RoomData.h>
 #include <landstalker/main/ScriptData.h>
+#include <landstalker/main/SpriteData.h>
 #include <landstalker/misc/Labels.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <optional>
 #include <sstream>
 
 using namespace Landstalker;
@@ -198,6 +203,29 @@ TEST(CutsceneYaml, ReadsAndWritesTheSample)
     EXPECT_TRUE(Contains(text, "After: Cutscene005")) << text;
     EXPECT_EQ(C::HelpersFromYaml(text), set.helpers);
     EXPECT_NO_THROW(C::Check(set));
+}
+
+// The entity struct's fields by the offset they start at (EntityFieldAt): the bytes a step's write
+// covers, which the engine's capability check asks for one by one
+TEST(CutsceneCode, EntityFieldsByOffset)
+{
+    EXPECT_EQ(C::EntityFieldAt(0x0A), std::optional<std::string>("AnimCtrl"));
+    EXPECT_EQ(C::EntityFieldAt(0x0B), std::optional<std::string>("SpriteGraphic"));
+    EXPECT_EQ(C::EntityFieldAt(0x3B), std::optional<std::string>("SpriteType"));
+    EXPECT_EQ(C::EntityFieldAt(0x3F), std::optional<std::string>("CurrentSubHealth"));
+    EXPECT_EQ(C::EntityFieldAt(0x6F), std::optional<std::string>("AnimFlags"));
+    EXPECT_EQ(C::EntityFieldAt(0x7E), std::optional<std::string>("MaxHealth"));
+    // Within a word (CentreX's low byte, MaxHealth's) and past the struct: no field starts there
+    EXPECT_EQ(C::EntityFieldAt(0x15), std::nullopt);
+    EXPECT_EQ(C::EntityFieldAt(0x7F), std::nullopt);
+    EXPECT_EQ(C::EntityFieldAt(0x80), std::nullopt);
+    // Each is the symbol's own offset
+    for (const char* name : {"X", "Y", "AnimCtrl", "SpriteGraphic", "AnimFlags", "HitBoxSubZEnd"})
+    {
+        const auto at = C::Symbol(name);
+        ASSERT_TRUE(at.has_value()) << name;
+        EXPECT_EQ(C::EntityFieldAt(*at), std::optional<std::string>(name));
+    }
 }
 
 TEST(CutsceneYaml, ChecksRefuseWhatTheGameCantRun)
@@ -531,8 +559,48 @@ TEST_F(CutsceneDisassembly, ValueEditsAreWrittenInPlace)
     }
 }
 
+// The changes from one ROM image to another, by address, the header's checksum apart
+static std::map<std::size_t, uint8_t> Changes(const std::vector<uint8_t>& from, const std::vector<uint8_t>& to)
+{
+    std::map<std::size_t, uint8_t> changes;
+    for (std::size_t i = 0; i < std::min(from.size(), to.size()); ++i)
+    {
+        if (from[i] != to[i] && i != 0x18E && i != 0x18F)
+        {
+            changes[i] = to[i];
+        }
+    }
+    return changes;
+}
+
+// The player's appearance in the rules: CheckPocketsTransform (state.yaml pockets), the form whose
+// frames are its own (player_actions.yaml own_graphic) and the one not hurt on spikes (combat.yaml
+// skip_anim_ctrl), each given another value
+static void EditAppearance(RoomData& rooms, SpriteData& sprites)
+{
+    const auto replaced = [](std::string text, const std::string& from, const std::string& to) {
+        const auto at = text.find(from);
+        EXPECT_NE(at, std::string::npos) << from;
+        return at == std::string::npos ? text : text.replace(at, from.size(), to);
+    };
+    ASSERT_TRUE(rooms.GetGameStateRules().has_value()) << rooms.GetGameStateRulesError();
+    auto state = *rooms.GetGameStateRules();
+    state.pockets.flag = 0x1FC;
+    state.pockets.form = 0x8142;
+    state.pockets.sprite_type = 0x7B;
+    state.pockets.revert_rooms = { 631, 1, 455 };
+    state.pockets.revert_form = 0x0100;
+    state.pockets.revert_anim_flags = 3;
+    state.pockets.revert_locks_and = 0xFC;
+    EXPECT_TRUE(rooms.SetGameStateRules(state));
+    std::string error;
+    EXPECT_TRUE(sprites.ApplyCombatRulesYaml(replaced(sprites.GetCombatRulesYaml(), "  skip_anim_ctrl: 0x1", "  skip_anim_ctrl: 0x2"), &error)) << error;
+    EXPECT_TRUE(sprites.ApplyPlayerActionRulesYaml(replaced(sprites.GetPlayerActionRulesYaml(), "  own_graphic: 0x0", "  own_graphic: 0x5"), &error)) << error;
+}
+
 // A value edit written into the disassembly assembles to the ROM write-back's bytes, and the archive
-// form unchanged to the ROM itself (with LANDSTALKER_DISASM_BUILD, a scratch folder, and the
+// form unchanged to the ROM itself; the appearance's rules (EditAppearance) too, as the same changes
+// to the game (with LANDSTALKER_DISASM_BUILD, a scratch folder, and the
 // disassembly's build.sh: wine, as DialogueDisassembly.AssemblesToTheRom)
 TEST_F(CutsceneDisassembly, ValueEditsAssembleToTheRomWriteBack)
 {
@@ -552,7 +620,7 @@ TEST_F(CutsceneDisassembly, ValueEditsAssembleToTheRomWriteBack)
         ASSERT_TRUE(std::filesystem::exists(bin)) << bin;
         const Rom rom{ bin.string() };
         const std::filesystem::path work = std::filesystem::path(scratch) / ("cutscenes_" + d.main.stem().string());
-        const auto assemble = [&](const C::AsmFiles& files) -> std::vector<uint8_t> {
+        const auto copy = [&] {
             std::filesystem::remove_all(work);
             std::filesystem::create_directories(work);
             for (const char* part : { "code", "assets_packed", "tools", "metadata" })
@@ -564,16 +632,22 @@ TEST_F(CutsceneDisassembly, ValueEditsAssembleToTheRomWriteBack)
                 std::filesystem::copy(dir / file, work / file);
             }
             std::filesystem::copy(d.main, work / d.main.filename());
-            const auto sh = work / "code" / "scripthandling";
-            std::ofstream(sh / "dialogueactionjumptable.asm", std::ios::binary) << files.jumptable;
-            std::ofstream(sh / "dialogueactions.asm", std::ios::binary) << files.actions;
-            std::ofstream(sh / "dialogueactionshelpers.asm", std::ios::binary) << files.helpers;
+        };
+        const auto build = [&]() -> std::vector<uint8_t> {
             std::string region = stem.substr(stem.rfind('_') + 1);
             for (char& ch : region) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
             const std::string command = "cd '" + work.string() + "' && bash build.sh -r " + region + " > build.log 2>&1";
             EXPECT_EQ(std::system(command.c_str()), 0) << command;
             std::ifstream in(work / bin.filename(), std::ios::binary);
             return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        };
+        const auto assemble = [&](const C::AsmFiles& files) {
+            copy();
+            const auto sh = work / "code" / "scripthandling";
+            std::ofstream(sh / "dialogueactionjumptable.asm", std::ios::binary) << files.jumptable;
+            std::ofstream(sh / "dialogueactions.asm", std::ios::binary) << files.actions;
+            std::ofstream(sh / "dialogueactionshelpers.asm", std::ios::binary) << files.helpers;
+            return build();
         };
         const auto whole = [](const Rom& r) { return r.read_array<uint8_t>(0, static_cast<uint32_t>(r.size())); };
         // Unchanged, through the YAML: the ROM
@@ -607,6 +681,43 @@ TEST_F(CutsceneDisassembly, ValueEditsAssembleToTheRomWriteBack)
             }
         }
         EXPECT_EQ(diffs, 0u) << "first at $" << std::hex << first;
+
+        // The appearance's rules. The ROM write-back packs the rooms and sprites anew wherever they then
+        // lie, so it is set against one without the edits; the disassembly takes the files with their code
+        const auto written = [&](bool edited) {
+            RoomData rooms(rom);
+            SpriteData sprites(rom);
+            if (edited) EditAppearance(rooms, sprites);
+            Rom out(rom);
+            rooms.RefreshPendingWrites(out);
+            sprites.RefreshPendingWrites(out);
+            EXPECT_TRUE(rooms.WillFitInRom(out) && sprites.WillFitInRom(out));
+            rooms.InjectIntoRom(out);
+            sprites.InjectIntoRom(out);
+            return whole(out);
+        };
+        copy();
+        const std::vector<std::string> sources = { "code/maps/mapload.asm", "code/gamelogic/playeranim.asm", "code/gamelogic/combat.asm" };
+        std::vector<std::string> texts;
+        {
+            RoomData rooms(work / d.main.filename());
+            SpriteData sprites(work / d.main.filename());
+            EditAppearance(rooms, sprites);
+            EXPECT_TRUE(rooms.Save(work) && sprites.Save(work));
+            for (const auto& source : sources)
+            {
+                std::ifstream in(work / source, std::ios::binary);
+                texts.emplace_back((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            }
+        }
+        copy();
+        for (std::size_t i = 0; i < sources.size(); ++i)
+        {
+            std::ofstream(work / sources[i], std::ios::binary) << texts[i];
+        }
+        const auto changes = Changes(whole(rom), build());
+        EXPECT_EQ(changes, Changes(written(false), written(true)));
+        EXPECT_EQ(changes.size(), 14u);
         std::filesystem::remove_all(work);
     }
 }

@@ -1,4 +1,4 @@
 Index: 62
-Name: PlayerRow19
+Name: PlayerOnHiddenDoorRoomBottomStep
 Test:
   player: {y: 0x19}

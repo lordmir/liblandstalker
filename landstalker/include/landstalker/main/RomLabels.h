@@ -261,7 +261,8 @@ namespace RomLabels
 		// The input playback's code (see SpriteData::GetInputPlaybackUses; code shapes, each from
 		// its address): PlaybackInput, whole; ProcessControlScript, whole; HandleFloorDoorNE, SE and
 		// SW, whole, and NW to its PlaybackInput call; HandleFloorDoor's first five instructions;
-		// HandleIceNE..NW, whole; _dmgFromFacing to _dmgRecoil's PlaybackInput call; PlayerDeath,
+		// HandleIceNE..NW from their tst.w (the boots test before it is
+		// Combat::ICE_*_BOOTS_CODE); _dmgFromFacing to _dmgRecoil's PlaybackInput call; PlayerDeath,
 		// whole; _massanRescue's last three instructions; EB_LockPlayerInput, whole; the Stone
 		// Warrior's and Gola's quake stun (tst.b (g_PlayerHurtTimer).l to their PlaybackInput call).
 		extern LANDSTALKER_DATA const std::string PLAYBACK_INPUT_CODE;
@@ -866,6 +867,11 @@ namespace RomLabels
 		// CheckTreeWarpFlags from its entry to move.b #$08,d0: the gate flag and the tree warp's
 		// swap (see RoomData::GetTileSwapRules; a code shape, from this address).
 		extern LANDSTALKER_DATA const std::string TREE_WARP_SWAP_CODE;
+		// SetRoomPal (SET_ROOM_PAL_ROUTINE, in ROOM_MUSIC_CODE_FILE): the lit palette's lea and the
+		// fixed colours every room palette gets (see RoomData::GetRoomPaletteRules; a code shape,
+		// its whole routine from this address)
+		extern LANDSTALKER_DATA const std::string SET_ROOM_PAL_CODE;
+		extern LANDSTALKER_DATA const std::string SET_ROOM_PAL_ROUTINE;
 		// DoTileSwap's first instructions (DO_TILE_SWAP_ROUTINE, in DO_TILE_SWAP_CODE_FILE): whether
 		// it clears g_PendingBlockCopies as a swap starts, as the TS_GLITCH_FIX build option builds it
 		// (see RoomData::TileSwapRules::clears_pending_block_copies; from this address).
@@ -1005,6 +1011,12 @@ namespace RomLabels
 		extern LANDSTALKER_DATA const std::string SPIKES_DAMAGE_CODE;
 		extern LANDSTALKER_DATA const std::string SWAMP_DAMAGE_CODE;
 		extern LANDSTALKER_DATA const std::string FLOOR_DISPATCH_CODE;
+		// HandleIceNE..NW's boots test (floortypes.asm): cmpi.b #ITM_SNOWSPIKES,(g_EquippedBoots).l and its
+		// beq.s (a code shape each, from this address); the rest of each handler is PLAYBACK_ICE_*_CODE
+		extern LANDSTALKER_DATA const std::string ICE_NE_BOOTS_CODE;
+		extern LANDSTALKER_DATA const std::string ICE_SE_BOOTS_CODE;
+		extern LANDSTALKER_DATA const std::string ICE_SW_BOOTS_CODE;
+		extern LANDSTALKER_DATA const std::string ICE_NW_BOOTS_CODE;
 		// The controller reads' entropy (combat.yaml controller_read): UpdateControllerInputs,
 		// ReadControllerInput and ReadControllerReg (systemutil.asm), checked; ProjectAllSprites
 		// (spriterender.asm), whose d6 the reads add into g_RNG
@@ -1074,6 +1086,8 @@ namespace RomLabels
 		extern LANDSTALKER_DATA const std::string SHOP_ENTER_CODE;
 		extern LANDSTALKER_DATA const std::string SHOP_EXIT_CODE;
 		extern LANDSTALKER_DATA const std::string SHOP_STAIRS_CODE;
+		// CheckBell: the item that chimes for a Life Stock as a room change ends
+		extern LANDSTALKER_DATA const std::string BELL_CODE;
 		extern LANDSTALKER_DATA const std::string SELL_PRICE_CODE;
 		extern LANDSTALKER_DATA const std::string ITEM_PROPERTIES_CODE;
 		// UpdatePlayerSprite (the graphic whose player runs its own animator) and the head of

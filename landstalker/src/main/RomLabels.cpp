@@ -751,6 +751,8 @@ namespace RomLabels
 		const std::string ROOM_MUSIC_TABLE_SECTION("RoomMusicLUTSection");
 		const std::string ROOM_MUSIC_CODE("LoadRoomMusicCode");
 		const std::string TREE_WARP_SWAP_CODE("CheckTreeWarpFlagsCode");
+		const std::string SET_ROOM_PAL_CODE("SetRoomPalCode");
+		const std::string SET_ROOM_PAL_ROUTINE("SetRoomPal");
 		const std::string DO_TILE_SWAP_CODE("DoTileSwapCode");
 		const std::string DO_TILE_SWAP_ROUTINE("DoTileSwap");
 		const std::string DO_TILE_SWAP_CODE_FILE("code/gamelogic/spriterender.asm");
@@ -859,6 +861,10 @@ namespace RomLabels
 		const std::string SPIKES_DAMAGE_CODE("CombatSpikesDamageCode");
 		const std::string SWAMP_DAMAGE_CODE("CombatSwampDamageCode");
 		const std::string FLOOR_DISPATCH_CODE("CombatFloorDispatchCode");
+		const std::string ICE_NE_BOOTS_CODE("CombatIceNEBootsCode");
+		const std::string ICE_SE_BOOTS_CODE("CombatIceSEBootsCode");
+		const std::string ICE_SW_BOOTS_CODE("CombatIceSWBootsCode");
+		const std::string ICE_NW_BOOTS_CODE("CombatIceNWBootsCode");
 		const std::string CONTROLLER_UPDATE_CODE("CombatControllerUpdateCode");
 		const std::string CONTROLLER_READ_CODE("CombatControllerReadCode");
 		const std::string CONTROLLER_REG_CODE("CombatControllerRegCode");
@@ -916,6 +922,7 @@ namespace RomLabels
 		const std::string SHOP_ENTER_CODE("ActionsShopEnterCode");
 		const std::string SHOP_EXIT_CODE("ActionsShopExitCode");
 		const std::string SHOP_STAIRS_CODE("ActionsShopStairsCode");
+		const std::string BELL_CODE("ActionsBellCode");
 		const std::string SELL_PRICE_CODE("ActionsSellPriceCode");
 		const std::string ITEM_PROPERTIES_CODE("ActionsItemPropertiesCode");
 		const std::string PLAYER_SPRITE_CODE("ActionsPlayerSpriteCode");

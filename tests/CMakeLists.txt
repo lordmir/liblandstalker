@@ -128,6 +128,18 @@ target_link_libraries(input_playback_tests PRIVATE landstalker yaml-cpp::yaml-cp
 
 landstalker_discover_tests(input_playback_tests)
 
+# The special floors' rules (physics.yaml floors.damage and floors.ice, SpriteData::PhysicsRules):
+# the strict YAML (blocked_by optional for every floor) and its refusals; each release's floors read
+# from its ROM's code and its disassembly's, the same; the ice's boots written back into a copy of
+# the ROM and of the disassembly (the US one) and read again, uses.ice still read; patched code
+# refused, on the ROMs and .asm main files given as arguments, or in LANDSTALKER_BEHAVIOUR_ROMS, or
+# LANDSTALKER_ROM_PATH; skipped otherwise.
+add_executable(floors_tests test_floors.cpp)
+target_include_directories(floors_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(floors_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest)
+
+landstalker_discover_tests(floors_tests)
+
 # Item use (items/use/ItemNNN.yaml, items/item_use.yaml, ItemUse.h, ItemUseCode.h): the strict YAML
 # and its contexts; each release's handlers and module read by code shape (the whistle's
 # FIX_WHISTLE_CHECK test where the release has it), value edits written back into a ROM and read

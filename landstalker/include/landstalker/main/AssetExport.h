@@ -91,6 +91,12 @@ private:
     // The Nole warp's colour steps (KazaltWarpPalette), which the effect writes to the room's colours
     // 13 and 14
     void ExportKazaltWarpPalette(const FileSink& sink) const;
+    // SetRoomPal's lit palette (LabrynthLitPal), as graphics/palettes/LabrynthLitPal.yaml in a room
+    // palette's form
+    void ExportLanternPalette(const FileSink& sink) const;
+    // rooms/room_palettes.yaml: SetRoomPal's lit palette and fixed colours (RoomData::
+    // GetRoomPaletteRulesYaml)
+    void ExportRoomPaletteRules(const FileSink& sink) const;
 
     // Sprites, one by one
     void ExportSprite(const FileSink& sink, uint8_t id) const;

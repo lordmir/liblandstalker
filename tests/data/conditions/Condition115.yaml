@@ -1,4 +1,4 @@
 Index: 115
-Name: PlayerAt2820
+Name: PlayerAtPocketsTreasureRoomDoor
 Test:
   player: {cell: [0x28, 0x20]}

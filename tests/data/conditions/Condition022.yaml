@@ -1,5 +1,5 @@
 Index: 22
-Name: GoddessStatueStep
+Name: PlayerAgainstGoddessStatue
 Test:
   player: {cell: [0x18, 0x19], sub_x: {max: 6}}
 Then:

@@ -1,5 +1,5 @@
 Index: 116
-Name: Sprite2Moved
+Name: RouletteBallChangedCell
 Memory:
   last_pos: {type: cell, initial: [0x00, 0x00], scope: session}
 Test:

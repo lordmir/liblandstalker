@@ -1,4 +1,4 @@
 Index: 79
-Name: PlayerRow11_2
+Name: PlayerEntersHiddenDoorCell
 Test:
   player: {y: 0x11}

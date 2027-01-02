@@ -1,4 +1,4 @@
 Index: 35
-Name: PlayerYAtMost18
+Name: PlayerPastMadameYardFirstRoom
 Test:
   player: {y: {max: 0x18}}

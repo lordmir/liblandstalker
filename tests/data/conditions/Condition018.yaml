@@ -1,4 +1,4 @@
 Index: 18
-Name: PlayerYAtLeast27
+Name: PlayerAshoreAtRyumaRaft
 Test:
   player: {y: {min: 0x27}}

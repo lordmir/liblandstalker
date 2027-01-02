@@ -1,4 +1,4 @@
 Index: 130
-Name: Sprite2Removed
+Name: LabyrinthLizard2Gone
 Test:
   entity: {slot: 1, parked: true}

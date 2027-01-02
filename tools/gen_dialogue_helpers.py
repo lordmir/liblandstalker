@@ -48,6 +48,9 @@ MIN_BYTES = 8
 # string id, or FR and DE's one per article: move.w (g_TextItemSlot1).l,d0; bsr.w GetItemArticle)
 # comes after its first three instructions
 MIN_BYTES_FOR = {"DisplayItemPriceMessage": 16}
+# Routines whose moveq and move.l immediates are data liblandstalker writes back (rules.yaml's
+# CurePalette): masked too, so that the routine is still found with others
+VALUES = {"CurePaletteEffect"}
 
 
 def read_listing(path):
@@ -92,10 +95,13 @@ def masked(rom, address, size, mnemonic, operands):
     return b
 
 
-def signature(rom, lines, start_index, count):
+def signature(rom, lines, start_index, count, values=False):
     tokens = []
     for (address, size, mnemonic, operands) in lines[start_index:start_index + count]:
-        tokens.extend(masked(rom, address, size, mnemonic, operands))
+        b = masked(rom, address, size, mnemonic, operands)
+        if values and operands.startswith("#") and mnemonic in ("moveq", "move.l"):
+            b = b[:1] + ["??"] if mnemonic == "moveq" else b[:2] + ["??"] * (size - 2)
+        tokens.extend(b)
     return tokens
 
 
@@ -150,7 +156,7 @@ def main():
             else:
                 count = 1
                 while True:
-                    tokens = signature(roms[r], lines, index, count)
+                    tokens = signature(roms[r], lines, index, count, name in VALUES)
                     if len(tokens) > MAX_BYTES:
                         sys.exit("%s: %s's signature isn't unique within %d bytes" % (name, r, MAX_BYTES))
                     if len(tokens) >= MIN_BYTES_FOR.get(name, MIN_BYTES) and find_all(roms[r], tokens) == [address]:

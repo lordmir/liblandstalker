@@ -230,6 +230,15 @@ namespace
         return buf;
     }
 
+    // A colour as the engine shows it (30 for each 3-bit step: white is 210), for the PNGs' palettes:
+    // they then look as the game does, and a colour taken from one shows the same as an own colour.
+    // (A palette file's colours stay liblandstalker's 36 a step: they are rounded as they're read.)
+    uint32_t PreviewRgb(const Palette::Colour& c)
+    {
+        const uint32_t word = c.GetGenesis(); // 0BGR, each colour in bits 1-3 of its nibble
+        return ((word >> 1 & 7) * 30) << 16 | ((word >> 5 & 7) * 30) << 8 | (word >> 9 & 7) * 30;
+    }
+
     // A build option from the ";; BUILDOPTS = ..." comment at the top of a disassembly entry point
     // (e.g. landstalker_us.asm), which records the options its ROM is assembled with, e.g.
     // "REGION=0;NTSC=1;EXPANDED=0;REGION_CHECK=1;..."
@@ -377,7 +386,7 @@ namespace
         {
             for (const uint8_t slot : colour_indices)
             {
-                preview.push_back(preview_palette->GetColour(slot).GetRGB(false));
+                preview.push_back(PreviewRgb(preview_palette->GetColour(slot)));
             }
         }
         else
@@ -509,7 +518,7 @@ namespace
         for (uint8_t slot = 0; slot < 16; ++slot)
         {
             const Palette& from = (slot == 11 || slot == 12) ? *armour : (slot == 13 || slot == 14) ? *sword : *player;
-            line.push_back(from.GetColour(slot).GetRGB(false));
+            line.push_back(PreviewRgb(from.GetColour(slot)));
         }
         return line;
     }
@@ -728,6 +737,8 @@ void AssetExport::Export(const FileSink& output) const
     {
         ExportRoomPalette(sink, i);
     }
+    ExportLanternPalette(sink);
+    ExportRoomPaletteRules(sink);
 
     const std::size_t sprites = GetSpriteCount();
     for (std::size_t id = 0; id < sprites; ++id)
@@ -872,6 +883,11 @@ bool AssetExport::Produce(const std::string& path, const FileSink& sink) const
             ExportKazaltWarpPalette(sink);
             return true;
         }
+        if (*name == RomLabels::Rooms::PALETTE_LANTERN)
+        {
+            ExportLanternPalette(sink);
+            return true;
+        }
         if (*name == RomLabels::Graphics::PLAYER_PAL || StartsWith(*name, RomLabels::Graphics::ARMOUR_PAL_SWAPS + "_") ||
             StartsWith(*name, RomLabels::Graphics::SWORD_PAL_SWAPS + "_"))
         {
@@ -974,6 +990,11 @@ bool AssetExport::Produce(const std::string& path, const FileSink& sink) const
     if (path == "rooms/room_effects.yaml")
     {
         ExportRoomEffects(sink);
+        return true;
+    }
+    if (path == "rooms/room_palettes.yaml")
+    {
+        ExportRoomPaletteRules(sink);
         return true;
     }
     if (path == "rooms/tile_swaps.yaml")
@@ -1666,6 +1687,29 @@ void AssetExport::ExportKazaltWarpPalette(const FileSink& sink) const
     ExportPaletteSteps(sink, GetRoomData()->GetMiscPalette(RoomData::MiscPaletteType::WARP), RomLabels::Rooms::PALETTE_WARP);
 }
 
+void AssetExport::ExportLanternPalette(const FileSink& sink) const
+{
+    // SetRoomPal's lit palette (LabrynthLitPal), in a room palette's form (slots 2-14)
+    const auto lit = GetRoomData()->GetMiscPalette(RoomData::MiscPaletteType::LANTERN);
+    if (lit.empty() || !lit.front())
+    {
+        throw std::runtime_error("There is no " + RomLabels::Rooms::PALETTE_LANTERN);
+    }
+    ExportPalette(sink, RomLabels::Rooms::PALETTE_LANTERN, *lit.front()->GetData());
+}
+
+void AssetExport::ExportRoomPaletteRules(const FileSink& sink) const
+{
+    // liblandstalker reads them from SetRoomPal: without it nothing says which palette a lit room
+    // loads, or what every room palette's fixed colours are
+    const auto rd = GetRoomData();
+    if (!rd->GetRoomPaletteRules())
+    {
+        throw std::runtime_error("The room palette rules can't be read: " + rd->GetRoomPaletteRulesError());
+    }
+    sink("rooms/room_palettes.yaml", ToBytes(WithNewline(rd->GetRoomPaletteRulesYaml())));
+}
+
 std::size_t AssetExport::GetSpriteCount() const
 {
     const auto spd = GetSpriteData();
@@ -1718,7 +1762,7 @@ void AssetExport::ExportSprite(const FileSink& sink, uint8_t id) const
         const auto palette = spd->GetSpriteDisplayPalette(id);
         for (uint8_t slot = 0; slot < 16; ++slot)
         {
-            preview.push_back(palette->GetColour(slot).GetRGB(false));
+            preview.push_back(PreviewRgb(palette->GetColour(slot)));
         }
     }
     // Throws if a pixel isn't a colour of the 16-colour line

@@ -1,4 +1,4 @@
 Index: 37
-Name: PlayerY18Sub8
+Name: PlayerAtCastleHallFrontDoor
 Test:
   player: {y: 0x18, sub_y: 8}

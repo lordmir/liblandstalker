@@ -1,4 +1,4 @@
 Index: 113
-Name: PlaybackIdleHold
+Name: PlaybackHoldingNoButtons
 Test:
   playback: {word: 0x00FE}

@@ -446,6 +446,13 @@ std::optional<std::string> FirstRaw(const DialogueData& data)
 
 void Check(const DialogueData& data)
 {
+    for (const auto& problem : { SpellBookProblem(data.rules.spell_book), CurePaletteProblem(data.rules.cure_palette) })
+    {
+        if (problem)
+        {
+            Refuse("dialogue/rules.yaml", *problem);
+        }
+    }
     const Index index(data);
     // The blob
     for (std::size_t i = 0; i < data.script.size(); ++i)

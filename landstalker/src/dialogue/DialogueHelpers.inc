@@ -73,7 +73,7 @@
     "48e7 fffe 4eb9 ???? ???? 4eb9 ???? ????", // us eur de fr jp beta
 } },
 { "CurePaletteEffect", {
-    "48e7 f800 303c 0003 6100 ???? 7405", // us eur de fr jp beta
+    "48e7 f800 303c 0003 6100 ???? 74??", // us eur de fr jp beta
 } },
 { "ScriptFadeToBlack", {
     "48e7 fffe 4eb9 ???? ???? 4cdf 7fff 4e75 48e7 fffe", // us eur de fr jp beta

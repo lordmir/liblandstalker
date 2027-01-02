@@ -1302,11 +1302,39 @@ std::map<std::string, std::string> AllToYaml(const DialogueData& data, const Nam
         out.push_back("ErrorScripts: {Room: " + Hex(e.room, 3) + ", Slot: " + Hex(e.slot, 3) + ", Speaker: " + Hex(e.speaker, 3) +
             ", Progress: " + Hex(e.progress, 3) + ", Shop: " + Hex(e.shop, 3) + "}   # ScriptIDs, shown only in debug mode");
         out.push_back(std::string("TextboxWaitsForBlockCopies: ") + (r.textbox_waits_for_block_copies ? "true" : "false"));
-        out.push_back("TextboxSpriteMaskY: " + Hex(r.textbox_sprite_mask_y, 3) +
-            "   # read-only: TextBoxSprites' sprite 4 Y (the screen line + $80), the mask's first line");
         out.push_back("NoMoney:                         # NoMoneyEffect's sound before the darkening, RestoreFromNoMoneyEffect's after");
         out.push_back(Comment("  StopSound: " + Hex(r.no_money.stop_sound, 2), { Opt(names.sound, r.no_money.stop_sound) }));
         out.push_back(Comment("  RestoreSound: " + Hex(r.no_money.restore_sound, 2), { Opt(names.sound, r.no_money.restore_sound) }));
+        const SpellBook& b = r.spell_book;
+        const auto ramp = [&](const SpellBook::Ramp& m) {
+            return "{Step: {Red: " + Dec(m.red) + ", Green: " + Dec(m.green) + ", Blue: " + Dec(m.blue) + "}, Lines: " + Hex(m.lines, 1) +
+                ", Sleep: " + Dec(m.sleep) + ", Steps: " + Dec(m.steps) + "}";
+        };
+        out.push_back("SpellBook:                       # SpellBook (script_visualfx.asm): the Destel church's set piece");
+        out.push_back("  Buffer: {Clear: " + Dec(b.clear) + ", Wave: " + Dec(b.wave) +
+            "}   # g_Buffer's words cleared (dbf); the wave's first word");
+        out.push_back("  Wave:                           # _buildWaveTable's runs (its table); the second sets these two, the rest carry on");
+        out.push_back("    - {Phase: " + Hex(b.first.phase, 4) + ", Step: " + Hex(b.first.step, 4) + ", StepGrowth: " + Hex(b.first.step_growth, 4) +
+            ", Amplitude: " + Hex(b.first.amplitude, 4) + ", AmplitudeStep: " + Hex(b.first.amplitude_step, 4) + ", AmplitudeGrowth: " +
+            Hex(b.first.amplitude_growth, 4) + ", Count: " + Hex(b.first.count, 4) + "}");
+        out.push_back("    - {AmplitudeStep: " + Hex(b.second_amplitude_step, 4) + ", Count: " + Hex(b.second_count, 4) + "}");
+        out.push_back("  Pulse: " + ramp(b.pulse) + "   # _palAdd: d1 ($00BBGGRR), d2, d3, d4 + 1");
+        out.push_back("  Frames: " + Dec(b.frames) + "                     # the ripple's (dbf)");
+        out.push_back("  Rows: {First: " + Dec(b.first_row) + ", Count: " + Dec(b.rows) + ", Shift: " + Dec(b.shift) +
+            "}   # the H-scroll lines rippled; each takes a word asr.w #Shift");
+        out.push_back("  Settle: " + ramp(b.settle) + "  # _palSubToSaved");
+        const CurePalette& c = r.cure_palette;
+        const auto step = [&](const CurePalette::Step& s) {
+            return "{Red: " + Dec(s.red) + ", Green: " + Dec(s.green) + ", Blue: " + Dec(s.blue) + "}";
+        };
+        out.push_back("CurePalette:                     # CurePaletteEffect (script_visualfx.asm): the church cure's flash");
+        out.push_back("  Lines: " + Hex(c.lines, 1) + "                      # d2: the palette lines, a bit each");
+        out.push_back("  Sleep: " + Dec(c.sleep));
+        out.push_back("  Steps: " + Dec(c.steps) + "                        # of each run (d4 + 1)");
+        out.push_back("  Rise:                           # _palAdd's two runs");
+        out.push_back("    - " + step(c.first));
+        out.push_back("    - " + step(c.second));
+        out.push_back("  Settle: " + step(c.settle) + "   # _palSubToSaved");
         files[RULES_FILE] = Join(out);
     }
     if (!data.item_articles.empty())
@@ -1350,8 +1378,9 @@ DialogueData AllFromYaml(const std::map<std::string, std::string>& files, const 
         const Reader r(RULES_FILE);
         const auto root = r.Load(FileOf(files, RULES_FILE));
         r.Keys(root, "", { "StringsBegin", "SpecialActions", "YesNo", "SpeakerName", "SkeletonPriestSprite", "ErrorScripts",
-            "TextboxWaitsForBlockCopies", "TextboxSpriteMaskY", "NoMoney" }, { "StringsBegin", "SpecialActions", "YesNo", "SpeakerName",
-            "SkeletonPriestSprite", "ErrorScripts", "TextboxWaitsForBlockCopies", "TextboxSpriteMaskY", "NoMoney" });
+            "TextboxWaitsForBlockCopies", "NoMoney", "SpellBook", "CurePalette" }, { "StringsBegin", "SpecialActions", "YesNo",
+            "SpeakerName", "SkeletonPriestSprite", "ErrorScripts", "TextboxWaitsForBlockCopies", "NoMoney",
+            "SpellBook", "CurePalette" });
         Rules& rules = d.rules;
         rules.strings_begin = r.Int(root["StringsBegin"], "StringsBegin", 0, 0xFFFF);
         const auto& sa = root["SpecialActions"];
@@ -1436,11 +1465,76 @@ DialogueData AllFromYaml(const std::map<std::string, std::string>& files, const 
         rules.error_scripts.progress = static_cast<uint16_t>(r.Int(es["Progress"], "ErrorScripts.Progress", 0, 0x7FFF));
         rules.error_scripts.shop = static_cast<uint16_t>(r.Int(es["Shop"], "ErrorScripts.Shop", 0, 0x7FFF));
         rules.textbox_waits_for_block_copies = r.Bool(root["TextboxWaitsForBlockCopies"], "TextboxWaitsForBlockCopies");
-        rules.textbox_sprite_mask_y = r.Int(root["TextboxSpriteMaskY"], "TextboxSpriteMaskY", 0, 0x3FF);
         const auto& nm = root["NoMoney"];
         r.Keys(nm, "NoMoney", { "StopSound", "RestoreSound" }, { "StopSound", "RestoreSound" });
         rules.no_money.stop_sound = r.Int(nm["StopSound"], "NoMoney.StopSound", 0, 0xFFFF);
         rules.no_money.restore_sound = r.Int(nm["RestoreSound"], "NoMoney.RestoreSound", 0, 0xFFFF);
+        const auto& sb = root["SpellBook"];
+        SpellBook& b = rules.spell_book;
+        r.Keys(sb, "SpellBook", { "Buffer", "Wave", "Pulse", "Frames", "Rows", "Settle" }, { "Buffer", "Wave", "Pulse", "Frames", "Rows",
+            "Settle" });
+        const auto& buffer = sb["Buffer"];
+        r.Keys(buffer, "SpellBook.Buffer", { "Clear", "Wave" }, { "Clear", "Wave" });
+        b.clear = r.Int(buffer["Clear"], "SpellBook.Buffer.Clear", 1, 0x10000);
+        b.wave = r.Int(buffer["Wave"], "SpellBook.Buffer.Wave", 0, 0x7FFF);
+        const auto runs = r.List(sb["Wave"], "SpellBook.Wave");
+        if (runs.size() != 2)
+        {
+            r.Fail(sb["Wave"], "SpellBook.Wave", "must list two runs (the table's)");
+        }
+        const std::vector<std::string> first{ "Phase", "Step", "StepGrowth", "Amplitude", "AmplitudeStep", "AmplitudeGrowth", "Count" };
+        r.Keys(runs[0], "SpellBook.Wave[0]", first, first);
+        const auto word = [&](const YAML::Node& n, const std::string& key, const std::string& at) {
+            return r.Int(n[key], at + "." + key, 0, 0xFFFF);
+        };
+        b.first = { word(runs[0], "Phase", "SpellBook.Wave[0]"), word(runs[0], "Step", "SpellBook.Wave[0]"),
+            word(runs[0], "StepGrowth", "SpellBook.Wave[0]"), word(runs[0], "Amplitude", "SpellBook.Wave[0]"),
+            word(runs[0], "AmplitudeStep", "SpellBook.Wave[0]"), word(runs[0], "AmplitudeGrowth", "SpellBook.Wave[0]"),
+            word(runs[0], "Count", "SpellBook.Wave[0]") };
+        r.Keys(runs[1], "SpellBook.Wave[1]", { "AmplitudeStep", "Count" }, { "AmplitudeStep", "Count" });
+        b.second_amplitude_step = word(runs[1], "AmplitudeStep", "SpellBook.Wave[1]");
+        b.second_count = word(runs[1], "Count", "SpellBook.Wave[1]");
+        const auto ramp = [&](const char* key, SpellBook::Ramp& m) {
+            const std::string at = std::string("SpellBook.") + key;
+            const auto& n = sb[key];
+            r.Keys(n, at, { "Step", "Lines", "Sleep", "Steps" }, { "Step", "Lines", "Sleep", "Steps" });
+            const auto& step = n["Step"];
+            r.Keys(step, at + ".Step", { "Red", "Green", "Blue" }, { "Red", "Green", "Blue" });
+            m.red = r.Int(step["Red"], at + ".Step.Red", -128, 127);
+            m.green = r.Int(step["Green"], at + ".Step.Green", -128, 127);
+            m.blue = r.Int(step["Blue"], at + ".Step.Blue", -128, 127);
+            m.lines = r.Int(n["Lines"], at + ".Lines", 0, 15);
+            m.sleep = r.Int(n["Sleep"], at + ".Sleep", 0, 127);
+            m.steps = r.Int(n["Steps"], at + ".Steps", 1, 128);
+        };
+        ramp("Pulse", b.pulse);
+        b.frames = r.Int(sb["Frames"], "SpellBook.Frames", 1, 0x10000);
+        const auto& rows = sb["Rows"];
+        r.Keys(rows, "SpellBook.Rows", { "First", "Count", "Shift" }, { "First", "Count", "Shift" });
+        b.first_row = r.Int(rows["First"], "SpellBook.Rows.First", 0, 255);
+        b.rows = r.Int(rows["Count"], "SpellBook.Rows.Count", 1, 256);
+        b.shift = r.Int(rows["Shift"], "SpellBook.Rows.Shift", 1, 8);
+        ramp("Settle", b.settle);
+        const auto& cp = root["CurePalette"];
+        CurePalette& c = rules.cure_palette;
+        r.Keys(cp, "CurePalette", { "Lines", "Sleep", "Steps", "Rise", "Settle" }, { "Lines", "Sleep", "Steps", "Rise", "Settle" });
+        c.lines = r.Int(cp["Lines"], "CurePalette.Lines", 0, 15);
+        c.sleep = r.Int(cp["Sleep"], "CurePalette.Sleep", 0, 127);
+        c.steps = r.Int(cp["Steps"], "CurePalette.Steps", 1, 128);
+        const auto step = [&](const YAML::Node& n, const std::string& at, CurePalette::Step& s) {
+            r.Keys(n, at, { "Red", "Green", "Blue" }, { "Red", "Green", "Blue" });
+            s.red = r.Int(n["Red"], at + ".Red", -128, 127);
+            s.green = r.Int(n["Green"], at + ".Green", -128, 127);
+            s.blue = r.Int(n["Blue"], at + ".Blue", -128, 127);
+        };
+        const auto rise = r.List(cp["Rise"], "CurePalette.Rise");
+        if (rise.size() != 2)
+        {
+            r.Fail(cp["Rise"], "CurePalette.Rise", "must list two runs (the code's)");
+        }
+        step(rise[0], "CurePalette.Rise[0]", c.first);
+        step(rise[1], "CurePalette.Rise[1]", c.second);
+        step(cp["Settle"], "CurePalette.Settle", c.settle);
     }
     {
         const Reader r(SCRIPT_FILE);

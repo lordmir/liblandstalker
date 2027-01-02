@@ -5,6 +5,8 @@
 #include <landstalker/main/Rom.h>
 #include <landstalker/misc/Utils.h>
 
+#include <tuple>
+
 namespace Landstalker {
 namespace Dialogue {
 namespace Detail {
@@ -248,14 +250,176 @@ Shape TextboxShape(bool wait)
     return s;
 }
 
-// TextBoxSprites (glyphrender.asm): the four masking sprites (3-6), sprite 4's Y
-Shape TextboxSpritesShape()
+// SpellBook (scripthandling/script_visualfx.asm), whole: the values' operands, the table by its lea's
+// operand (SpellBookTableShape), every other line as the code the engine models. The two _palAdd /
+// _palSubToSaved ramps' d1 ($00BBGGRR) is one long each: pulse and settle.
+Shape SpellBookShape()
 {
     Shape s;
-    s.routine = "TextBoxSprites";
-    s.lines = { L("dc.w", { "*", "$0304", "*", "*" }), L("dc.w", { "{mask_y}", "$0305", "*", "*" }),
-        L("dc.w", { "*", "$0306", "*", "*" }), L("dc.w", { "*", "$0307", "*", "*" }) };
+    s.routine = "SpellBook";
+    s.lines = {
+        L("movem.l", { "d0-a2", "-(sp)" }),
+        L("lea", { "(g_Buffer).l", "a0" }),
+        L("clr.w", { "d0" }),
+        L("move.w", { "#{clear}", "d1" }),
+        L("move.w", { "d0", "(a0)+" }),
+        L("dbf", { "d1", "*" }),
+        L("lea", { "((g_Buffer+{wave})).l", "a0" }),
+        L("lea", { "*", "a1" }),
+        L("movem.w", { "(a1)+", "d1-d7" }),
+        L("bsr.w", { "_buildWaveTable" }),
+        L("movem.w", { "(a1)+", "d5/d7" }),
+        L("bsr.w", { "_buildWaveTable" }),
+        L("move.w", { "#3", "d0" }),
+        L("bsr.w", { "_saveVDPState" }),
+        L("move.l", { "#{pulse}", "d1" }),
+        L("moveq", { "#{pulse_lines}", "d2" }),
+        L("moveq", { "#{pulse_sleep}", "d3" }),
+        L("moveq", { "#{pulse_steps}", "d4" }),
+        L("bsr.w", { "_palAdd" }),
+        L("lea", { "(g_Buffer).l", "a0" }),
+        L("move.w", { "#{frames}", "d1" }),
+        L("movea.l", { "a0", "a1" }),
+        L("lea", { "((g_HorizontalScrollData+{first_row})).l", "a2" }),
+        L("move.w", { "#{rows}", "d2" }),
+        L("move.w", { "(a1)+", "d0" }),
+        L("asr.w", { "#{shift}", "d0" }),
+        L("add.w", { "(g_FxBaseHScroll).l", "d0" }),
+        L("move.w", { "d0", "(a2)+" }),
+        L("move.w", { "d0", "(a2)+" }),
+        L("dbf", { "d2", "*" }),
+        L("move.w", { "#1", "d0" }),
+        L("bsr.w", { "_updateFxFrame" }),
+        L("addq.l", { "#2", "a0" }),
+        L("dbf", { "d1", "*" }),
+        L("move.l", { "#{settle}", "d1" }),
+        L("moveq", { "#{settle_lines}", "d2" }),
+        L("moveq", { "#{settle_sleep}", "d3" }),
+        L("moveq", { "#{settle_steps}", "d4" }),
+        L("bsr.w", { "_palSubToSaved" }),
+        L("bsr.w", { "_restoreVDPState" }),
+        L("movem.l", { "(sp)+", "d0-a2" }),
+        L("rts", {}),
+    };
     return s;
+}
+// The lea of the table, in SpellBookShape's lines
+constexpr std::size_t SPELL_BOOK_TABLE_LEA = 7;
+
+// _spellBookWave (by its label): the first run's seven words, the second's two
+Shape SpellBookTableShape(const std::string& label)
+{
+    Shape s;
+    s.routine = label;
+    s.lines = { L("dc.w", { "{phase}", "{step}", "{step_growth}", "{amplitude}", "{amplitude_step}", "{amplitude_growth}", "{count}" }),
+        L("dc.w", { "{second_amplitude_step}", "{second_count}" }) };
+    return s;
+}
+
+// SpellBook's ROM code (every release's), its values masked: the operands' offsets below
+const char* const SPELL_BOOK_PATTERN =
+    "48E7FFE0 41F900FF2C00 4240 323C???? 30C0 51C9FFFC 41F9???????? 43FA???? 4C9900FE 6100???? 4C9900A0 6100???? 303C0003 "
+    "6100???? 223C00?????? 74?? 76?? 78?? 6100???? 41F900FF2C00 323C???? 2248 45F9???????? 343C???? 3019 ???? D07900FF1B04 "
+    "34C0 34C0 51CAFFF0 303C0001 6100???? 5488 51C9FFD6 223C00?????? 74?? 76?? 78?? 6100???? 6100???? 4CDF07FF 4E75";
+// g_Buffer and g_HorizontalScrollData (ram.inc), whose offsets the two leas hold
+constexpr uint32_t G_BUFFER = 0xFF2C00;
+constexpr uint32_t G_HSCROLL = 0xFF0100;
+
+// CurePaletteEffect (scripthandling/script_visualfx.asm), whole: _palIterate's registers once, then each
+// run's d1
+Shape CurePaletteShape()
+{
+    Shape s;
+    s.routine = "CurePaletteEffect";
+    s.lines = {
+        L("movem.l", { "d0-d4", "-(sp)" }),
+        L("move.w", { "#3", "d0" }),
+        L("bsr.w", { "_saveVDPState" }),
+        L("moveq", { "#{lines}", "d2" }),
+        L("moveq", { "#{sleep}", "d3" }),
+        L("moveq", { "#{steps}", "d4" }),
+        L("move.l", { "#{first}", "d1" }),
+        L("bsr.w", { "_palAdd" }),
+        L("move.l", { "#{second}", "d1" }),
+        L("bsr.w", { "_palAdd" }),
+        L("move.l", { "#{settle}", "d1" }),
+        L("bsr.w", { "_palSubToSaved" }),
+        L("bsr.w", { "_restoreVDPState" }),
+        L("movem.l", { "(sp)+", "d0-d4" }),
+        L("rts", {}),
+    };
+    return s;
+}
+// Its ROM code (every release's), its values masked
+const char* const CURE_PALETTE_PATTERN = "48E7F800 303C0003 6100???? 74?? 76?? 78?? 223C00?????? 6100???? 223C00?????? 6100???? 223C00?????? "
+    "6100???? 6100???? 4CDF001F 4E75";
+
+// $00BBGGRR: the ramp's channel steps (signed bytes)
+template <class Steps> int64_t PackedSteps(const Steps& r)
+{
+    return ((r.blue & 0xFF) << 16) | ((r.green & 0xFF) << 8) | (r.red & 0xFF);
+}
+
+template <class Steps> void UnpackSteps(int64_t packed, Steps& r, const std::string& where)
+{
+    if (packed < 0 || packed > 0xFFFFFF)
+    {
+        Fail(where + "'s channel steps ($00BBGGRR) have a high byte");
+    }
+    r.blue = static_cast<int8_t>((packed >> 16) & 0xFF);
+    r.green = static_cast<int8_t>((packed >> 8) & 0xFF);
+    r.red = static_cast<int8_t>(packed & 0xFF);
+}
+
+CodeShape::Values SpellBookValues(const SpellBook& b)
+{
+    return { { "clear", b.clear - 1 }, { "wave", 2 * b.wave }, { "pulse", PackedSteps(b.pulse) }, { "pulse_lines", b.pulse.lines },
+        { "pulse_sleep", b.pulse.sleep }, { "pulse_steps", b.pulse.steps - 1 }, { "frames", b.frames - 1 }, { "first_row", 4 * b.first_row },
+        { "rows", b.rows - 1 }, { "shift", b.shift }, { "settle", PackedSteps(b.settle) }, { "settle_lines", b.settle.lines },
+        { "settle_sleep", b.settle.sleep }, { "settle_steps", b.settle.steps - 1 } };
+}
+
+CodeShape::Values SpellBookTableValues(const SpellBook& b)
+{
+    return { { "phase", b.first.phase }, { "step", b.first.step }, { "step_growth", b.first.step_growth }, { "amplitude", b.first.amplitude },
+        { "amplitude_step", b.first.amplitude_step }, { "amplitude_growth", b.first.amplitude_growth }, { "count", b.first.count },
+        { "second_amplitude_step", b.second_amplitude_step }, { "second_count", b.second_count } };
+}
+
+CodeShape::Values CurePaletteValues(const CurePalette& c)
+{
+    return { { "lines", c.lines }, { "sleep", c.sleep }, { "steps", c.steps - 1 }, { "first", PackedSteps(c.first) },
+        { "second", PackedSteps(c.second) }, { "settle", PackedSteps(c.settle) } };
+}
+
+// Throws unless the values are ones the code can run (SpellBookProblem)
+void NeedSpellBook(const SpellBook& b, const std::string& where)
+{
+    if (const auto problem = SpellBookProblem(b))
+    {
+        Fail(where + ": " + *problem);
+    }
+}
+// Likewise (CurePaletteProblem)
+void NeedCurePalette(const CurePalette& c, const std::string& where)
+{
+    if (const auto problem = CurePaletteProblem(c))
+    {
+        Fail(where + ": " + *problem);
+    }
+}
+
+// The places of a move.l #$00BBGGRR,d1's three channel bytes (at: the instruction)
+void AddStepSlots(std::map<std::string, Slot>& slots, const std::string& key, uint32_t at)
+{
+    for (const auto& [channel, offset] : { std::pair{ "blue", 3u }, std::pair{ "green", 4u }, std::pair{ "red", 5u } })
+    {
+        Slot c;
+        c.kind = Slot::BYTE;
+        c.address = at + offset;
+        c.sign = true;
+        slots[key + channel] = c;
+    }
 }
 
 Shape ErrorShape(const std::string& routine, bool wide)
@@ -311,6 +475,18 @@ ShapeAt Need(const AsmContext& context, const std::string& path, const Shape& sh
         Fail(shape.routine + " (" + path + ") isn't the code this library knows");
     }
     return *at;
+}
+
+// The label SpellBook's table lea reads ("_spellBookWave(pc)": its label)
+std::string SpellBookTableLabel(const ShapeAt& at, const std::string& path)
+{
+    const std::string operand = Trim(at.code.at(SPELL_BOOK_TABLE_LEA).operands.at(0));
+    const std::string pc = "(pc)";
+    if (operand.size() <= pc.size() || operand.compare(operand.size() - pc.size(), pc.size(), pc) != 0)
+    {
+        Fail("SpellBook (" + path + ")'s table lea isn't PC-relative");
+    }
+    return operand.substr(0, operand.size() - pc.size());
 }
 
 // The ActionPointerList entries' routines, in order
@@ -588,6 +764,99 @@ void ReadRulesRom(const Rom& rom, const std::map<std::string, std::pair<uint32_t
         AddSlot(slots, "r/no_money/stop_sound", Slot::WORD, effect + 0xC);
         AddSlot(slots, "r/no_money/restore_sound", Slot::WORD, restore + 0x10);
     }
+    // SpellBook: its code, the table its lea reads; the bsr.w targets those of CurePaletteEffect's
+    // (_saveVDPState, _palAdd, _palSubToSaved, _restoreVDPState) and _buildWaveTable's ext.l d4-d6
+    {
+        const uint32_t a = helpers.at("SpellBook").first;
+        const uint32_t cure = helpers.at("CurePaletteEffect").first;
+        const auto target = [&](uint32_t disp) { return static_cast<uint32_t>(disp + S16(rom, disp)); };
+        if (!MatchAt(rom, a, SPELL_BOOK_PATTERN) || (rom.read<uint16_t>(a + 0x60) & 0xF1FF) != 0xE040 ||
+            !MatchAt(rom, cure, CURE_PALETTE_PATTERN) || target(cure + 0x1A) != target(cure + 0x24) ||
+            target(a + 0x26) != target(a + 0x2E) || !MatchAt(rom, target(a + 0x26), "48C4 48C5 48C6") ||
+            target(a + 0x36) != target(cure + 0x0A) || target(a + 0x46) != target(cure + 0x1A) ||
+            target(a + 0x8C) != target(cure + 0x2E) || target(a + 0x90) != target(cure + 0x32))
+        {
+            Fail(StrPrintf("SpellBook at $%06X isn't the code this library knows", a));
+        }
+        SpellBook& b = rules.spell_book;
+        const uint32_t wave = rom.read<uint32_t>(a + 0x18);
+        const uint32_t row = rom.read<uint32_t>(a + 0x56);
+        if (wave < G_BUFFER || (wave - G_BUFFER) % 2 || row < G_HSCROLL || (row - G_HSCROLL) % 4)
+        {
+            Fail(StrPrintf("SpellBook at $%06X doesn't address g_Buffer's words or the H-scroll's lines", a));
+        }
+        const auto ramp = [&](uint32_t at, SpellBook::Ramp& r, const std::string& key) {
+            UnpackSteps(rom.read<uint32_t>(at + 2), r, "SpellBook");
+            r.lines = static_cast<int8_t>(rom.read<uint8_t>(at + 7));
+            r.sleep = static_cast<int8_t>(rom.read<uint8_t>(at + 9));
+            r.steps = static_cast<int8_t>(rom.read<uint8_t>(at + 11)) + 1;
+            AddStepSlots(slots, key, at);
+            AddSlot(slots, key + "lines", Slot::QUICK, at + 7);
+            AddSlot(slots, key + "sleep", Slot::QUICK, at + 9);
+            AddSlot(slots, key + "steps", Slot::QUICK, at + 11, -1);
+        };
+        b.clear = rom.read<uint16_t>(a + 0x0E) + 1;
+        AddSlot(slots, "r/spell_book/clear", Slot::WORD, a + 0x0E, -1);
+        b.wave = (wave - G_BUFFER) / 2;
+        {
+            Slot w;
+            w.kind = Slot::LONG;
+            w.address = a + 0x18;
+            w.value_offset = G_BUFFER / 2;
+            w.shift = 1;
+            slots["r/spell_book/wave"] = w;
+        }
+        const uint32_t table = a + 0x1E + S16(rom, a + 0x1E);
+        int64_t* words[] = { &b.first.phase, &b.first.step, &b.first.step_growth, &b.first.amplitude, &b.first.amplitude_step,
+            &b.first.amplitude_growth, &b.first.count, &b.second_amplitude_step, &b.second_count };
+        const char* names[] = { "phase", "step", "step_growth", "amplitude", "amplitude_step", "amplitude_growth", "count",
+            "second_amplitude_step", "second_count" };
+        for (std::size_t i = 0; i < 9; ++i)
+        {
+            *words[i] = rom.read<uint16_t>(static_cast<uint32_t>(table + 2 * i));
+            AddSlot(slots, std::string("r/spell_book/table/") + names[i], Slot::WORD, static_cast<uint32_t>(table + 2 * i));
+        }
+        ramp(a + 0x38, b.pulse, "r/spell_book/pulse/");
+        b.frames = rom.read<uint16_t>(a + 0x50) + 1;
+        AddSlot(slots, "r/spell_book/frames", Slot::WORD, a + 0x50, -1);
+        b.first_row = (row - G_HSCROLL) / 4;
+        {
+            Slot r;
+            r.kind = Slot::LONG;
+            r.address = a + 0x56;
+            r.value_offset = G_HSCROLL / 4;
+            r.shift = 2;
+            slots["r/spell_book/first_row"] = r;
+        }
+        b.rows = rom.read<uint16_t>(a + 0x5C) + 1;
+        AddSlot(slots, "r/spell_book/rows", Slot::WORD, a + 0x5C, -1);
+        const int count = (rom.read<uint16_t>(a + 0x60) >> 9) & 7;
+        b.shift = count == 0 ? 8 : count;
+        {
+            Slot q;
+            q.kind = Slot::QUICK;
+            q.address = a + 0x60;
+            q.shift = -1; // asr.w #n's 3-bit count in its opcode, as an addq's
+            slots["r/spell_book/shift"] = q;
+        }
+        ramp(a + 0x7E, b.settle, "r/spell_book/settle/");
+        NeedSpellBook(b, "SpellBook");
+        // CurePaletteEffect: checked above, its calls SpellBook's
+        CurePalette& c = rules.cure_palette;
+        c.lines = static_cast<int8_t>(rom.read<uint8_t>(cure + 0x0D));
+        c.sleep = static_cast<int8_t>(rom.read<uint8_t>(cure + 0x0F));
+        c.steps = static_cast<int8_t>(rom.read<uint8_t>(cure + 0x11)) + 1;
+        AddSlot(slots, "r/cure_palette/lines", Slot::QUICK, cure + 0x0D);
+        AddSlot(slots, "r/cure_palette/sleep", Slot::QUICK, cure + 0x0F);
+        AddSlot(slots, "r/cure_palette/steps", Slot::QUICK, cure + 0x11, -1);
+        for (const auto& [key, step, at] : { std::tuple{ "first/", &c.first, 0x12u }, std::tuple{ "second/", &c.second, 0x1Cu },
+                 std::tuple{ "settle/", &c.settle, 0x26u } })
+        {
+            UnpackSteps(rom.read<uint32_t>(cure + at + 2), *step, "CurePaletteEffect");
+            AddStepSlots(slots, std::string("r/cure_palette/") + key, cure + at);
+        }
+        NeedCurePalette(c, "CurePaletteEffect");
+    }
     // The debug error scripts
     {
         const auto script_of = [&](uint32_t word_at, const char* key) -> uint16_t {
@@ -623,16 +892,6 @@ void ReadRulesRom(const Rom& rom, const std::map<std::string, std::pair<uint32_t
     {
         const uint32_t a = FindOnce(rom, "41F900FF3900 6100???? 65?? 3E3C08FF", "ClearTextboxTiles");
         rules.textbox_waits_for_block_copies = a >= 20 && MatchAt(rom, a - 20, "4A3900FF1128 6700???? 4E71 4E71 4EB9????????");
-    }
-    // TextBoxSprites (ReloadTextboxSprites' lea, its 16 words to g_VDPSpr03_Y): sprite 4's Y
-    {
-        const uint32_t a = FindOnce(rom, "41FA???? 43F900FF???? 303C000F 32D8 51C8FFFC", "ReloadTextboxSprites");
-        const uint32_t table = a + 2 + S16(rom, a + 2);
-        if (!MatchAt(rom, table, "???? 0304 ???? ???? ???? 0305 ???? ???? ???? 0306 ???? ???? ???? 0307"))
-        {
-            Fail("TextBoxSprites isn't the table this library knows");
-        }
-        rules.textbox_sprite_mask_y = rom.read<uint16_t>(table + 8);
     }
 }
 
@@ -721,6 +980,47 @@ void ReadRulesAsm(const AsmContext& context, const AsmPaths& paths, Rules& rules
     rules.no_money.stop_sound = Need(context, paths.interpreter, NoMoneyShape(false)).values.at("sound");
     rules.no_money.restore_sound = Need(context, paths.interpreter, NoMoneyShape(true)).values.at("sound");
     {
+        const auto at = Need(context, paths.visual_fx, SpellBookShape());
+        const auto& v = at.values;
+        const auto table = Need(context, paths.visual_fx, SpellBookTableShape(SpellBookTableLabel(at, paths.visual_fx))).values;
+        SpellBook& b = rules.spell_book;
+        if (v.at("wave") % 2 || v.at("first_row") % 4)
+        {
+            Fail("SpellBook (" + paths.visual_fx + ") doesn't address g_Buffer's words or the H-scroll's lines");
+        }
+        b.clear = v.at("clear") + 1;
+        b.wave = v.at("wave") / 2;
+        b.first = { table.at("phase"), table.at("step"), table.at("step_growth"), table.at("amplitude"), table.at("amplitude_step"),
+            table.at("amplitude_growth"), table.at("count") };
+        b.second_amplitude_step = table.at("second_amplitude_step");
+        b.second_count = table.at("second_count");
+        const auto ramp = [&](const std::string& key, SpellBook::Ramp& r) {
+            UnpackSteps(v.at(key), r, "SpellBook (" + paths.visual_fx + ")");
+            r.lines = v.at(key + "_lines");
+            r.sleep = v.at(key + "_sleep");
+            r.steps = v.at(key + "_steps") + 1;
+        };
+        ramp("pulse", b.pulse);
+        b.frames = v.at("frames") + 1;
+        b.first_row = v.at("first_row") / 4;
+        b.rows = v.at("rows") + 1;
+        b.shift = v.at("shift");
+        ramp("settle", b.settle);
+        NeedSpellBook(b, "SpellBook (" + paths.visual_fx + ")");
+    }
+    {
+        const std::string where = "CurePaletteEffect (" + paths.visual_fx + ")";
+        const auto v = Need(context, paths.visual_fx, CurePaletteShape()).values;
+        CurePalette& c = rules.cure_palette;
+        c.lines = v.at("lines");
+        c.sleep = v.at("sleep");
+        c.steps = v.at("steps") + 1;
+        UnpackSteps(v.at("first"), c.first, where);
+        UnpackSteps(v.at("second"), c.second, where);
+        UnpackSteps(v.at("settle"), c.settle, where);
+        NeedCurePalette(c, where);
+    }
+    {
         const auto active = Active(context, paths.speaker);
         const auto id = [&](const char* routine, bool wide, const std::string& path, const std::vector<std::string>& lines) {
             const auto at = FindShape(lines, ErrorShape(routine, wide), context.defines);
@@ -751,7 +1051,6 @@ void ReadRulesAsm(const AsmContext& context, const AsmPaths& paths, Rules& rules
             Fail("ClearTextboxTiles (" + paths.textbox + ") isn't the code this library knows");
         }
     }
-    rules.textbox_sprite_mask_y = Need(context, paths.glyph_render, TextboxSpritesShape()).values.at("mask_y");
 }
 
 void WriteRulesAsm(std::map<std::string, std::string>& files, const AsmContext& context, const AsmPaths& paths, const Rules& orig,
@@ -762,11 +1061,10 @@ void WriteRulesAsm(std::map<std::string, std::string>& files, const AsmContext& 
         return;
     }
     if (now.special_actions.size() != orig.special_actions.size() || !(now.speaker_name == orig.speaker_name) ||
-        now.textbox_waits_for_block_copies != orig.textbox_waits_for_block_copies ||
-        now.textbox_sprite_mask_y != orig.textbox_sprite_mask_y)
+        now.textbox_waits_for_block_copies != orig.textbox_waits_for_block_copies)
     {
-        Fail("the rules' code changes shape (ActionPointerList's routines, the speaker name's form, the textbox's wait, "
-            "its sprite mask): edit the disassembly's code");
+        Fail("the rules' code changes shape (ActionPointerList's routines, the speaker name's form, the textbox's "
+            "wait): edit the disassembly's code");
     }
     for (std::size_t i = 0; i < now.special_actions.size(); ++i)
     {
@@ -831,6 +1129,18 @@ void WriteRulesAsm(std::map<std::string, std::string>& files, const AsmContext& 
     if (now.no_money.restore_sound != orig.no_money.restore_sound)
     {
         patch(paths.interpreter, NoMoneyShape(true), { { "sound", now.no_money.restore_sound } });
+    }
+    if (!(now.spell_book == orig.spell_book))
+    {
+        NeedSpellBook(now.spell_book, "SpellBook");
+        patch(paths.visual_fx, SpellBookShape(), SpellBookValues(now.spell_book));
+        const auto label = SpellBookTableLabel(Need(context, paths.visual_fx, SpellBookShape()), paths.visual_fx);
+        patch(paths.visual_fx, SpellBookTableShape(label), SpellBookTableValues(now.spell_book));
+    }
+    if (!(now.cure_palette == orig.cure_palette))
+    {
+        NeedCurePalette(now.cure_palette, "CurePaletteEffect");
+        patch(paths.visual_fx, CurePaletteShape(), CurePaletteValues(now.cure_palette));
     }
     const auto error = [&](const char* routine, bool wide, const std::string& path, uint16_t a, uint16_t b) {
         if (a != b)
@@ -1064,5 +1374,73 @@ std::vector<uint8_t> UnpackArticles(const std::string& bytes)
 }
 
 } // namespace Detail
+
+std::optional<std::string> SpellBookProblem(const SpellBook& b)
+{
+    const auto outside = [](int64_t v, int64_t lo, int64_t hi) { return v < lo || v > hi; };
+    const auto range = [](const char* key, int64_t lo, int64_t hi) {
+        return StrPrintf("SpellBook.%s must be %lld to %lld", key, static_cast<long long>(lo), static_cast<long long>(hi));
+    };
+    // The dbf counts' words
+    if (outside(b.clear, 1, 0x10000)) return range("Buffer.Clear", 1, 0x10000);
+    if (outside(b.frames, 1, 0x10000)) return range("Frames", 1, 0x10000);
+    if (outside(b.rows, 1, 0x10000)) return range("Rows.Count", 1, 0x10000);
+    if (outside(b.wave, 0, 0x7FFF)) return range("Buffer.Wave", 0, 0x7FFF);
+    if (outside(b.first_row, 0, 0x3FFF)) return range("Rows.First", 0, 0x3FFF);
+    for (const int64_t w : { b.first.phase, b.first.step, b.first.step_growth, b.first.amplitude, b.first.amplitude_step,
+        b.first.amplitude_growth, b.first.count, b.second_amplitude_step, b.second_count })
+    {
+        if (outside(w, 0, 0xFFFF))
+        {
+            return std::string("SpellBook.Wave's values are words (0 to 0xFFFF)");
+        }
+    }
+    if (outside(b.shift, 1, 8)) return range("Rows.Shift", 1, 8);
+    for (const auto& [key, r] : { std::pair{ "Pulse", &b.pulse }, std::pair{ "Settle", &b.settle } })
+    {
+        const std::string k = key;
+        if (outside(r->red, -128, 127) || outside(r->green, -128, 127) || outside(r->blue, -128, 127))
+        {
+            return "SpellBook." + k + ".Step's channels must be -128 to 127 (a signed byte each)";
+        }
+        if (outside(r->lines, 0, 15)) return range((k + ".Lines").c_str(), 0, 15);
+        if (outside(r->sleep, 0, 127)) return range((k + ".Sleep").c_str(), 0, 127);
+        if (outside(r->steps, 1, 128)) return range((k + ".Steps").c_str(), 1, 128);
+    }
+    // The wave's two runs (count + 1 words each) from Wave, within the cleared words
+    if (b.wave + b.first.count + 1 + b.second_count + 1 > b.clear)
+    {
+        return StrPrintf("SpellBook.Wave's runs end at word %lld, past the %lld Buffer.Clear clears",
+            static_cast<long long>(b.wave + b.first.count + 1 + b.second_count + 1), static_cast<long long>(b.clear));
+    }
+    // The ripple's last frame reads words Frames - 1 to Frames - 1 + Rows.Count - 1
+    if (b.frames - 1 + b.rows > b.clear)
+    {
+        return StrPrintf("SpellBook's ripple reads to word %lld, past the %lld Buffer.Clear clears",
+            static_cast<long long>(b.frames - 1 + b.rows), static_cast<long long>(b.clear));
+    }
+    if (b.first_row + b.rows > 256)
+    {
+        return std::string("SpellBook.Rows run past the H-scroll table's 256 lines");
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> CurePaletteProblem(const CurePalette& c)
+{
+    const auto outside = [](int64_t v, int64_t lo, int64_t hi) { return v < lo || v > hi; };
+    if (outside(c.lines, 0, 15)) return std::string("CurePalette.Lines must be 0 to 15");
+    if (outside(c.sleep, 0, 127)) return std::string("CurePalette.Sleep must be 0 to 127");
+    if (outside(c.steps, 1, 128)) return std::string("CurePalette.Steps must be 1 to 128");
+    for (const auto& [key, s] : { std::pair{ "Rise", &c.first }, std::pair{ "Rise", &c.second }, std::pair{ "Settle", &c.settle } })
+    {
+        if (outside(s->red, -128, 127) || outside(s->green, -128, 127) || outside(s->blue, -128, 127))
+        {
+            return std::string("CurePalette.") + key + "'s channels must be -128 to 127 (a signed byte each)";
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace Dialogue
 } // namespace Landstalker

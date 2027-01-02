@@ -1,5 +1,5 @@
 Index: 49
-Name: CryptRoom1Phase2
+Name: CryptBubble2KilledSecond
 Test:
   - entity: {slot: 1, hostile: false}
   - entity: {slot: 2, hostile: true}

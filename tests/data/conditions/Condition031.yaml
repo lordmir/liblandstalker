@@ -1,4 +1,4 @@
 Index: 31
-Name: Sprite2OnSprite3to5
+Name: GreenpeaBallOnTarget
 Test:
   entity: {slot: 1, standing_on: [2, 3, 4]}

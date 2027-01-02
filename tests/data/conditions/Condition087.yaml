@@ -1,5 +1,5 @@
 Index: 87
-Name: PlayerOffDogStrip
+Name: PlayerOffInjuredDogPath
 Test:
   not:
     player: {x: [0x27, 0x3A], y: [0x15, 0x16]}

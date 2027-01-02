@@ -354,6 +354,71 @@ struct NoMoney
     bool operator==(const NoMoney&) const = default;
 };
 
+// SpellBook (scripthandling/script_visualfx.asm): the Destel church's set piece (ShopItem07_PutDown's
+// SpellBook statement). It clears the first clear words of g_Buffer and builds the wave from word
+// wave (lea g_Buffer+2*wave) in two _buildWaveTable runs from its table (_spellBookWave: the first
+// run's d1-d7, the second's d5 and d7, the rest carried on); then saves the VDP state, ramps the
+// palette up (pulse: _palAdd), scrolls the wave through the per-line H-scroll for frames frames
+// (frame k: lines first_row to first_row + rows - 1 take words k to k + rows - 1, asr.w #shift, plus
+// the base), ramps it back down (settle: _palSubToSaved) and restores the VDP state.
+struct SpellBook
+{
+    // _buildWaveTable's registers: each entry (sin(sin(phase >> 8)) * amplitude) >> 8; phase steps by
+    // step, which grows by step_growth; amplitude steps by amplitude_step, which grows by
+    // amplitude_growth; count + 1 entries (dbf). Words as the table holds them.
+    struct Run
+    {
+        int64_t phase = 0, step = 8, step_growth = 2, amplitude = 0x100, amplitude_step = 4, amplitude_growth = 0, count = 0x27F;
+        bool operator==(const Run&) const = default;
+    };
+    // _palAdd's and _palSubToSaved's registers: d1's per-channel steps ($00BBGGRR, signed bytes), d2
+    // the palette lines (a bit each), d3 the frames slept between steps (Sleep), d4 + 1 the steps
+    struct Ramp
+    {
+        int64_t red = 1, green = 0, blue = 1, lines = 1, sleep = 1, steps = 8;
+        bool operator==(const Ramp&) const = default;
+    };
+    int64_t clear = 1120;             // move.w #clear-1,d1 (dbf)
+    int64_t wave = 160;               // lea (g_Buffer+2*wave).l,a0
+    Run first;                        // the table's seven words
+    int64_t second_amplitude_step = 0xFFF0, second_count = 0x9F; // its last two (movem.w (a1)+,d5/d7)
+    Ramp pulse;
+    int64_t frames = 960;             // move.w #frames-1,d1 (dbf)
+    int64_t first_row = 24;           // lea (g_HorizontalScrollData+4*first_row).l,a2
+    int64_t rows = 161;               // move.w #rows-1,d2 (dbf)
+    int64_t shift = 8;                // asr.w #shift,d0
+    Ramp settle;
+
+    bool operator==(const SpellBook&) const = default;
+};
+// Why the code can't run the values (named; the YAML's keys), or nullopt: the wave's runs past the
+// cleared words, the ripple reading past them, rows past the 256 H-scroll lines, a shift outside 1-8,
+// steps outside 1-128, sleeps outside 0-127, lines outside 0-15, channel steps outside a signed byte,
+// a count past its dbf word, a table word past a word
+std::optional<std::string> SpellBookProblem(const SpellBook& s);
+
+// CurePaletteEffect (scripthandling/script_visualfx.asm): the church cure's flash (the CurePalette
+// statement). Three _palIterate runs on the same palette lines: two up (_palAdd), then one down to the
+// colours it found (_palSubToSaved).
+struct CurePalette
+{
+    // d1's per-channel steps ($00BBGGRR, signed bytes)
+    struct Step
+    {
+        int64_t red = 0, green = 0, blue = 0;
+        bool operator==(const Step&) const = default;
+    };
+    // d2 the palette lines (a bit each: 0 and 2), d3 the frames slept after each step (Sleep), d4 + 1
+    // the steps of each run
+    int64_t lines = 5, sleep = 1, steps = 8;
+    Step first{ 0, 1, 2 }, second{ 2, 1, 1 }, settle{ 2, 2, 2 };
+
+    bool operator==(const CurePalette&) const = default;
+};
+// Why the code can't run the values (named; the YAML's keys), or nullopt: steps outside 1-128, a sleep
+// outside 0-127, lines outside 0-15, channel steps outside a signed byte
+std::optional<std::string> CurePaletteProblem(const CurePalette& c);
+
 struct Rules
 {
     int64_t strings_begin = 0x4D;            // DisplayTextFromScriptWord's addi.w
@@ -363,11 +428,9 @@ struct Rules
     int64_t skeleton_priest_sprite = 0x7B;   // HandleChurchInteraction's cmpi.b
     ErrorScripts error_scripts;
     bool textbox_waits_for_block_copies = true; // ClearTextboxTiles's g_PendingBlockCopies wait
-    // TextBoxSprites' sprite 4 Y (glyphrender.asm: the VDP's, the screen line + $80): the first line
-    // the textbox's sprite mask hides sprites on (SetTextboxHInt arms masking sprites 4 and 6, X 0,
-    // which hide every later sprite on their lines, to the screen's bottom); read-only
-    int64_t textbox_sprite_mask_y = 0x121;
     NoMoney no_money;
+    SpellBook spell_book;
+    CurePalette cure_palette;
 
     bool operator==(const Rules&) const = default;
 };
