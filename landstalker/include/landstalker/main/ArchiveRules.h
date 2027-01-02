@@ -17,6 +17,29 @@ namespace Landstalker::ArchiveRules
     std::string DefaultManifest();
     bool IsArchiveBehaviourCommand(int id);
 
+    // A static screen an archive was made without, as its code isn't the code this library knows or its
+    // pictures can't be composed: an entry of manifest.yaml's left_out, which a whole archive doesn't have
+    constexpr const char* LEFT_OUT = "left_out";
+    struct LeftOutScreen
+    {
+        std::string screen; // Of screens/<screen>.yaml: islandmap, lithograph or startup
+        std::string reason;
+        bool operator==(const LeftOutScreen& other) const { return screen == other.screen && reason == other.reason; }
+    };
+    // A screen as a person is told of it
+    inline std::string ScreenName(const std::string& screen)
+    {
+        return screen == "islandmap" ? "the island map" :
+            screen == "lithograph" ? "the lithograph" :
+            screen == "startup" ? "the start-up screens (the Sega and Climax logos and the title)" : "the screen " + screen;
+    }
+    // What whoever makes the archive is told
+    inline std::string LeftOutWarning(const LeftOutScreen& left_out)
+    {
+        return "The archive is without " + ScreenName(left_out.screen) + ", which can't be read from this game: " + left_out.reason +
+            ". Everything else is in it, and the engine plays it without " + (left_out.screen == "startup" ? "them." : "that screen.");
+    }
+
     // The sound driver's commands, as the game queues them (ProcessSoundQueue; the Cube driver's
     // CubeCommand): music tracks, sound effects, and from $FD the driver's own (fade out, stop, mute)
     constexpr int FIRST_MUSIC = 0x01;

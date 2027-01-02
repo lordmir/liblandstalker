@@ -68,6 +68,7 @@ GraphicsData::GraphicsData(const std::filesystem::path& asm_file)
 	{
 		throw std::runtime_error(std::string("Unable to load Load Game screen data from \'") + m_load_game_path.string() + '\'');
 	}
+	m_screen_rules.AsmLoad(GetAsmFilename(), GetBasePath());
 	InitCache();
 	UpdateTilesetRecommendedPalettes();
 	ResetTilesetDefaultPalettes();
@@ -129,6 +130,7 @@ GraphicsData::GraphicsData(const Rom& rom)
 	{
 		throw std::runtime_error(std::string("Unable to load Load Game screen data from ROM"));
 	}
+	m_screen_rules.RomLoad(rom);
 	InitCache();
 	UpdateTilesetRecommendedPalettes();
 	ResetTilesetDefaultPalettes();
@@ -224,6 +226,10 @@ bool GraphicsData::Save(const std::filesystem::path& dir)
 	{
 		throw std::runtime_error(std::string("Unable to save load game screen data to \'") + m_load_game_path.string() + '\'');
 	}
+	if (!m_screen_rules.AsmSave(directory, GetAsmFilename(), GetBasePath()))
+	{
+		throw std::runtime_error(std::string("Unable to save the static screens' rules to \'") + directory.string() + '\'');
+	}
 	CommitAllChanges();
 	return true;
 }
@@ -235,6 +241,10 @@ bool GraphicsData::Save()
 
 bool GraphicsData::HasBeenModified() const
 {
+	if (m_screen_rules.Modified())
+	{
+		return true;
+	}
 	auto entry_pred = [](const auto& e) {return e != nullptr && e->HasSavedDataChanged(); };
 	auto pair_pred = [](const auto& e) {return e.second != nullptr && e.second->HasSavedDataChanged(); };
 	if (std::any_of(m_fonts_by_name.begin(), m_fonts_by_name.end(), pair_pred))
@@ -458,6 +468,10 @@ void GraphicsData::RefreshPendingWrites(const Rom& rom)
 	if (!RomPrepareInjectGameLoadScreenData(rom))
 	{
 		throw std::runtime_error(std::string("Unable to prepare load game screen data for ROM injection"));
+	}
+	if (!m_screen_rules.RomPrepareInject(rom, m_pending_writes))
+	{
+		throw std::runtime_error(std::string("Unable to prepare the static screens' rules for ROM injection"));
 	}
 }
 
@@ -825,6 +839,7 @@ void GraphicsData::CommitAllChanges()
 	entry_commit(m_climax_logo_palette);
 	entry_commit(m_climax_logo_tileset);
 	entry_commit(m_load_game_map);
+	m_screen_rules.Commit();
 	m_pending_writes.clear();
 }
 

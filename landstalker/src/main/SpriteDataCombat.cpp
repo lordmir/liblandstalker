@@ -1812,6 +1812,24 @@ const CodeShape::Shape& TreeCutShape()
 	return shape;
 }
 
+// FindTree (maps/roomspriteflags.asm): as the room loads, the trees already cut are counted by the
+// same sprite (CheckSacredTreeFlags)
+const CodeShape::Shape& FindTreeShape()
+{
+	static const CodeShape::Shape shape{ "FindTree", "code/maps/roomspriteflags.asm", L::FIND_TREE_CODE, {
+		{ "48a7 0100",                          "movem.w", { "d7", "-(sp)" } },
+		{ "4bf9 00ff 5480",                     "lea",     { "(Sprite1_X).l", "a5" } },
+		{ "0c2d {tree_graphic:b} 000b",         "cmpi.b",  { "#{tree_graphic}", "SpriteGraphic(a5)" } },
+		{ "6706",                               "beq.s",   { "_ftMatch" } },
+		{ "4bed 0080",                          "lea",     { "SPRITE_SIZE(a5)", "a5" } },
+		{ "60f2",                               "bra.s",   { "_ftScan" } },
+		{ "51cf fff8",                          "dbf",     { "d7", "_ftSkip" } },
+		{ "4c9f 0080",                          "movem.w", { "(sp)+", "d7" } },
+		{ "4e75",                               "rts",     {} },
+	}, { { "tree_graphic", "SpriteB_" } } };
+	return shape;
+}
+
 const CodeShape::Shape& LootTimeShape()
 {
 	static const CodeShape::Shape shape{ "EB_Loot", "code/sprites/spritebehaviours.asm", L::LOOT_TIME_CODE, {
@@ -1970,6 +1988,8 @@ const CodeShape::Shape& FloorDispatchShape()
 // A value of combat.yaml: section.key, the operands holding it (one, or a list's), and whether
 // it may change (not the code's structure). A value is its operand's plus offset (a dbf's count,
 // one less than the times it runs), and at most maximum, if one is given (what the RAM holds).
+// same: a second routine whose operands of the same names hold the same values (the code reads as
+// known only if they do, and a change is written to both).
 struct CombatField
 {
 	const char* section;
@@ -1979,6 +1999,7 @@ struct CombatField
 	bool writable;
 	int64_t offset = 0;
 	std::optional<int64_t> maximum = std::nullopt;
+	const CodeShape::Shape& (*same)() = nullptr;
 };
 
 // The sprite slots after the player's (Sprite1 to Sprite15, ram.inc): FindFreeSpriteSlot can search
@@ -2119,7 +2140,7 @@ const std::vector<CombatField>& CombatFields()
 		{ "enemy_death", "revive_type", MarkDeadShape, { "revive_type" }, true },
 		{ "enemy_death", "revive_range", MarkDeadShape, { "revive_range" }, true },
 		{ "enemy_death", "revive_below", MarkDeadShape, { "revive_below" }, true },
-		{ "enemy_death", "tree_graphic", TreeCutShape, { "tree_graphic" }, true },
+		{ "enemy_death", "tree_graphic", TreeCutShape, { "tree_graphic" }, true, 0, std::nullopt, FindTreeShape },
 		{ "enemy_death", "revive_stages", EnemyDeathShape, { "revive_0", "revive_1", "revive_2", "revive_3", "revive_4", "revive_5" }, true },
 		{ "loot", "item_box_graphic", EnemyDeathShape, { "item_box_graphic" }, true },
 		{ "loot", "item_box_dialogue", EnemyDeathShape, { "item_box_dialogue" }, true },
@@ -2241,9 +2262,12 @@ const std::vector<const CodeShape::Shape*>& CombatShapes()
 		std::vector<const CodeShape::Shape*> list;
 		for (const auto& field : CombatFields())
 		{
-			if (field.shape && std::find(list.cbegin(), list.cend(), &field.shape()) == list.cend())
+			for (const auto get : { field.shape, field.same })
 			{
-				list.push_back(&field.shape());
+				if (get && std::find(list.cbegin(), list.cend(), &get()) == list.cend())
+				{
+					list.push_back(&get());
+				}
 			}
 		}
 		// Every operand is some field's (a check of the table above)
@@ -2253,7 +2277,7 @@ const std::vector<const CodeShape::Shape*>& CombatShapes()
 			{
 				const bool held = std::any_of(CombatFields().cbegin(), CombatFields().cend(), [&](const CombatField& f)
 					{
-						return f.shape && &f.shape() == shape && std::find_if(f.operands.cbegin(), f.operands.cend(),
+						return ((f.shape && &f.shape() == shape) || (f.same && &f.same() == shape)) && std::find_if(f.operands.cbegin(), f.operands.cend(),
 							[&](const char* o) { return name == o; }) != f.operands.cend();
 					});
 				if (!held)
@@ -2389,6 +2413,11 @@ SpriteData::CombatRules RulesFromValues(const ShapeValues& values, const std::ma
 			for (const char* name : field.operands)
 			{
 				v.values.push_back(shape_values.at(name) + field.offset);
+				if (field.same && values.at(field.same().address).at(name) != shape_values.at(name))
+				{
+					throw std::runtime_error(field.shape().routine + " and " + field.same().routine + " hold different values of " +
+						field.section + '.' + field.key);
+				}
 			}
 		}
 		rules.values.push_back(v);
@@ -2410,6 +2439,10 @@ ShapeValues ValuesFromRules(const SpriteData::CombatRules& rules)
 		for (std::size_t i = 0; v && i < field.operands.size() && i < v->size(); ++i)
 		{
 			values[field.shape().address][field.operands[i]] = (*v)[i] - field.offset;
+			if (field.same)
+			{
+				values[field.same().address][field.operands[i]] = (*v)[i] - field.offset;
+			}
 		}
 	}
 	return values;

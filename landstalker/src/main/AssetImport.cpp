@@ -418,7 +418,8 @@ AssetImport::AssetImport(Files files) : original(std::move(files))
 AssetImport::Files AssetImport::Capture(const AssetExport& current) const
 {
     Files result;
-    current.Export([&](const auto& name, const auto& data) { result.emplace(name, data); });
+    // (What it leaves out is in its manifest: AssetExport::GetLeftOutScreens says it again)
+    static_cast<void>(current.Export([&](const auto& name, const auto& data) { result.emplace(name, data); }));
     return result;
 }
 

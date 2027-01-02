@@ -26,6 +26,7 @@
 #include <landstalker/main/RomLabels.h>
 #include <landstalker/main/RomOffsets.h>
 #include <landstalker/main/RoomData.h>
+#include <landstalker/main/ScreenPictures.h>
 #include <landstalker/main/SpriteData.h>
 #include <landstalker/main/StringData.h>
 #include <landstalker/misc/Labels.h>
@@ -33,6 +34,8 @@
 #include <landstalker/rooms/Room.h>
 #include <landstalker/rooms/ViewMasks.h>
 #include <landstalker/text/Charset.h>
+
+#include "CodeShape.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -274,21 +277,6 @@ namespace
         return std::nullopt;
     }
 
-    // The disassembly's REGION build option (code/include/macros.inc; 5 is the US beta)
-    std::optional<RomOffsets::Region> RegionFromBuildOption(int value)
-    {
-        switch (value)
-        {
-        case 0: return RomOffsets::Region::US;
-        case 1: return RomOffsets::Region::JP;
-        case 2: return RomOffsets::Region::UK;
-        case 3: return RomOffsets::Region::FR;
-        case 4: return RomOffsets::Region::DE;
-        case 5: return RomOffsets::Region::US_BETA;
-        default: return std::nullopt;
-        }
-    }
-
     std::string LanguageOf(RomOffsets::Region region)
     {
         switch (region)
@@ -342,7 +330,11 @@ namespace
         { "RightArrowGfx", "tilesets", "StatusBarPal" },
         { "DownArrowGfx", "tilesets", "StatusBarPal" },
     };
-    const char* const PALETTES[] = { "StatusBarPal", "InvItemPal", "InvPalette1", "InvPalette2_GreyedOut" };
+    const char* const PALETTES[] = { "StatusBarPal", "InvItemPal", "InvPalette1", "InvPalette2_GreyedOut",
+        // The static screens' (the island map, the lithograph, the logos and the title), whose code
+        // computes on them
+        "IslandMapFgPal", "IslandMapBgPal", "InitialPlayerPal", "LithographPalette", "SegaLogoPalette",
+        "ClimaxLogoPalette", "Title3Palette", "Title3PaletteHighlight", "TitlePaletteYellowFade" };
 
     constexpr std::size_t TILES_PER_ROW = 16;
 
@@ -615,7 +607,7 @@ AssetExport::AssetExport(std::shared_ptr<GameData> game, const Rom* rom, bool pa
     {
         if (const auto value = ReadBuildOption(input, "REGION"))
         {
-            region = RegionFromBuildOption(*value).value_or(region);
+            region = CodeShape::RegionOf(*value).value_or(region);
         }
     }
     has_region_check = region != RomOffsets::Region::JP && region != RomOffsets::Region::US_BETA;
@@ -696,7 +688,7 @@ std::shared_ptr<SpriteData> AssetExport::GetSpriteData() const
     throw std::runtime_error("The sprites can't be read" + (it == load_errors.end() ? std::string{} : ": " + it->second));
 }
 
-void AssetExport::Export(const FileSink& output) const
+std::vector<std::string> AssetExport::Export(const FileSink& output) const
 {
     if (!output)
         throw std::invalid_argument("Missing asset file sink");
@@ -718,10 +710,12 @@ void AssetExport::Export(const FileSink& output) const
         output(path, data);
     };
 
-    ExportManifest(sink);
+    const auto left_out = GetLeftOutScreens();
+    ExportManifest(sink, left_out);
     ExportStrings(sink);
     ExportGraphics(sink);
     ExportEffectGraphics(sink);
+    ExportScreens(sink, left_out);
 
     const auto rd = GetRoomData();
     // GetTilesets(), not GetAllTilesets(), which adds the intro's font
@@ -790,6 +784,13 @@ void AssetExport::Export(const FileSink& output) const
 
     // The archive's Lua (engine only: a ROM holds none), its manifest with no modules
     sink(ArchiveRules::LUA_MANIFEST, ToBytes(ArchiveRules::DefaultManifest()));
+
+    std::vector<std::string> warnings;
+    for (const auto& screen : left_out)
+    {
+        warnings.push_back(ArchiveRules::LeftOutWarning(screen));
+    }
+    return warnings;
 }
 
 bool AssetExport::Produce(const std::string& path, const FileSink& sink) const
@@ -800,7 +801,7 @@ bool AssetExport::Produce(const std::string& path, const FileSink& sink) const
     // Whole sections, small or made all at once
     if (path == "manifest.yaml")
     {
-        ExportManifest(sink);
+        ExportManifest(sink, GetLeftOutScreens());
         return true;
     }
     if (StartsWith(path, "dialogue/") || path == Landstalker::Dialogue::ARTICLES_FILE)
@@ -849,6 +850,34 @@ bool AssetExport::Produce(const std::string& path, const FileSink& sink) const
         ExportGraphics(sink);
         return true;
     }
+    // Before graphics/effects/: the sine table is there
+    for (const auto file : ScreenRules::Files())
+    {
+        if (path == ScreenRules::ArchivePath(file))
+        {
+            ExportScreenRules(sink, file);
+            return true;
+        }
+    }
+    if (StartsWith(path, "graphics/pictures/") || path == "screens/layout.yaml")
+    {
+        // What there is of them: a screen without its pictures leaves the others theirs
+        const auto pictures = ComposeScreenPictures();
+        bool made = false;
+        ExportScreenPictures(pictures, [&](const std::string& file, const std::vector<uint8_t>& data)
+            {
+                made = made || file == path;
+                sink(file, data);
+            });
+        for (const auto screen : ScreenPictures::Screens())
+        {
+            if (!made && !pictures.Has(screen))
+            {
+                throw std::runtime_error("The static screens' pictures can't all be composed: " + pictures.GetError(screen));
+            }
+        }
+        return made;
+    }
     if (StartsWith(path, "graphics/effects/"))
     {
         ExportEffectGraphics(sink);
@@ -886,6 +915,11 @@ bool AssetExport::Produce(const std::string& path, const FileSink& sink) const
         if (*name == RomLabels::Rooms::PALETTE_LANTERN)
         {
             ExportLanternPalette(sink);
+            return true;
+        }
+        if (*name == RomLabels::Graphics::TITLE_PALETTE_BLUE)
+        {
+            ExportTitleBlueFade(sink);
             return true;
         }
         if (*name == RomLabels::Graphics::PLAYER_PAL || StartsWith(*name, RomLabels::Graphics::ARMOUR_PAL_SWAPS + "_") ||
@@ -1119,7 +1153,7 @@ bool AssetExport::Produce(const std::string& path, const FileSink& sink) const
     return false;
 }
 
-void AssetExport::ExportManifest(const FileSink& sink) const
+void AssetExport::ExportManifest(const FileSink& sink, const std::vector<ArchiveRules::LeftOutScreen>& left_out) const
 {
     YAML::Emitter out;
     out << YAML::BeginMap;
@@ -1135,6 +1169,19 @@ void AssetExport::ExportManifest(const FileSink& sink) const
     }
     out << YAML::EndMap;
     out << YAML::Key << "generator" << YAML::Value << "extract_assets";
+    if (!left_out.empty())
+    {
+        out << YAML::Newline << YAML::Comment("The static screens this archive is without, and why");
+        out << YAML::Key << ArchiveRules::LEFT_OUT << YAML::Value << YAML::BeginSeq;
+        for (const auto& [screen, reason] : left_out)
+        {
+            out << YAML::BeginMap;
+            out << YAML::Key << "screen" << YAML::Value << screen;
+            out << YAML::Key << "reason" << YAML::Value << YAML::DoubleQuoted << reason;
+            out << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
+    }
     out << YAML::EndMap;
     sink("manifest.yaml", ToBytes(EmitterText(out)));
 }
@@ -1710,6 +1757,61 @@ void AssetExport::ExportRoomPaletteRules(const FileSink& sink) const
     sink("rooms/room_palettes.yaml", ToBytes(WithNewline(rd->GetRoomPaletteRulesYaml())));
 }
 
+namespace
+{
+    // A table of colours the game steps through one at a time (a var-width palette: the code reads a
+    // word N - 1, then N colours), as graphics/palettes/<name>.yaml in the step tables' form, a colour
+    // a step: { steps: [ ["#000000"], ["#000048"], ... ] }
+    void ExportPaletteRamp(const AssetExport::FileSink& sink, const Palette& palette, const std::string& name)
+    {
+        // The engine reads 1 to 256 steps
+        constexpr int MAX_STEPS = 0x100;
+        if (!palette.IsVarWidth() || palette.GetSize() < 1 || palette.GetSize() > MAX_STEPS)
+        {
+            throw std::runtime_error("The palette " + name + " isn't a table of 1 to 256 colours");
+        }
+        YAML::Emitter out;
+        out << YAML::BeginMap;
+        out << YAML::Key << "steps" << YAML::Value << YAML::BeginSeq;
+        for (int i = 0; i < palette.GetSize(); ++i)
+        {
+            out << YAML::Flow << YAML::BeginSeq << YAML::DoubleQuoted << HexColour(palette.GetColour(static_cast<uint8_t>(i)))
+                << YAML::EndSeq;
+        }
+        out << YAML::EndSeq;
+        out << YAML::EndMap;
+        sink("graphics/palettes/" + name + ".yaml", ToBytes(EmitterText(out)));
+    }
+}
+
+void AssetExport::ExportTitleBlueFade(const FileSink& sink) const
+{
+    // The title's blue sweep (FadeInBluePalette): which slots it writes, and when, is its code's
+    ExportPaletteRamp(sink, *FindPalette(*game_data, RomLabels::Graphics::TITLE_PALETTE_BLUE), RomLabels::Graphics::TITLE_PALETTE_BLUE);
+}
+
+void AssetExport::ExportScreenPictures(const ScreenPictures& pictures, const FileSink& sink)
+{
+    for (const auto& picture : pictures.GetPictures())
+    {
+        // 8-bit: the slots run to 63 (and a mod's own colours past them); the palette previews the
+        // code's words (index 0, transparent, too)
+        std::vector<uint32_t> preview;
+        for (const uint16_t word : picture.preview)
+        {
+            preview.push_back(PreviewRgb(Palette::Colour(word)));
+        }
+        const std::string base = "graphics/pictures/" + FileName("Picture", picture.name);
+        sink(base + ".png", EncodeIndexedPng(static_cast<std::size_t>(picture.width), static_cast<std::size_t>(picture.height),
+            picture.pixels, preview, 8));
+        sink(base + ".yaml", ToBytes(WithNewline(pictures.GetPictureYaml(picture.name))));
+    }
+    if (!pictures.GetPictures().empty())
+    {
+        sink("screens/layout.yaml", ToBytes(WithNewline(pictures.GetLayoutYaml())));
+    }
+}
+
 std::size_t AssetExport::GetSpriteCount() const
 {
     const auto spd = GetSpriteData();
@@ -2268,6 +2370,102 @@ void AssetExport::ExportFridayRules(const FileSink& sink) const
         throw std::runtime_error("Friday's rules can't be read: " + spd->GetFridayRulesError());
     }
     sink("entities/friday.yaml", ToBytes(WithNewline(spd->GetFridayRulesYaml())));
+}
+
+void AssetExport::ExportScreenRules(const FileSink& sink, ScreenRules::File file) const
+{
+    // liblandstalker reads them from the screens' code: without them nothing says how they run
+    const auto& rules = game_data->GetGraphicsData()->GetScreenRules();
+    const std::string path = ScreenRules::ArchivePath(file);
+    if (!rules.Has(file))
+    {
+        throw std::runtime_error("The static screens' " + path + " can't be read: " + rules.GetError(file));
+    }
+    sink(path, ToBytes(WithNewline(rules.GetYaml(file, game_data->GetStringData()->GetMapLocations()))));
+}
+
+ScreenPictures AssetExport::ComposeScreenPictures() const
+{
+    const auto gd = game_data->GetGraphicsData();
+    return ScreenPictures(*gd, gd->GetScreenRules().GetPictureCode());
+}
+
+namespace
+{
+    struct ScreenFiles
+    {
+        ScreenPictures::Screen screen;
+        ScreenRules::File rules;
+        const char* name; // manifest.yaml's, and its rules' file's
+    };
+    constexpr ScreenFiles SCREENS[] = {
+        { ScreenPictures::Screen::ISLAND_MAP, ScreenRules::File::ISLAND_MAP, "islandmap" },
+        { ScreenPictures::Screen::LITHOGRAPH, ScreenRules::File::LITHOGRAPH, "lithograph" },
+        { ScreenPictures::Screen::STARTUP, ScreenRules::File::STARTUP, "startup" },
+    };
+}
+
+std::string AssetExport::GetTitleBlueFadeError() const
+{
+    try
+    {
+        ExportTitleBlueFade([](const std::string&, const std::vector<uint8_t>&) {});
+        return {};
+    }
+    catch (const std::exception& e)
+    {
+        return e.what();
+    }
+}
+
+std::vector<ArchiveRules::LeftOutScreen> AssetExport::GetLeftOutScreens() const
+{
+    const auto& rules = game_data->GetGraphicsData()->GetScreenRules();
+    const auto pictures = ComposeScreenPictures();
+    std::vector<ArchiveRules::LeftOutScreen> left_out;
+    for (const auto& files : SCREENS)
+    {
+        // Its own code's reason before the fades', which every screen shares
+        std::string reason = !rules.Has(files.rules) ? rules.GetError(files.rules) :
+            !rules.Has(ScreenRules::File::FADES) ? rules.GetError(ScreenRules::File::FADES) : pictures.GetError(files.screen);
+        if (reason.empty() && files.screen == ScreenPictures::Screen::STARTUP)
+        {
+            reason = GetTitleBlueFadeError();
+        }
+        if (!reason.empty())
+        {
+            left_out.push_back({ files.name, reason });
+        }
+    }
+    return left_out;
+}
+
+void AssetExport::ExportScreens(const FileSink& sink, const std::vector<ArchiveRules::LeftOutScreen>& left_out) const
+{
+    const auto gd = game_data->GetGraphicsData();
+    auto code = gd->GetScreenRules().GetPictureCode();
+    for (const auto& files : SCREENS)
+    {
+        const auto out = std::find_if(left_out.cbegin(), left_out.cend(), [&](const auto& l) { return l.screen == files.name; });
+        if (out != left_out.cend())
+        {
+            code.unknown[files.screen] = out->reason;
+            continue;
+        }
+        ExportScreenRules(sink, files.rules);
+    }
+    // (A screen left out still has its palettes)
+    if (GetTitleBlueFadeError().empty())
+    {
+        ExportTitleBlueFade(sink);
+    }
+    if (gd->GetScreenRules().Has(ScreenRules::File::FADES))
+    {
+        ExportScreenRules(sink, ScreenRules::File::FADES);
+    }
+    // Not a screen's alone: the warps are drawn with it too
+    ExportScreenRules(sink, ScreenRules::File::SINE);
+    ExportScreenPictures(ScreenPictures(*gd, code), sink);
 }
 
 void AssetExport::ExportPlayerActionRules(const FileSink& sink) const

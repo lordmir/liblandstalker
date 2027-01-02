@@ -857,6 +857,7 @@ namespace RomLabels
 		const std::string LOOT_PICKUP_CODE("CombatLootPickupCode");
 		const std::string LOOT_TIME_CODE("CombatLootTimeCode");
 		const std::string TREE_CUT_CODE("CombatTreeCutCode");
+		const std::string FIND_TREE_CODE("CombatFindTreeCode");
 		const std::string LAVA_DAMAGE_CODE("CombatLavaDamageCode");
 		const std::string SPIKES_DAMAGE_CODE("CombatSpikesDamageCode");
 		const std::string SWAMP_DAMAGE_CODE("CombatSwampDamageCode");
@@ -947,6 +948,43 @@ namespace RomLabels
 		const std::string DEBUG_FLAG_OPTIONS_DEFR_CODE("ActionsDebugFlagOptionsDefrCode");
 		const std::string DEBUG_FLAG_LIST_CODE("ActionsDebugFlagListCode");
 		const std::string DEBUG_POLL_CODE("ActionsDebugPollCode");
+	}
+	namespace IslandMap
+	{
+		const std::string DISPLAY_CODE("IslandMapDisplayCode");
+		const std::string DISPLAY_CODE_DE("IslandMapDisplayCodeDe");
+		const std::string COORDS("IslandMapCoords");
+		const std::string LABEL_CODE("IslandMapLabelCode");
+		const std::string ROUTE("IslandMapRoute");
+		const std::string REINDEX_CODE("IslandMapReindexCode");
+		const std::string LOCATION_CODE("IslandMapLocationCode");
+		const std::string SINE_CODE("IslandMapSineCode");
+		const std::string SINE_TABLE("SineTable");
+		const std::string SINE_TABLE_FILE("assets_packed/misc/data/sinetable.bin");
+	}
+	namespace Lithograph
+	{
+		const std::string CODE("LithographCode");
+	}
+	namespace Startup
+	{
+		const std::string SEGA_CODE("StartupSegaCode");
+		const std::string SEGA_TILES_CODE("StartupSegaTilesCode");
+		const std::string CLIMAX_CODE("StartupClimaxCode");
+		const std::string CLIMAX_WAIT("StartupClimaxWait");
+		const std::string TITLE_CODE_1("StartupTitleCode1");
+		const std::string TITLE_CODE_1_JP("StartupTitleCode1Jp");
+		const std::string TITLE_CODE_1_BETA("StartupTitleCode1Beta");
+		const std::string TITLE_CODE_2("StartupTitleCode2");
+		const std::string TITLE_CODE_3("StartupTitleCode3");
+		const std::string TITLE_CODE_3_NARROW("StartupTitleCode3Narrow");
+		const std::string GAME_SELECT_STOP("StartupGameSelectStop");
+		const std::string VDP_REGS("StartupVdpRegs");
+	}
+	namespace Fades
+	{
+		const std::string BLACK_CODE("FadesBlackCode");
+		const std::string DARKNESS_CODE("FadesDarknessCode");
 	}
 
 } // namespace RomOffsets

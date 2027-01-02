@@ -140,6 +140,10 @@ public:
     uint8_t GetMapLocation(uint16_t room);
     uint8_t GetMapPosition(uint16_t room);
     void SetMapLocation(uint16_t room, uint8_t name, uint8_t position);
+    // The whole table (IslandMapLocations): room -> (name, location), room $FFFF its end, what any
+    // other room gets
+    const std::map<uint16_t, std::pair<uint8_t, uint8_t>>& GetMapLocations() const { return m_island_map_locations; }
+    void SetMapLocations(const std::map<uint16_t, std::pair<uint8_t, uint8_t>>& locations) { m_island_map_locations = locations; }
 
     uint8_t GetEntityTalkSound(uint8_t entity_id) const;
     void SetEntityTalkSound(uint8_t entity_id, uint8_t sound);

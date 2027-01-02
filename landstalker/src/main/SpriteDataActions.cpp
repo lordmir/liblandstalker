@@ -2431,36 +2431,14 @@ const std::vector<std::pair<const CodeShape::Shape*, const CodeShape::Shape*>>& 
 
 bool IsAlternative(const CodeShape::Shape* shape)
 {
-	return std::any_of(Alternatives().cbegin(), Alternatives().cend(), [&](const auto& p) { return p.first == shape || p.second == shape; });
+	return CodeShape::IsAlternative(shape, Alternatives());
 }
 
-using ShapeValues = std::map<std::string, CodeShape::Values>; // By the shape's address label, the shapes present only
+using ShapeValues = CodeShape::ShapeValues; // By the shape's address label, the shapes present only
 
-// In the disassembly a pair's shorter form can be found inside the longer one's lines too (the
-// textbox's start, after the wait): of a pair both found, the one that starts its routine is the
-// code's
 void ResolvePairs(ShapeValues& values, const std::map<std::string, std::vector<std::string>>& files, const CodeShape::Defines& defines)
 {
-	for (const auto& [a, b] : Alternatives())
-	{
-		if (values.count(a->address) == 0 || values.count(b->address) == 0)
-		{
-			continue;
-		}
-		const auto starts = [&](const CodeShape::Shape* shape)
-		{
-			const auto& lines = files.at(shape->file);
-			const auto routine = AsmSource::FindRoutine(lines, shape->routine);
-			const auto found = CodeShape::FindAsm(lines, *shape, defines);
-			return !routine.empty() && !found.empty() && routine.front().line == found.front().line;
-		};
-		const bool a_starts = starts(a);
-		const bool b_starts = starts(b);
-		if (a_starts != b_starts)
-		{
-			values.erase(a_starts ? b->address : a->address);
-		}
-	}
+	CodeShape::ResolvePairs(values, Alternatives(), files, defines);
 }
 
 // Throws unless the release has every shape but one of each pair
@@ -2482,166 +2460,6 @@ void CheckPresent(const ShapeValues& values)
 				(found > 1 ? " (it holds both)" : ""));
 		}
 	}
-}
-
-// The value of an if's condition in the disassembly: names (the build's defines, then the
-// project's constants), numbers, = <> ~ (not) & (and) ! (or) and brackets
-class Condition
-{
-public:
-	Condition(const std::string& text, const std::function<int64_t(const std::string&)>& value) : text(text), value(value) {}
-	int64_t Evaluate()
-	{
-		const int64_t result = Or();
-		Space();
-		if (at != text.size())
-		{
-			throw std::runtime_error("can't read the condition \"" + text + "\"");
-		}
-		return result;
-	}
-
-private:
-	void Space()
-	{
-		while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at])))
-		{
-			++at;
-		}
-	}
-	bool Take(const std::string& op)
-	{
-		Space();
-		if (text.compare(at, op.size(), op) == 0)
-		{
-			at += op.size();
-			return true;
-		}
-		return false;
-	}
-	int64_t Or()
-	{
-		int64_t left = And();
-		while (Take("!"))
-		{
-			const int64_t right = And();
-			left = (left != 0 || right != 0) ? 1 : 0;
-		}
-		return left;
-	}
-	int64_t And()
-	{
-		int64_t left = Compare();
-		while (Take("&"))
-		{
-			const int64_t right = Compare();
-			left = (left != 0 && right != 0) ? 1 : 0;
-		}
-		return left;
-	}
-	int64_t Compare()
-	{
-		const int64_t left = Unary();
-		if (Take("<>"))
-		{
-			return left != Unary() ? 1 : 0;
-		}
-		if (Take("="))
-		{
-			return left == Unary() ? 1 : 0;
-		}
-		return left;
-	}
-	int64_t Unary()
-	{
-		if (Take("~"))
-		{
-			return Unary() == 0 ? 1 : 0;
-		}
-		if (Take("("))
-		{
-			const int64_t inner = Or();
-			if (!Take(")"))
-			{
-				throw std::runtime_error("can't read the condition \"" + text + "\"");
-			}
-			return inner;
-		}
-		Space();
-		const std::size_t start = at;
-		while (at < text.size() && (std::isalnum(static_cast<unsigned char>(text[at])) || text[at] == '_' || text[at] == '$'))
-		{
-			++at;
-		}
-		if (start == at)
-		{
-			throw std::runtime_error("can't read the condition \"" + text + "\"");
-		}
-		return value(text.substr(start, at - start));
-	}
-
-	std::string text;
-	std::function<int64_t(const std::string&)> value;
-	std::size_t at = 0;
-};
-
-std::string Directive(const std::string& line, std::string* operand)
-{
-	const auto code = AsmSource::ParseCodeLine(line, 0);
-	if (!code || (code->mnemonic != "if" && code->mnemonic != "else" && code->mnemonic != "endif" && code->mnemonic != "elseif"))
-	{
-		return {};
-	}
-	if (operand)
-	{
-		const std::size_t semicolon = line.find(';');
-		const std::string text = Trim(line.substr(0, semicolon));
-		const std::size_t space = text.find_first_of(" \t");
-		*operand = space == std::string::npos ? std::string() : Trim(text.substr(space));
-	}
-	return code->mnemonic;
-}
-
-// The lines as the build assembles them: the if, else and endif lines, and the lines the build
-// leaves out, blank (their places kept, for writing back)
-std::vector<std::string> ActiveLines(const std::vector<std::string>& lines, const std::function<int64_t(const std::string&)>& value)
-{
-	std::vector<std::string> active = lines;
-	std::vector<bool> stack;
-	for (auto& line : active)
-	{
-		std::string operand;
-		const std::string directive = Directive(line, &operand);
-		if (directive == "if")
-		{
-			stack.push_back(Condition(operand, value).Evaluate() != 0);
-		}
-		else if (directive == "else")
-		{
-			if (stack.empty())
-			{
-				throw std::runtime_error("an else outside an if");
-			}
-			stack.back() = !stack.back();
-		}
-		else if (directive == "endif")
-		{
-			if (stack.empty())
-			{
-				throw std::runtime_error("an endif outside an if");
-			}
-			stack.pop_back();
-		}
-		else if (directive == "elseif")
-		{
-			throw std::runtime_error("elseif isn't read");
-		}
-		if (!directive.empty() || !std::all_of(stack.cbegin(), stack.cend(), [](bool b) { return b; }))
-		{
-			line.clear();
-		}
-	}
-	return active;
 }
 
 // The data lines' labels in a routine ("_InteractOffsets: dc.w ..."), which AsmSource::FindRoutine
@@ -2708,7 +2526,7 @@ struct AsmView
 	}
 	std::vector<std::string> Lines(const std::vector<std::string>& file)
 	{
-		return ActiveLines(BlankDataLabels(file), [this](const std::string& name) { return Value(name); });
+		return CodeShape::ActiveLines(BlankDataLabels(file), [this](const std::string& name) { return Value(name); });
 	}
 };
 

@@ -3,6 +3,7 @@
 #include <landstalker/main/AssetExport.h>
 #include <landstalker/main/ArchiveRules.h>
 #include <landstalker/main/GameData.h>
+#include <landstalker/main/Rom.h>
 #include <landstalker/main/RomLabels.h>
 #include <landstalker/main/RoomData.h>
 #include <landstalker/misc/Labels.h>
@@ -58,7 +59,7 @@ TEST(AssetExportTest, FullAndLazyReadsIncludePendingEdits)
     const auto& text = lazy.at("strings/main.txt");
     EXPECT_EQ(std::string(text.begin(), text.end()).find("Edited\n"), 0u);
     std::set<std::string> seen;
-    assets.Export([&](const auto& name, const auto& bytes) {
+    const auto warnings = assets.Export([&](const auto& name, const auto& bytes) {
         EXPECT_TRUE(seen.insert(name).second) << name;
         if (lazy.count(name))
         {
@@ -67,9 +68,65 @@ TEST(AssetExportTest, FullAndLazyReadsIncludePendingEdits)
         }
     });
     EXPECT_TRUE(lazy.empty());
+    EXPECT_TRUE(warnings.empty());
     EXPECT_TRUE(seen.count("rooms/rooms.yaml"));
     EXPECT_TRUE(seen.count("sound/instruments.yaml"));
     EXPECT_TRUE(game->HasBeenModified());
+}
+
+TEST(AssetExportTest, UnknownScreenIsLeftOutWithAWarning)
+{
+    const auto path = std::getenv("LANDSTALKER_ROM_PATH");
+    if (!path || !*path) GTEST_SKIP();
+    Labels::InitDefaults();
+    Rom rom(path);
+    rom.write<uint8_t>(0xFF, rom.get_section(RomLabels::Lithograph::CODE).begin);
+    const AssetExport assets(std::make_shared<GameData>(rom), &rom);
+    const auto left_out = assets.GetLeftOutScreens();
+    ASSERT_EQ(left_out.size(), 1u);
+    EXPECT_EQ(left_out[0].screen, "lithograph");
+
+    std::map<std::string, std::string> files;
+    const auto collect = [&](const auto& name, const auto& bytes) { files[name] = std::string(bytes.begin(), bytes.end()); };
+    const auto warnings = assets.Export(collect);
+    ASSERT_EQ(warnings.size(), 1u);
+    EXPECT_EQ(warnings[0], ArchiveRules::LeftOutWarning(left_out[0]));
+    EXPECT_NE(warnings[0].find("the lithograph"), std::string::npos);
+    EXPECT_NE(warnings[0].find("DisplayLithograph"), std::string::npos);
+    EXPECT_FALSE(files.count("screens/lithograph.yaml"));
+    EXPECT_FALSE(files.count("graphics/pictures/Lithograph.png"));
+    EXPECT_TRUE(files.count("screens/islandmap.yaml"));
+    EXPECT_TRUE(files.count("graphics/pictures/Title3.png"));
+    const std::string manifest = files.at("manifest.yaml");
+    const auto listed = YAML::Load(manifest)["left_out"];
+    ASSERT_EQ(listed.size(), 1u);
+    EXPECT_EQ(listed[0]["screen"].as<std::string>(), "lithograph");
+    EXPECT_EQ(listed[0]["reason"].as<std::string>(), left_out[0].reason);
+    // The same read on its own
+    files.clear();
+    ASSERT_TRUE(assets.Produce("manifest.yaml", collect));
+    EXPECT_EQ(files.at("manifest.yaml"), manifest);
+}
+
+// Known code whose plane isn't where a picture can be drawn: that screen's reason, not the archive's
+TEST(AssetExportTest, LithographPlaneThatIsntVramIsLeftOut)
+{
+    const auto path = std::getenv("LANDSTALKER_ROM_PATH");
+    if (!path || !*path) GTEST_SKIP();
+    Labels::InitDefaults();
+    Rom rom(path);
+    ScreenRules rules;
+    rules.RomLoad(rom);
+    const auto plane = rules.GetOperandBytes(rom).at(RomLabels::Lithograph::CODE + ".plane");
+    ASSERT_EQ(plane.size(), 1u);
+    rom.write<uint8_t>(0x02, plane[0].first);
+    const AssetExport assets(std::make_shared<GameData>(rom), &rom);
+    std::vector<ArchiveRules::LeftOutScreen> left_out;
+    ASSERT_NO_THROW(left_out = assets.GetLeftOutScreens());
+    ASSERT_EQ(left_out.size(), 1u);
+    EXPECT_EQ(left_out[0].screen, "lithograph");
+    EXPECT_NE(left_out[0].reason.find("VRAM"), std::string::npos) << left_out[0].reason;
+    EXPECT_TRUE(assets.Produce("manifest.yaml", [](const auto&, const auto&) {}));
 }
 
 TEST(AssetExportTest, AssemblyEffectLayoutsFollowLabels)
@@ -157,7 +214,7 @@ TEST(AssetImportTest, ImportsEditsAndPreservesUnknownFiles)
     const AssetExport current(game, &rom);
     AssetImport::Files files;
     auto collect = [&](const auto& name, const auto& bytes) { files[name] = bytes; };
-    current.Export(collect);
+    static_cast<void>(current.Export(collect));
     auto& text = files.at("strings/main.txt");
     text.erase(text.begin(), std::find(text.begin(), text.end(), '\n'));
     const std::string edit = "Imported";
@@ -181,6 +238,42 @@ TEST(AssetImportTest, ImportsEditsAndPreservesUnknownFiles)
     EXPECT_EQ(files.at("extra.bin"), original.at("extra.bin"));
     project.Saved(std::move(snapshot));
     EXPECT_FALSE(project.Modified(current));
+}
+
+// An archive made without a static screen (manifest.yaml's left_out) is a project like any other: over
+// the game it was made from, and over one that has the screen, it is saved as it was, without the screen
+// and with its list
+TEST(AssetImportTest, ArchiveWithAScreenLeftOutStaysAsItIs)
+{
+    const auto path = std::getenv("LANDSTALKER_ROM_PATH");
+    if (!path || !*path) GTEST_SKIP();
+    Labels::InitDefaults();
+    Rom whole_rom(path);
+    Rom changed_rom(path);
+    changed_rom.write<uint8_t>(0xFF, changed_rom.get_section(RomLabels::Lithograph::CODE).begin);
+    AssetImport::Files original;
+    const auto warnings = AssetExport(std::make_shared<GameData>(changed_rom), &changed_rom)
+        .Export([&](const auto& name, const auto& bytes) { original[name] = bytes; });
+    ASSERT_EQ(warnings.size(), 1u);
+    const auto& manifest = original.at("manifest.yaml");
+    ASSERT_EQ(YAML::Load(std::string(manifest.begin(), manifest.end()))["left_out"].size(), 1u);
+    ASSERT_FALSE(original.count("screens/lithograph.yaml"));
+    ASSERT_TRUE(original.count("screens/layout.yaml"));
+    for (Rom* rom : {&changed_rom, &whole_rom})
+    {
+        const bool whole = rom == &whole_rom;
+        auto game = std::make_shared<GameData>(*rom);
+        const AssetExport current(game, rom);
+        AssetImport project(original);
+        ASSERT_NO_THROW(project.Apply(game, rom)) << whole;
+        // (Over the whole game, the layout without the lithograph's entry is the archive's own)
+        EXPECT_EQ(project.Preserved(), whole ? std::set<std::string>{"screens/layout.yaml"} : std::set<std::string>{}) << whole;
+        EXPECT_FALSE(project.Modified(current)) << whole;
+        AssetImport::Files saved;
+        project.Write(project.Capture(current), [&](const auto& name, const auto& bytes) { saved[name] = bytes; });
+        EXPECT_TRUE(saved == original) << whole;
+        EXPECT_FALSE(saved.count("screens/lithograph.yaml")) << whole;
+    }
 }
 
 namespace {
@@ -269,7 +362,7 @@ TEST(AssetImportTest, LanternPaletteRoundTrips)
         auto game = std::make_shared<GameData>(rom);
         const AssetExport current(game, &rom);
         AssetImport::Files files;
-        current.Export([&](const auto& name, const auto& bytes) { files[name] = bytes; });
+        static_cast<void>(current.Export([&](const auto& name, const auto& bytes) { files[name] = bytes; }));
         const std::string pal_file = "graphics/palettes/" + L::PALETTE_LANTERN + ".yaml";
         ASSERT_TRUE(files.count(pal_file));
         ASSERT_TRUE(files.count("rooms/room_palettes.yaml"));
@@ -497,7 +590,8 @@ uint32_t Shown(const Palette::Colour& c)
 
 // The palettes written into the sheets' and bitmaps' PNGs (previews): the asset's usual palette as
 // the engine shows it, 30 a step (white is 210), not liblandstalker's 36; those of no palette are
-// black to white, as ever
+// black to white, as ever. A static screen's picture has its screen's 64 slots, 30 a step too (which
+// colours they are is the engine's screen_pictures_test's)
 TEST(AssetExportTest, PngPalettesAreTheEnginesColours)
 {
     const auto paths = RomPaths();
@@ -510,8 +604,8 @@ TEST(AssetExportTest, PngPalettesAreTheEnginesColours)
         auto game = std::make_shared<GameData>(rom);
         const AssetExport current(game, &rom);
         AssetImport::Files files;
-        current.Export([&](const auto& name, const auto& bytes) { files[name] = bytes; });
-        std::size_t sheets = 0, coloured = 0, grey = 0, whites = 0;
+        static_cast<void>(current.Export([&](const auto& name, const auto& bytes) { files[name] = bytes; }));
+        std::size_t sheets = 0, coloured = 0, grey = 0, whites = 0, pictures = 0;
         for (const auto& [name, bytes] : files)
         {
             if (name.size() < 4 || name.compare(name.size() - 4, 4, ".png") != 0)
@@ -546,6 +640,16 @@ TEST(AssetExportTest, PngPalettesAreTheEnginesColours)
                     whites += shown[slot] == 0xD2D2D2;
                 }
                 ++sheets;
+                continue;
+            }
+            if (name.rfind("graphics/pictures/", 0) == 0)
+            {
+                ASSERT_EQ(shown.size(), 64u);
+                for (std::size_t i = 0; i < shown.size(); ++i)
+                {
+                    EXPECT_EQ((shown[i] & 0xFF) % 30 + (shown[i] >> 8 & 0xFF) % 30 + (shown[i] >> 16) % 30, 0u) << "slot " << i;
+                }
+                ++pictures;
                 continue;
             }
             if (!info["preview_palette"])
@@ -583,5 +687,6 @@ TEST(AssetExportTest, PngPalettesAreTheEnginesColours)
         EXPECT_GT(coloured, 30u);
         EXPECT_GT(grey, 0u);
         EXPECT_GT(whites, 0u);
+        EXPECT_EQ(pictures, 8u);
     }
 }

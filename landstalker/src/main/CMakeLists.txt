@@ -17,6 +17,8 @@ target_sources(${MODULE_NAME} PRIVATE
     "RomLabels.cpp"
     "RomOffsets.cpp"
     "RoomData.cpp"
+    "ScreenPictures.cpp"
+    "ScreenRules.cpp"
     "ScriptData.cpp"
     "SpriteData.cpp"
     "SpriteDataCombat.cpp"

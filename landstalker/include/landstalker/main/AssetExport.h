@@ -9,7 +9,9 @@
 #include <string>
 #include <vector>
 
+#include <landstalker/main/ArchiveRules.h>
 #include <landstalker/main/RomOffsets.h>
+#include <landstalker/main/ScreenRules.h>
 
 namespace Landstalker
 {
@@ -36,8 +38,16 @@ public:
     const std::string& GetDescription() const { return description; }
 
     // Writes every file of the archive to `sink`. Throws std::runtime_error on data that the
-    // archive format can't represent.
-    void Export(const FileSink& sink) const;
+    // archive format can't represent, but for a static screen (GetLeftOutScreens), which it goes on
+    // without. Returns what to tell the person whose archive it is: a warning for each screen left
+    // out, none for a whole archive.
+    [[nodiscard]] std::vector<std::string> Export(const FileSink& sink) const;
+
+    // The static screens (the island map, the lithograph, the start-up's) an archive of this game is
+    // without, and why: this library doesn't know the code, or can't compose the pictures. The archive
+    // then has neither the screen's rules (screens/<screen>.yaml) nor its pictures nor its entry in
+    // screens/layout.yaml, and its manifest lists it. The fades are every screen's: unknown, all are out.
+    std::vector<ArchiveRules::LeftOutScreen> GetLeftOutScreens() const;
 
     // Writes the file at `path` (a path in the archive) to `sink`, along with any others made with
     // it (e.g. all of a room map's CSV files, or the whole of strings/): the same contents Export
@@ -47,11 +57,17 @@ public:
     // (e.g. any rooms/ path when the room data couldn't be read).
     bool Produce(const std::string& path, const FileSink& sink) const;
 
+    // Writes the static screens' pictures to `sink`: graphics/pictures/<Name>.png (8-bit, each
+    // pixel a slot, its palette a preview of the code's colours) and <Name>.yaml, and
+    // screens/layout.yaml, where the engine draws them: of the screens that have theirs. Throws
+    // std::runtime_error if a picture can't be written.
+    static void ExportScreenPictures(const ScreenPictures& pictures, const FileSink& sink);
+
     // Version of the archive format written (manifest.yaml's `version`)
     static constexpr int FORMAT_VERSION = 1;
 
 private:
-    void ExportManifest(const FileSink& sink) const;
+    void ExportManifest(const FileSink& sink, const std::vector<ArchiveRules::LeftOutScreen>& left_out) const;
     // allow_empty: write an empty string as a blank line, which the engine reads but the Landstalker
     // Editor doesn't (only for files the engine reads straight from a ROM)
     void ExportStrings(const FileSink& sink, bool allow_empty = false) const;
@@ -97,6 +113,10 @@ private:
     // rooms/room_palettes.yaml: SetRoomPal's lit palette and fixed colours (RoomData::
     // GetRoomPaletteRulesYaml)
     void ExportRoomPaletteRules(const FileSink& sink) const;
+    // The title's blue sweep's colours (TitlePaletteBlueFade), a colour a step
+    void ExportTitleBlueFade(const FileSink& sink) const;
+    // Why it can't be written ("" if it can)
+    std::string GetTitleBlueFadeError() const;
 
     // Sprites, one by one
     void ExportSprite(const FileSink& sink, uint8_t id) const;
@@ -149,6 +169,12 @@ private:
     void ExportCombatRules(const FileSink& sink) const;
     // entities/friday.yaml: Friday's overlay animation (SpriteData::GetFridayRulesYaml)
     void ExportFridayRules(const FileSink& sink) const;
+    // The static screens' rules (ScreenRules' files), and their pictures and layout, composed with the
+    // values their code has
+    void ExportScreenRules(const FileSink& sink, ScreenRules::File file) const;
+    // All of them, but for the screens left out
+    void ExportScreens(const FileSink& sink, const std::vector<ArchiveRules::LeftOutScreen>& left_out) const;
+    ScreenPictures ComposeScreenPictures() const;
     // entities/player_actions.yaml: what the player's action button routines keep in their code
     // (SpriteData::GetPlayerActionRulesYaml)
     void ExportPlayerActionRules(const FileSink& sink) const;

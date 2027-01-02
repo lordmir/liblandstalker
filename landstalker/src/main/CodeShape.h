@@ -12,6 +12,8 @@
 #include <landstalker/main/Rom.h>
 #include <landstalker/misc/Utils.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +23,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Landstalker {
@@ -683,6 +686,241 @@ inline bool WriteAsm(std::vector<std::string>& lines, const Shape& shape, const 
 	return changed;
 }
 
+// Two forms of one run of code, of which a release holds one (or, read from the disassembly, whose
+// build assembles one): each its own shape, its RomOffsets section defined only for the releases
+// that hold it
+using Alternatives = std::vector<std::pair<const Shape*, const Shape*>>;
+// The operands' values of the shapes a release holds, by each shape's address label
+using ShapeValues = std::map<std::string, Values>;
+
+// Whether shape is one of a pair's forms
+inline bool IsAlternative(const Shape* shape, const Alternatives& pairs)
+{
+	return std::any_of(pairs.cbegin(), pairs.cend(), [&](const auto& p) { return p.first == shape || p.second == shape; });
+}
+
+// In the disassembly a pair's shorter form can be found inside the longer one's lines too (the
+// textbox's start, after the wait): of a pair both found, the one that starts its routine is the
+// code's. files: the build's lines (ActiveLines) of each shape's file, by file name.
+inline void ResolvePairs(ShapeValues& values, const Alternatives& pairs, const std::map<std::string, std::vector<std::string>>& files,
+	const Defines& defines)
+{
+	for (const auto& [a, b] : pairs)
+	{
+		if (values.count(a->address) == 0 || values.count(b->address) == 0)
+		{
+			continue;
+		}
+		const auto starts = [&](const Shape* shape)
+		{
+			const auto& lines = files.at(shape->file);
+			const auto routine = AsmSource::FindRoutine(lines, shape->routine);
+			const auto found = FindAsm(lines, *shape, defines);
+			return !routine.empty() && !found.empty() && routine.front().line == found.front().line;
+		};
+		const bool a_starts = starts(a);
+		const bool b_starts = starts(b);
+		if (a_starts != b_starts)
+		{
+			values.erase(a_starts ? b->address : a->address);
+		}
+	}
+}
+
+namespace Detail {
+
+// The value of an if's condition in the disassembly: names (the build's defines, then the
+// project's constants), def(NAME), numbers, = <> ~ (not) & (and) ! (or) and brackets
+class Condition
+{
+public:
+	Condition(const std::string& text, const std::function<int64_t(const std::string&)>& value) : text(text), value(value) {}
+	int64_t Evaluate()
+	{
+		const int64_t result = Or();
+		Space();
+		if (at != text.size())
+		{
+			throw std::runtime_error("can't read the condition \"" + text + "\"");
+		}
+		return result;
+	}
+
+private:
+	void Space()
+	{
+		while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at])))
+		{
+			++at;
+		}
+	}
+	bool Take(const std::string& op)
+	{
+		Space();
+		if (text.compare(at, op.size(), op) == 0)
+		{
+			at += op.size();
+			return true;
+		}
+		return false;
+	}
+	int64_t Or()
+	{
+		int64_t left = And();
+		while (Take("!"))
+		{
+			const int64_t right = And();
+			left = (left != 0 || right != 0) ? 1 : 0;
+		}
+		return left;
+	}
+	int64_t And()
+	{
+		int64_t left = Compare();
+		while (Take("&"))
+		{
+			const int64_t right = Compare();
+			left = (left != 0 && right != 0) ? 1 : 0;
+		}
+		return left;
+	}
+	int64_t Compare()
+	{
+		const int64_t left = Unary();
+		if (Take("<>"))
+		{
+			return left != Unary() ? 1 : 0;
+		}
+		if (Take("="))
+		{
+			return left == Unary() ? 1 : 0;
+		}
+		return left;
+	}
+	int64_t Unary()
+	{
+		if (Take("~"))
+		{
+			return Unary() == 0 ? 1 : 0;
+		}
+		if (Take("("))
+		{
+			const int64_t inner = Or();
+			if (!Take(")"))
+			{
+				throw std::runtime_error("can't read the condition \"" + text + "\"");
+			}
+			return inner;
+		}
+		Space();
+		const std::size_t start = at;
+		while (at < text.size() && (std::isalnum(static_cast<unsigned char>(text[at])) || text[at] == '_' || text[at] == '$'))
+		{
+			++at;
+		}
+		if (start == at)
+		{
+			throw std::runtime_error("can't read the condition \"" + text + "\"");
+		}
+		const std::string name = text.substr(start, at - start);
+		if (name == "def" && Take("("))
+		{
+			// def(NAME), whether NAME is defined: asked of value by that whole text
+			const std::size_t close = text.find(')', at);
+			if (close == std::string::npos)
+			{
+				throw std::runtime_error("can't read the condition \"" + text + "\"");
+			}
+			const std::string defined = Trim(text.substr(at, close - at));
+			at = close + 1;
+			return value("def(" + defined + ")");
+		}
+		return value(name);
+	}
+
+	std::string text;
+	std::function<int64_t(const std::string&)> value;
+	std::size_t at = 0;
+};
+
+// The line's conditional assembly directive (if, elseif, else or endif), with its condition in
+// operand; empty if it is none
+inline std::string Directive(const std::string& line, std::string* operand)
+{
+	const auto code = AsmSource::ParseCodeLine(line, 0);
+	if (!code || (code->mnemonic != "if" && code->mnemonic != "else" && code->mnemonic != "endif" && code->mnemonic != "elseif"))
+	{
+		return {};
+	}
+	if (operand)
+	{
+		const std::size_t semicolon = line.find(';');
+		const std::string text = Trim(line.substr(0, semicolon));
+		const std::size_t space = text.find_first_of(" \t");
+		*operand = space == std::string::npos ? std::string() : Trim(text.substr(space));
+	}
+	return code->mnemonic;
+}
+
+} // namespace Detail
+
+// The lines as the build assembles them: the if, elseif, else and endif lines, and the lines the
+// build leaves out, blank (their places kept, for writing back). value gives a condition's name its
+// value ("def(NAME)", whole, for a def). An elseif's condition is only evaluated if no branch before it was taken.
+inline std::vector<std::string> ActiveLines(const std::vector<std::string>& lines, const std::function<int64_t(const std::string&)>& value)
+{
+	struct Level
+	{
+		bool active = false; // This branch is assembled (within the levels around it)
+		bool taken = false;  // A branch of this if has been
+	};
+	std::vector<std::string> active = lines;
+	std::vector<Level> stack;
+	for (auto& line : active)
+	{
+		std::string operand;
+		const std::string directive = Detail::Directive(line, &operand);
+		if (directive == "if")
+		{
+			const bool yes = Detail::Condition(operand, value).Evaluate() != 0;
+			stack.push_back({ yes, yes });
+		}
+		else if (directive == "elseif")
+		{
+			if (stack.empty())
+			{
+				throw std::runtime_error("an elseif outside an if");
+			}
+			auto& level = stack.back();
+			level.active = !level.taken && Detail::Condition(operand, value).Evaluate() != 0;
+			level.taken = level.taken || level.active;
+		}
+		else if (directive == "else")
+		{
+			if (stack.empty())
+			{
+				throw std::runtime_error("an else outside an if");
+			}
+			auto& level = stack.back();
+			level.active = !level.taken;
+			level.taken = true;
+		}
+		else if (directive == "endif")
+		{
+			if (stack.empty())
+			{
+				throw std::runtime_error("an endif outside an if");
+			}
+			stack.pop_back();
+		}
+		if (!directive.empty() || !std::all_of(stack.cbegin(), stack.cend(), [](const Level& l) { return l.active; }))
+		{
+			line.clear();
+		}
+	}
+	return active;
+}
+
 // Applies change to the code file (in dir, if it is there already, or else the project's, at
 // base), writing it to dir if anything changed. A project without the file (one loaded from a ROM)
 // has nowhere to write: true only if nothing needed writing (unchanged).
@@ -721,6 +959,21 @@ std::optional<std::set<std::string>> ReadBuildDefines(const std::filesystem::pat
 // The value the build gives a define (as ReadBuildDefines finds the build), e.g. REGION's; throws,
 // saying why, if neither the build list nor the header gives it
 int64_t BuildOption(const std::filesystem::path& main_asm, const std::filesystem::path& base, const std::string& name);
+
+// The release the disassembly's REGION build option stands for (code/include/macros.inc; 5 is the US beta)
+inline std::optional<RomOffsets::Region> RegionOf(int64_t option)
+{
+	switch (option)
+	{
+	case 0: return RomOffsets::Region::US;
+	case 1: return RomOffsets::Region::JP;
+	case 2: return RomOffsets::Region::UK;
+	case 3: return RomOffsets::Region::FR;
+	case 4: return RomOffsets::Region::DE;
+	case 5: return RomOffsets::Region::US_BETA;
+	default: return std::nullopt;
+	}
+}
 
 } // namespace CodeShape
 } // namespace Landstalker

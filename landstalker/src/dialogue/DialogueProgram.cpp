@@ -1,6 +1,7 @@
 #include "DialogueProgram.h"
 
 #include <landstalker/main/Rom.h>
+#include <landstalker/main/RomLabels.h>
 #include <landstalker/misc/Utils.h>
 
 #include <algorithm>
@@ -773,6 +774,22 @@ std::map<std::string, std::pair<uint32_t, int>> FindHelpers(const Rom& rom)
             for (const uint32_t a : FindAll(rom, helper.variants[v]))
             {
                 at.push_back({ a, static_cast<int>(v) });
+            }
+        }
+        if (at.empty() && std::string(helper.name) == "DisplayIslandMap")
+        {
+            // A changed island map is the static screens' to refuse (ScreenRules), not the scripts that
+            // call it: where the release has it
+            for (const auto& section : { RomLabels::IslandMap::DISPLAY_CODE, RomLabels::IslandMap::DISPLAY_CODE_DE })
+            {
+                try
+                {
+                    at.push_back({ rom.get_section(section).begin, 0 });
+                }
+                catch (const std::exception&)
+                {
+                    // Another release's form
+                }
             }
         }
         if (at.size() == 1)

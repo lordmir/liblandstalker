@@ -1007,6 +1007,8 @@ namespace RomLabels
 		extern LANDSTALKER_DATA const std::string LOOT_TIME_CODE;
 		// SetSacredTreeCutFlag's count of the trees before the cut one (roomspriteflags.asm)
 		extern LANDSTALKER_DATA const std::string TREE_CUT_CODE;
+		// FindTree's scan for the trees already cut, as the room loads (roomspriteflags.asm)
+		extern LANDSTALKER_DATA const std::string FIND_TREE_CODE;
 		extern LANDSTALKER_DATA const std::string LAVA_DAMAGE_CODE;
 		extern LANDSTALKER_DATA const std::string SPIKES_DAMAGE_CODE;
 		extern LANDSTALKER_DATA const std::string SWAMP_DAMAGE_CODE;
@@ -1121,6 +1123,54 @@ namespace RomLabels
 		extern LANDSTALKER_DATA const std::string DEBUG_FLAG_OPTIONS_DEFR_CODE;
 		extern LANDSTALKER_DATA const std::string DEBUG_FLAG_LIST_CODE;
 		extern LANDSTALKER_DATA const std::string DEBUG_POLL_CODE;
+	}
+	namespace IslandMap
+	{
+		// The island map (ScreenRules: screens/islandmap.yaml): DisplayIslandMap and its helpers
+		// (islandmaproutines.asm), GetIslandMapLocation and the sine routine's cosine offset; code
+		// shapes, each from its address. A release has one of DISPLAY_CODE and DISPLAY_CODE_DE (its
+		// third label sprite).
+		extern LANDSTALKER_DATA const std::string DISPLAY_CODE;
+		extern LANDSTALKER_DATA const std::string DISPLAY_CODE_DE;
+		extern LANDSTALKER_DATA const std::string COORDS;
+		extern LANDSTALKER_DATA const std::string LABEL_CODE;
+		extern LANDSTALKER_DATA const std::string ROUTE;
+		extern LANDSTALKER_DATA const std::string REINDEX_CODE;
+		extern LANDSTALKER_DATA const std::string LOCATION_CODE;
+		extern LANDSTALKER_DATA const std::string SINE_CODE;
+		// The sine table (graphics/effects/SineTable.yaml): 256 words
+		extern LANDSTALKER_DATA const std::string SINE_TABLE;
+		extern LANDSTALKER_DATA const std::string SINE_TABLE_FILE;
+	}
+	namespace Lithograph
+	{
+		// The lithograph (screens/lithograph.yaml): DisplayLithograph (lithograph.asm)
+		extern LANDSTALKER_DATA const std::string CODE;
+	}
+	namespace Startup
+	{
+		// The start-up screens (screens/startup.yaml): the Sega and Climax logos, the title (a release
+		// has one of TITLE_CODE_1, _JP and _BETA, and one of TITLE_CODE_3 and _NARROW), the game select
+		// screen's first sound and the VDP's initial registers (the planes the screens draw to)
+		extern LANDSTALKER_DATA const std::string SEGA_CODE;
+		extern LANDSTALKER_DATA const std::string SEGA_TILES_CODE;
+		extern LANDSTALKER_DATA const std::string CLIMAX_CODE;
+		extern LANDSTALKER_DATA const std::string CLIMAX_WAIT;
+		extern LANDSTALKER_DATA const std::string TITLE_CODE_1;
+		extern LANDSTALKER_DATA const std::string TITLE_CODE_1_JP;
+		extern LANDSTALKER_DATA const std::string TITLE_CODE_1_BETA;
+		extern LANDSTALKER_DATA const std::string TITLE_CODE_2;
+		extern LANDSTALKER_DATA const std::string TITLE_CODE_3;
+		extern LANDSTALKER_DATA const std::string TITLE_CODE_3_NARROW;
+		extern LANDSTALKER_DATA const std::string GAME_SELECT_STOP;
+		extern LANDSTALKER_DATA const std::string VDP_REGS;
+	}
+	namespace Fades
+	{
+		// The palette fades the static screens run (screens/fades.yaml): FadeFromBlack, FadeToBlack
+		// and their set-up (palette.asm), FadeInFromDarkness and FadeOutToDarkness (screeninit.asm)
+		extern LANDSTALKER_DATA const std::string BLACK_CODE;
+		extern LANDSTALKER_DATA const std::string DARKNESS_CODE;
 	}
 }
 

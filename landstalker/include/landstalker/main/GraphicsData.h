@@ -3,6 +3,7 @@
 
 #include <landstalker/main/DataManager.h>
 #include <landstalker/main/DataTypes.h>
+#include <landstalker/main/ScreenRules.h>
 #include <landstalker/text/LSString.h>
 #include <memory>
 
@@ -52,6 +53,11 @@ public:
     std::map<std::string, std::shared_ptr<PaletteEntry>> GetOtherPalettes() const;
     std::shared_ptr<PaletteEntry> GetPlayerPalette() const;
     std::shared_ptr<PaletteEntry> GetHudPalette() const;
+
+    // The static screens' rules, from their code (screens/islandmap.yaml, lithograph.yaml,
+    // startup.yaml, fades.yaml and graphics/effects/SineTable.yaml)
+    ScreenRules& GetScreenRules() { return m_screen_rules; }
+    const ScreenRules& GetScreenRules() const { return m_screen_rules; }
 protected:
     virtual void CommitAllChanges();
 private:
@@ -116,6 +122,8 @@ private:
 
     void UpdateTilesetRecommendedPalettes();
     void ResetTilesetDefaultPalettes();
+
+    ScreenRules m_screen_rules;
 
     std::filesystem::path m_inventory_graphics_filename;
     std::filesystem::path m_status_fx_path;

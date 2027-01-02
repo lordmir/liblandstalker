@@ -217,3 +217,11 @@ landstalker_discover_tests(enemy_ai_tests)
 add_executable(asset_export_tests test_asset_export.cpp)
 target_link_libraries(asset_export_tests PRIVATE landstalker yaml-cpp::yaml-cpp GTest::gtest_main)
 landstalker_discover_tests(asset_export_tests)
+
+# CodeShape's conditional assembly (ActiveLines: if, elseif, else) and alternatives (ResolvePairs),
+# on hand-written lines (src/main/CodeShape.h is internal: header-only)
+add_executable(code_shape_tests test_code_shape.cpp)
+target_include_directories(code_shape_tests PRIVATE ${CMAKE_SOURCE_DIR}/modules/liblandstalker/landstalker/include)
+target_link_libraries(code_shape_tests PRIVATE landstalker GTest::gtest_main)
+
+landstalker_discover_tests(code_shape_tests)

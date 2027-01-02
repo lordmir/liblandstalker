@@ -42,6 +42,8 @@ target_sources(${MODULE_NAME}
     "./landstalker/Export.h"
     "./landstalker/main/RomOffsets.h"
     "./landstalker/main/RoomData.h"
+    "./landstalker/main/ScreenPictures.h"
+    "./landstalker/main/ScreenRules.h"
     "./landstalker/main/ScriptData.h"
     "./landstalker/main/SpriteData.h"
     "./landstalker/main/StringData.h"
